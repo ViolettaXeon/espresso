@@ -27,6 +27,35 @@ jobs:
               throw "Falta $file en el paquete."
             }
           }
+      - name: Probar arranque de la aplicación
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'artifacts/Empalme/Empalme.Windows.exe').Path
+          $started = Get-Date
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            for ($i = 0; $i -lt 30; $i++) {
+              $app.Refresh()
+              if ($app.HasExited) {
+                Write-Host "Empalme terminó con código $($app.ExitCode)."
+                break
+              }
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Empalme') {
+                Write-Host "Se abrió la ventana de Empalme."
+                exit 0
+              }
+              Start-Sleep -Seconds 1
+            }
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started; Level = 2 } -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match 'Empalme' } |
+              Format-List TimeCreated, ProviderName, Id, Message
+            $startupLog = Join-Path $env:LOCALAPPDATA 'Empalme/startup.log'
+            if (Test-Path -LiteralPath $startupLog) { Get-Content -LiteralPath $startupLog }
+            throw "No se abrió la ventana de Empalme."
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+            $app.Dispose()
+          }
       - name: Guardar paquete para Windows x64
         uses: actions/upload-artifact@v7.0.2
         with:
