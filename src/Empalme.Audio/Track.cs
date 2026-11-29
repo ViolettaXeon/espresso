@@ -9,6 +9,12 @@ public sealed record Track(string Path, float[] Stereo, double? Bpm, double Beat
     public double Seconds => Frames / (double)SampleRate;
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
 
+    public TrackTiming Timing => new(Seconds, Bpm, BeatPhase);
+    public double Snap(double seconds, double? limit = null) => Timing.Snap(seconds, limit);
+}
+
+public readonly record struct TrackTiming(double Seconds, double? Bpm, double BeatPhase)
+{
     public double Snap(double seconds, double? limit = null)
     {
         var maximum = Math.Clamp(limit ?? Seconds, 0, Seconds);

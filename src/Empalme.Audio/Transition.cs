@@ -34,6 +34,7 @@ public sealed record Transition
     public int LoopBeats { get; init; }
     public bool Sync { get; init; } = true;
     public int Bars { get; init; } = 8;
+    public double? OverlapLimit { get; init; }
     public double StartA { get; init; }
     public double StartB { get; init; }
     public Curves VolumeCurve { get; init; } = Curves.Crossfade;
@@ -67,15 +68,22 @@ public sealed record Transition
     public bool IsValid => Enum.IsDefined(Preset) && Enum.IsDefined(Volume) && Enum.IsDefined(Eq)
         && Enum.IsDefined(Filter) && Enum.IsDefined(Effect)
         && LoopBeats is 0 or 1 or 2 or 4 or 8 or 16 && Bars is 1 or 2 or 4 or 8 or 16
+        && (OverlapLimit is null || (double.IsFinite(OverlapLimit.Value) && OverlapLimit.Value > 0))
         && double.IsFinite(StartA) && double.IsFinite(StartB)
         && VolumeCurve is { IsValid: true } && EqCurve is { IsValid: true } && FilterCurve is { IsValid: true };
 
     public double Beat(Track? a) => 60 / (a?.Bpm ?? 120);
-    public double Rate(Track? a, Track? b) => Sync && Preset != Preset.None && a?.Bpm is double oldTempo && b?.Bpm is double newTempo
+    public double Rate(Track? a, Track? b) => RateFor(a?.Bpm, b?.Bpm);
+
+    private double RateFor(double? a, double? b) => Sync && Preset != Preset.None && a is double oldTempo && b is double newTempo
         ? oldTempo / newTempo : 1;
 
     public double Duration(Track a, Track b)
-        => Preset == Preset.None ? 0 : Math.Min(Bars * 4 * Beat(a), Math.Min(a.Seconds, b.Seconds / Rate(a, b)));
+        => Duration(a.Timing, b.Timing);
+
+    private double Duration(TrackTiming a, TrackTiming b) => Preset == Preset.None ? 0
+        : Math.Min(Math.Min(Bars * 4 * (60 / (a.Bpm ?? 120)), OverlapLimit ?? double.PositiveInfinity),
+            Math.Min(a.Seconds, b.Seconds / RateFor(a.Bpm, b.Bpm)));
 
     public Transition Fit(Track a, Track b)
     {
@@ -85,11 +93,13 @@ public sealed record Transition
         return this with { StartA = Math.Clamp(StartA, 0, maxA), StartB = Math.Clamp(StartB, 0, maxB) };
     }
 
-    public Transition Suggest(Track a, Track b)
+    public Transition Suggest(Track a, Track b) => Suggest(a.Timing, b.Timing);
+
+    public Transition Suggest(TrackTiming a, TrackTiming b)
     {
         var duration = Duration(a, b);
         var maxA = a.Seconds - duration;
-        var maxB = b.Seconds - duration * Rate(a, b);
+        var maxB = Math.Max(0, b.Seconds - duration * RateFor(a.Bpm, b.Bpm));
         var target = Math.Max(0, maxA - 2);
         var followBeat = Sync && Preset != Preset.None;
         return this with { StartA = followBeat ? a.Snap(target, maxA) : target, StartB = followBeat ? b.Snap(0, maxB) : 0 };

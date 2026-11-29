@@ -1,10 +1,10 @@
-# Empalme
+# Espresso
 
 Editor de transiciones para Windows escrito en C# y XAML con WinUI 3. Usa Desktop Acrylic como fondo de la ventana y los controles de Windows para elegir archivos y ajustar la mezcla.
 
 ## Descarga
 
-Descarga el ZIP de Windows x64 de [Releases](https://github.com/ViolettaXeon/empalme/releases), selecciona **Extraer todo** y abre `Empalme.Windows.exe` desde la carpeta extraída. El paquete está dirigido a Windows 10 x64 (versión 2004 o posterior) y Windows 11 x64.
+Descarga el ZIP de Windows x64 de [Releases](https://github.com/ViolettaXeon/empalme/releases), selecciona **Extraer todo** y abre `Espresso.exe` desde la carpeta extraída. El paquete está dirigido a Windows 10 x64 (versión 2004 o posterior) y Windows 11 x64.
 
 ## Compilación
 
@@ -19,13 +19,14 @@ La compilación obtiene Windows App SDK y NAudio desde NuGet. Los componentes de
 
 ## Uso
 
-1. Carga las pistas A y B. Empalme decodifica los archivos con Media Foundation y analiza localmente hasta los primeros dos minutos para estimar el BPM, la posición del pulso y el espectro.
-2. Elige un preset, los compases y los puntos de salida y entrada. Los submenús **Volumen**, **Ecualizador**, **Filtrar**, **Efectos** y **Bucles** controlan el procesamiento del audio. El botón de lápiz permite editar tres puntos por pista para volumen, graves o filtro.
-   Arrastra horizontalmente la pista superior o inferior en la gráfica para mover su punto de mezcla. En el espectro, usa la rueda para ampliar y arrastra para recorrer las frecuencias.
-3. Pulsa **Escuchar** para oír la transición con un tramo antes y después. Con la sincronización activada, al sugerir puntos se alinean los pulsos estimados. Empalme ajusta también la velocidad de B para igualar el BPM de A, lo que afecta el tono. La duración en compases presupone cuatro pulsos por compás.
-4. Usa **Guardar** para guardar un proyecto `.empalme`. El proyecto contiene los controles de mezcla y las rutas locales de las canciones. Conserva los archivos de audio en sus ubicaciones para volver a abrirlo.
+1. En **Playlist**, escribe un nombre y usa **Agregar canciones** para importar archivos locales. Espresso estima el BPM y el pulso de cada pista y prepara una transición entre canciones consecutivas. Usa las flechas para cambiar el orden.
+2. Pulsa **Reproducir mezcla** para escuchar la lista en orden con sus transiciones. La mezcla automática sincroniza los BPM cuando son cercanos. La sincronización modifica la velocidad y el tono durante el solapamiento.
+3. Pulsa **Personalizar** junto a una canción para editar la transición hacia la siguiente. Puedes cambiar curvas, puntos de entrada y salida, compases, filtros y efectos, y previsualizar con **Escuchar**. El preset **Auto** vuelve a la propuesta de Espresso.
+4. Usa **Guardar** para crear un proyecto `.latte` con el orden de la playlist, las rutas y los ajustes de las transiciones. Conserva los archivos de audio en sus ubicaciones. Espresso también abre proyectos anteriores `.empalme` y los guarda en el formato nuevo.
 
-Los presets combinan curvas y efectos implementados en Empalme. Los archivos compatibles dependen de los códecs disponibles en Windows. El procesamiento de audio es local.
+**Editor de dos pistas** permite preparar un mix individual. Arrastra cada forma de onda para ajustar su punto de mezcla. En el espectro, usa la rueda para ampliar y arrastra para recorrer las frecuencias.
+
+Los presets combinan curvas y efectos implementados en Espresso. Los archivos compatibles dependen de los códecs disponibles en Windows. El procesamiento de audio es local.
 
 ## Código fuente
 

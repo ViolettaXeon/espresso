@@ -1,0 +1,362 @@
+using System.Text.Json;
+using Empalme.Audio;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using NAudio.Wave;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+
+namespace Empalme.Windows;
+
+public sealed partial class MainWindow
+{
+    private readonly List<PlaylistItem> playlist = [];
+    private readonly Dictionary<(Guid From, Guid To), Transition> customMixes = [];
+    private (Guid From, Guid To)? activeMix;
+    private string playlistName = "Mi playlist";
+    private CancellationTokenSource? playlistPlayback;
+
+    private string SerializeProject()
+    {
+        var document = new PlaylistProject(playlistName,
+            playlist.Select(item => new PlaylistFile(item.Id, item.Path)).ToArray(),
+            customMixes.Select(pair => new SavedMix(pair.Key.From, pair.Key.To, pair.Value)).ToArray());
+        var project = playlist.Count == 0
+            ? new Project(2, trackA?.Path, trackB?.Path, settings, document)
+            : new Project(2, null, null, new Transition(), document);
+        return JsonSerializer.Serialize(project, JsonOptions);
+    }
+
+    private async Task LoadProjectAsync(Project project)
+    {
+        var document = project.Playlist;
+        if (document is { } list)
+        {
+            if (string.IsNullOrWhiteSpace(list.Name) || list.Tracks is null || list.Mixes is null ||
+                list.Tracks.Any(item => item is null || item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Path)))
+                throw new InvalidDataException("La playlist del proyecto contiene datos inválidos.");
+
+            var ids = list.Tracks.Select(item => item.Id).ToHashSet();
+            if (ids.Count != list.Tracks.Length || list.Mixes.Any(mix => mix is null ||
+                mix.Settings is not { IsValid: true } || mix.From == mix.To ||
+                !ids.Contains(mix.From) || !ids.Contains(mix.To)) ||
+                list.Mixes.Select(mix => (mix.From, mix.To)).Distinct().Count() != list.Mixes.Length)
+                throw new InvalidDataException("Las transiciones de la playlist contienen datos inválidos.");
+        }
+
+        var entries = await Task.Run(() => (document?.Tracks ?? [])
+            .Select(item => new PlaylistItem(item.Id, item.Path, AudioFiles.Load(item.Path).Timing)).ToArray());
+        var (a, b) = entries.Length == 0
+            ? await Task.Run(() => (project.TrackA is { } pathA ? AudioFiles.Load(pathA) : null,
+                project.TrackB is { } pathB ? AudioFiles.Load(pathB) : null))
+            : (null, null);
+
+        ResetPlaylist();
+        playlistName = document?.Name ?? "Mi playlist";
+        playlist.AddRange(entries);
+        foreach (var mix in document?.Mixes ?? [])
+            customMixes.Add((mix.From, mix.To), mix.Settings);
+
+        trackA = a;
+        trackB = b;
+        settings = a is not null && b is not null ? project.Settings.Fit(a, b) : project.Settings;
+        if (a is not null || b is not null)
+            ShowEditor();
+        else
+            ShowPlaylist();
+    }
+
+    private void ResetPlaylist()
+    {
+        playlist.Clear();
+        customMixes.Clear();
+        playlistName = "Mi playlist";
+        ClearPairEditor();
+    }
+
+    private FileOpenPicker AudioPicker()
+    {
+        var picker = new FileOpenPicker();
+        foreach (var extension in new[] { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma" })
+            picker.FileTypeFilter.Add(extension);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        return picker;
+    }
+
+    private void PlaylistClick(object sender, RoutedEventArgs e)
+    {
+        if (busy)
+            return;
+        StopPreview();
+        ShowPlaylist();
+    }
+
+    private void ManualClick(object sender, RoutedEventArgs e)
+    {
+        if (!busy && playlist.Count == 0)
+            ShowEditor();
+    }
+
+    private void ShowEditor()
+    {
+        PlaylistView.Visibility = Visibility.Collapsed;
+        Workspace.Visibility = Visibility.Visible;
+        Workspace.ChangeView(null, 0, null, true);
+        Refresh();
+    }
+
+    private void ShowPlaylist()
+    {
+        Workspace.Visibility = Visibility.Collapsed;
+        PlaylistView.Visibility = Visibility.Visible;
+        PlaylistName.Text = playlistName;
+        FillPlaylist();
+        Refresh();
+    }
+
+    private void PlaylistNameChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is TextBox box)
+            playlistName = string.IsNullOrWhiteSpace(box.Text) ? "Mi playlist" : box.Text.Trim();
+    }
+
+    private void PlaylistSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePlaylistButtons();
+
+    private void FillPlaylist(int selection = -1)
+    {
+        PlaylistList.Items.Clear();
+        for (var i = 0; i < playlist.Count; i++)
+        {
+            var item = playlist[i];
+            var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(8, 9, 8, 9) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var details = new StackPanel { Spacing = 3 };
+            details.Children.Add(new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+            var tempo = item.Timing.Bpm is double bpm ? $"{bpm:0.#} BPM" : "BPM indeterminado";
+            details.Children.Add(new TextBlock
+            {
+                Text = $"{TimeSpan.FromSeconds(item.Timing.Seconds):m\\:ss}  ·  {tempo}",
+                FontSize = 12
+            });
+            row.Children.Add(details);
+
+            if (i < playlist.Count - 1)
+            {
+                var next = playlist[i + 1];
+                var label = customMixes.ContainsKey((item.Id, next.Id)) ? "Mezcla personalizada" : "Mezcla automática";
+                var edit = new Button { Content = "Personalizar", Tag = i, VerticalAlignment = VerticalAlignment.Center };
+                ToolTipService.SetToolTip(edit, $"Editar transición hacia {next.Name}");
+                edit.Click += EditPlaylistMixClick;
+                var mix = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                mix.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+                mix.Children.Add(edit);
+                Grid.SetColumn(mix, 1);
+                row.Children.Add(mix);
+            }
+            PlaylistList.Items.Add(row);
+        }
+        PlaylistList.SelectedIndex = selection;
+        PlaylistInfo.Text = playlist.Count == 0
+            ? "Agrega canciones para analizar el BPM y preparar mixes entre pistas consecutivas."
+            : $"{playlist.Count} canciones · {Math.Max(0, playlist.Count - 1)} transiciones";
+        UpdatePlaylistButtons();
+    }
+
+    private void UpdatePlaylistButtons()
+    {
+        if (PlaylistList is null || MoveUpButton is null)
+            return;
+        var selected = PlaylistList.SelectedIndex;
+        var editable = !busy && playlistPlayback is null;
+        PlaylistName.IsEnabled = editable;
+        AddSongsButton.IsEnabled = editable;
+        PlaylistList.IsEnabled = editable;
+        ManualButton.Visibility = playlist.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ManualButton.IsEnabled = editable;
+        MoveUpButton.IsEnabled = editable && selected > 0;
+        MoveDownButton.IsEnabled = editable && selected >= 0 && selected < playlist.Count - 1;
+        RemoveSongButton.IsEnabled = editable && selected >= 0;
+        PlaylistPlayButton.IsEnabled = editable && playlist.Count > 0;
+        PlaylistStopButton.IsEnabled = playlistPlayback is not null;
+    }
+
+    private async void AddSongsClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || playlistPlayback is not null)
+            return;
+        busy = true;
+        Refresh();
+        try
+        {
+            var files = await AudioPicker().PickMultipleFilesAsync();
+            if (files.Count == 0)
+                return;
+
+            var tracks = new List<PlaylistItem>();
+            var failures = new List<string>();
+            foreach (var file in files)
+            {
+                Status.Text = $"Analizando {file.Name}…";
+                try
+                {
+                    var timing = await Task.Run(() => AudioFiles.Load(file.Path).Timing);
+                    tracks.Add(new PlaylistItem(Guid.NewGuid(), file.Path, timing));
+                }
+                catch (Exception error)
+                {
+                    failures.Add($"{file.Name}: {error.Message}");
+                }
+            }
+
+            if (tracks.Count > 0)
+            {
+                if (playlist.Count == 0)
+                {
+                    if (trackA is not null)
+                        playlist.Add(new PlaylistItem(Guid.NewGuid(), trackA.Path, trackA.Timing));
+                    if (trackB is not null)
+                        playlist.Add(new PlaylistItem(Guid.NewGuid(), trackB.Path, trackB.Timing));
+                    if (playlist.Count == 2)
+                        customMixes.Add((playlist[0].Id, playlist[1].Id), settings);
+                    ClearPairEditor();
+                }
+                playlist.AddRange(tracks);
+                FillPlaylist();
+            }
+
+            Status.Text = failures.Count == 0 ? $"Análisis terminado. {tracks.Count} canciones agregadas."
+                : $"Agregadas: {tracks.Count}. No se pudieron abrir {failures.Count}: {failures[0]}";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo importar la playlist. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private void ClearPairEditor()
+    {
+        trackA = trackB = null;
+        activeMix = null;
+        settings = new Transition();
+        undo.Clear();
+        redo.Clear();
+    }
+
+    private async void EditPlaylistMixClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || playlistPlayback is not null || sender is not Button { Tag: int index } ||
+            index < 0 || index >= playlist.Count - 1)
+            return;
+        busy = true;
+        Refresh();
+        try
+        {
+            var from = playlist[index];
+            var to = playlist[index + 1];
+            Status.Text = $"Abriendo el mix hacia {to.Name}…";
+            var (a, b) = await Task.Run(() => (AudioFiles.Load(from.Path), AudioFiles.Load(to.Path)));
+            trackA = a;
+            trackB = b;
+            activeMix = (from.Id, to.Id);
+            settings = TransitionFor(from, to).Fit(a, b);
+            undo.Clear();
+            redo.Clear();
+            ShowEditor();
+            Status.Text = $"{from.Name} → {to.Name}. Los cambios se guardan en la playlist.";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo abrir la transición. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private Transition TransitionFor(PlaylistItem from, PlaylistItem to) =>
+        customMixes.TryGetValue((from.Id, to.Id), out var custom) ? custom : PlaylistMix.Suggest(from.Timing, to.Timing);
+
+    private void RememberMix()
+    {
+        if (activeMix is not { } pair || trackA is not { } a || trackB is not { } b)
+            return;
+        if (settings == PlaylistMix.Suggest(a.Timing, b.Timing).Fit(a, b))
+            customMixes.Remove(pair);
+        else
+            customMixes[pair] = settings;
+    }
+
+    private void MoveUpClick(object sender, RoutedEventArgs e) => MoveSong(-1);
+    private void MoveDownClick(object sender, RoutedEventArgs e) => MoveSong(1);
+
+    private void MoveSong(int direction)
+    {
+        var index = PlaylistList.SelectedIndex;
+        var target = index + direction;
+        if (busy || playlistPlayback is not null || index < 0 || target < 0 || target >= playlist.Count)
+            return;
+        (playlist[index], playlist[target]) = (playlist[target], playlist[index]);
+        ClearPairEditor();
+        FillPlaylist(target);
+        Refresh();
+    }
+
+    private void RemoveSongClick(object sender, RoutedEventArgs e)
+    {
+        var index = PlaylistList.SelectedIndex;
+        if (busy || playlistPlayback is not null || index < 0)
+            return;
+        var id = playlist[index].Id;
+        playlist.RemoveAt(index);
+        foreach (var pair in customMixes.Keys.Where(pair => pair.From == id || pair.To == id).ToArray())
+            customMixes.Remove(pair);
+        ClearPairEditor();
+        FillPlaylist(Math.Min(index, playlist.Count - 1));
+        Refresh();
+    }
+
+    private void PlaylistPlayClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || playlist.Count == 0 || playlistPlayback is not null)
+            return;
+
+        StopPreview();
+        try
+        {
+            playlistPlayback = new CancellationTokenSource();
+            var entries = playlist.ToArray();
+            var transitions = Enumerable.Range(0, entries.Length - 1)
+                .Select(i => TransitionFor(entries[i], entries[i + 1])).ToArray();
+            var output = new WaveOutEvent();
+            player = output;
+            output.Init(new PlaylistSource(entries, transitions, playlistPlayback.Token));
+            output.PlaybackStopped += (_, args) => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (player != output)
+                    return;
+                StopPreview();
+                Refresh();
+                if (args.Exception is { } error)
+                    ReportPlaybackError("Reproducir la playlist", error);
+                else
+                    Status.Text = "Reproducción de la playlist terminada.";
+            });
+            output.Play();
+            Status.Text = "Reproduciendo la playlist con sus transiciones…";
+        }
+        catch (Exception error)
+        {
+            StopPreview();
+            ReportPlaybackError("Abrir la salida de la playlist", error);
+        }
+        Refresh();
+    }
+}

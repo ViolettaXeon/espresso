@@ -44,4 +44,12 @@ internal static class Options
     public static readonly int[] Bars = [1, 2, 4, 8, 16];
 }
 
-internal sealed record Project(int Version, string? TrackA, string? TrackB, Transition Settings);
+internal sealed record Project(int Version, string? TrackA, string? TrackB, Transition Settings,
+    PlaylistProject? Playlist = null);
+internal sealed record PlaylistProject(string Name, PlaylistFile[] Tracks, SavedMix[] Mixes);
+internal sealed record PlaylistFile(Guid Id, string Path);
+internal sealed record SavedMix(Guid From, Guid To, Transition Settings);
+internal sealed record PlaylistItem(Guid Id, string Path, TrackTiming Timing)
+{
+    public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+}

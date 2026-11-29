@@ -4,6 +4,7 @@ public sealed record Preview(float[] Samples, double LeadIn, double Overlap);
 
 public static class MixRenderer
 {
+    public const float MixGain = .47f;
     private const int Rate = Track.SampleRate;
     private const double BassPole = .01695; // 120 Hz crossover at 44.1 kHz.
     private const double MidPole = .2264; // 1.8 kHz crossover.
@@ -16,10 +17,21 @@ public static class MixRenderer
         var rateB = state.Rate(a, b);
         var before = Math.Min(state.StartA, 2);
         var after = Math.Min(Math.Max(0, (b.Seconds - state.StartB) / rateB - duration), 3);
-        var effect = GetEffect(state.Effect);
-        if (effect.Fraction > 0 || effect.Reverb)
-            after = Math.Max(after, effect.Reverb ? 1.22 : 4 * effect.Fraction * state.Beat(a));
+        after = Math.Max(after, EffectTail(state, a));
+        return RenderRange(a, b, state, duration, before, after, true, cancellation);
+    }
 
+    internal static double EffectTail(Transition state, Track a)
+    {
+        var effect = GetEffect(state.Effect);
+        return effect.Reverb ? 1.22 : 4 * effect.Fraction * state.Beat(a);
+    }
+
+    internal static Preview RenderRange(Track a, Track b, Transition state, double duration, double before,
+        double after, bool audition, CancellationToken cancellation)
+    {
+        var rateB = state.Rate(a, b);
+        var effect = GetEffect(state.Effect);
         var lead = (int)Math.Round(before * Rate);
         var overlap = (int)Math.Round(duration * Rate);
         var frames = lead + overlap + (int)Math.Round(after * Rate);
@@ -45,6 +57,8 @@ public static class MixRenderer
                 posA = state.StartA + relative % loop;
 
             var posB = state.StartB + relative * rateB;
+            if (!audition && !inMix)
+                posB = state.StartB + duration * rateB + relative - duration;
             var volumeA = inMix ? Automation.Volume(state, false, x) : frame < lead ? 1 : 0;
             var volumeB = inMix ? Automation.Volume(state, true, x) : frame < lead ? 0 : 1;
             var filterA = inMix ? Automation.Filter(state, false, x) : 0;
@@ -72,8 +86,8 @@ public static class MixRenderer
                     send[frame * 2 + channel] = (float)(dryA * effectSend);
 
                 // Fade the audition edges to avoid clicks when starting and stopping.
-                var edge = Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0);
-                output[frame * 2 + channel] = (float)((dryA * volumeA + dryB * volumeB) * .47 * edge);
+                var edge = audition ? Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0) : 1;
+                output[frame * 2 + channel] = (float)((dryA * volumeA + dryB * volumeB) * MixGain * edge);
             }
         }
 

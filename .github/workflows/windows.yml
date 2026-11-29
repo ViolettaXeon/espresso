@@ -1,4 +1,4 @@
-name: Compilar Empalme en Windows
+name: Compilar Espresso en Windows
 
 on:
   push:
@@ -21,44 +21,44 @@ jobs:
       - name: Probar la salida de audio de la vista previa
         run: dotnet run --project tests/Empalme.Playback.Check -c Release
       - name: Compilar y empaquetar WinUI 3
-        run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Empalme
+        run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Espresso
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Empalme.Windows.exe', 'Empalme.Windows.pri', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
+          $required = @('Espresso.exe', 'Espresso.pri', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
           foreach ($file in $required) {
-            if (-not (Test-Path -LiteralPath "artifacts/Empalme/$file" -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath "artifacts/Espresso/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."
             }
           }
       - name: Probar arranque de la aplicación
         shell: pwsh
         run: |
-          $exe = (Resolve-Path 'artifacts/Empalme/Empalme.Windows.exe').Path
+          $exe = (Resolve-Path 'artifacts/Espresso/Espresso.exe').Path
           $started = Get-Date
-          $startupLog = Join-Path $env:LOCALAPPDATA 'Empalme/startup.log'
+          $startupLog = Join-Path $env:LOCALAPPDATA 'Espresso/startup.log'
           $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
           try {
             for ($i = 0; $i -lt 30; $i++) {
               $app.Refresh()
               if ($app.HasExited) {
-                Write-Host "Empalme terminó con código $($app.ExitCode)."
+                Write-Host "Espresso terminó con código $($app.ExitCode)."
                 break
               }
               if (Test-Path -LiteralPath $startupLog) {
                 break
               }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -match '^Empalme \d+\.\d+\.\d+$' -and $i -ge 3) {
-                Write-Host "Se abrió la ventana de Empalme."
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -match '^Espresso \d+\.\d+\.\d+$' -and $i -ge 3) {
+                Write-Host "Se abrió la ventana de Espresso."
                 exit 0
               }
               Start-Sleep -Seconds 1
             }
             Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started; Level = 2 } -ErrorAction SilentlyContinue |
-              Where-Object { $_.Message -match 'Empalme' } |
+              Where-Object { $_.Message -match 'Espresso' } |
               Format-List TimeCreated, ProviderName, Id, Message
             if (Test-Path -LiteralPath $startupLog) { Get-Content -LiteralPath $startupLog }
-            throw "No se abrió la ventana de Empalme."
+            throw "No se abrió la ventana de Espresso."
           } finally {
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
             $app.Dispose()
@@ -66,8 +66,8 @@ jobs:
       - name: Guardar paquete para Windows x64
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: Empalme-win-x64
-          path: artifacts/Empalme/
+          name: Espresso-win-x64
+          path: artifacts/Espresso/
           if-no-files-found: error
 
   release:
@@ -79,18 +79,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: Empalme-win-x64
-          path: Empalme-win-x64
+          name: Espresso-win-x64
+          path: Espresso-win-x64
       - name: Crear ZIP para Releases
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          mv Empalme-win-x64 "Empalme-$RELEASE_TAG-win-x64"
-          zip -qr "Empalme-$RELEASE_TAG-win-x64.zip" "Empalme-$RELEASE_TAG-win-x64"
+          mv Espresso-win-x64 "Espresso-$RELEASE_TAG-win-x64"
+          zip -qr "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-win-x64"
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$RELEASE_TAG" "Empalme-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Empalme $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Empalme.Windows.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."
+          gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Espresso $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Espresso.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."

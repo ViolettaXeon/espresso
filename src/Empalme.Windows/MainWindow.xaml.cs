@@ -18,7 +18,7 @@ public sealed partial class MainWindow : Window
     private readonly Stack<Transition> redo = new();
     private readonly DispatcherTimer playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private Transition settings = new();
-    private Project saved = new(1, null, null, new());
+    private string? savedProject;
     private Track? trackA;
     private Track? trackB;
     private string? projectPath;
@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Title = $"Empalme {App.Version}";
+        Title = $"Espresso {App.Version}";
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
         Closed += (_, _) => StopPreview();
@@ -51,11 +51,10 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "━ Graves    ", Foreground = TimelineDrawing.Bass });
         Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
         Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
-        Refresh();
-        Status.Text = "Carga dos canciones locales para preparar la transición.";
+        ShowPlaylist();
+        savedProject = SerializeProject();
+        Status.Text = "Agrega archivos locales para preparar tu playlist.";
     }
-
-    private Project CurrentProject => new(1, trackA?.Path, trackB?.Path, settings);
 
     private void Refresh()
     {
@@ -89,10 +88,15 @@ public sealed partial class MainWindow : Window
             : settings.Sync ? $"Velocidad de B: {settings.Rate(trackA, trackB):P0}. Ajusta también el tono."
             : "Ambas pistas conservan su velocidad.";
         PlotHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        UndoButton.IsEnabled = undo.Count > 0 && !busy;
-        RedoButton.IsEnabled = redo.Count > 0 && !busy;
+        var editorVisible = Workspace.Visibility == Visibility.Visible;
+        UndoButton.IsEnabled = editorVisible && undo.Count > 0 && !busy;
+        RedoButton.IsEnabled = editorVisible && redo.Count > 0 && !busy;
         PlayButton.IsEnabled = ready && !busy && previewTask is null && player is null;
         StopButton.IsEnabled = previewTask is not null || player is not null;
+        LoadAButton.IsEnabled = LoadBButton.IsEnabled = activeMix is null && !busy;
+        EditorTitle.Text = activeMix is not null ? "Personalizar transición" : "Editor de transición";
+        PlaylistNav.IsEnabled = editorVisible && !busy;
+        UpdatePlaylistButtons();
         refreshing = false;
 
         DrawTimeline();
@@ -113,6 +117,7 @@ public sealed partial class MainWindow : Window
             undo.Push(settings);
             redo.Clear();
             settings = next;
+            RememberMix();
         }
         Refresh();
     }
@@ -127,6 +132,7 @@ public sealed partial class MainWindow : Window
         StopPreview();
         destination.Push(settings);
         settings = next;
+        RememberMix();
         Refresh();
     }
 
@@ -138,7 +144,9 @@ public sealed partial class MainWindow : Window
         var next = settings.WithPreset(preset);
         if (trackA is not null && trackB is not null)
         {
-            if (preset == Preset.Auto || settings.Preset == Preset.None)
+            if (preset == Preset.Auto && activeMix is not null)
+                next = PlaylistMix.Suggest(trackA.Timing, trackB.Timing);
+            else if (preset == Preset.Auto || settings.Preset == Preset.None)
                 next = next.Suggest(trackA, trackB);
             else if (preset == Preset.None)
                 next = next with { StartA = Math.Min(trackA.Seconds, settings.StartA + settings.Duration(trackA, trackB) / 2) };
@@ -241,7 +249,7 @@ public sealed partial class MainWindow : Window
     private void BarsChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!refreshing && Bars.SelectedIndex >= 0)
-            Apply(settings with { Bars = Options.Bars[Bars.SelectedIndex] });
+            Apply(settings with { Bars = Options.Bars[Bars.SelectedIndex], OverlapLimit = null });
     }
 
     private void StartChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -286,10 +294,7 @@ public sealed partial class MainWindow : Window
         busy = true;
         try
         {
-            var picker = new FileOpenPicker();
-            foreach (var extension in new[] { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma" })
-                picker.FileTypeFilter.Add(extension);
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var picker = AudioPicker();
             var file = await picker.PickSingleFileAsync();
             if (file is null)
                 return;
@@ -384,8 +389,8 @@ public sealed partial class MainWindow : Window
     private void ReportPlaybackError(string stage, Exception error)
     {
         var log = App.WriteError("playback.log", stage, error);
-        var details = log is null ? "" : " Detalles en %LOCALAPPDATA%\\Empalme\\playback.log.";
-        Status.Text = $"Empalme {App.Version} · {stage}. {error.Message}{details}";
+        var details = log is null ? "" : " Detalles en %LOCALAPPDATA%\\Espresso\\playback.log.";
+        Status.Text = $"Espresso {App.Version} · {stage}. {error.Message}{details}";
     }
 
     private void StopClick(object sender, RoutedEventArgs e)
@@ -399,12 +404,16 @@ public sealed partial class MainWindow : Window
     {
         previewTask?.Cancel();
         previewTask = null;
+        var playlistOperation = playlistPlayback;
+        playlistPlayback = null;
+        playlistOperation?.Cancel();
         playbackTimer.Stop();
         var previous = player;
         player = null;
         audition = null;
         Playhead.Visibility = Visibility.Collapsed;
-        previous?.Dispose();
+        try { previous?.Dispose(); }
+        finally { playlistOperation?.Dispose(); }
     }
 
     private async void SaveClick(object sender, RoutedEventArgs e) => await SaveAsync(false);
@@ -418,10 +427,10 @@ public sealed partial class MainWindow : Window
         try
         {
             var path = projectPath;
-            if (choose || path is null)
+            if (choose || path is null || !Path.GetExtension(path).Equals(".latte", StringComparison.OrdinalIgnoreCase))
             {
-                var picker = new FileSavePicker { SuggestedFileName = "Mi mezcla" };
-                picker.FileTypeChoices.Add("Proyecto Empalme", [".empalme"]);
+                var picker = new FileSavePicker { SuggestedFileName = playlistName };
+                picker.FileTypeChoices.Add("Proyecto Espresso", [".latte"]);
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
                 var selected = await picker.PickSaveFileAsync();
                 if (selected is null)
@@ -429,11 +438,11 @@ public sealed partial class MainWindow : Window
                 path = selected.Path;
             }
 
-            var project = CurrentProject;
+            var project = SerializeProject();
             var pending = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {
-                await File.WriteAllTextAsync(pending, JsonSerializer.Serialize(project, JsonOptions));
+                await File.WriteAllTextAsync(pending, project);
                 File.Move(pending, path, true);
             }
             finally
@@ -442,7 +451,7 @@ public sealed partial class MainWindow : Window
                     File.Delete(pending);
             }
             projectPath = path;
-            saved = project;
+            savedProject = project;
             Status.Text = $"Proyecto guardado en {Path.GetFileName(path)}.";
         }
         catch (Exception error)
@@ -466,28 +475,21 @@ public sealed partial class MainWindow : Window
             if (!await ConfirmDiscardAsync())
                 return;
             var picker = new FileOpenPicker();
+            picker.FileTypeFilter.Add(".latte");
             picker.FileTypeFilter.Add(".empalme");
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
             var selected = await picker.PickSingleFileAsync();
             if (selected is null)
                 return;
             var project = JsonSerializer.Deserialize<Project>(await File.ReadAllTextAsync(selected.Path), JsonOptions);
-            if (project is not { Version: 1, Settings.IsValid: true })
+            if (project is not { Version: 1 or 2, Settings.IsValid: true })
                 throw new InvalidDataException("El proyecto tiene un formato inválido o una versión incompatible.");
 
             StopPreview();
             Status.Text = $"Abriendo {selected.Name}…";
-            var (a, b) = await Task.Run(() =>
-                (project.TrackA is null ? null : AudioFiles.Load(project.TrackA),
-                    project.TrackB is null ? null : AudioFiles.Load(project.TrackB)));
-
-            trackA = a;
-            trackB = b;
-            settings = a is not null && b is not null ? project.Settings.Fit(a, b) : project.Settings;
+            await LoadProjectAsync(project);
             projectPath = selected.Path;
-            saved = CurrentProject;
-            undo.Clear();
-            redo.Clear();
+            savedProject = SerializeProject();
             Status.Text = $"Proyecto abierto: {selected.Name}.";
         }
         catch (Exception error)
@@ -511,13 +513,11 @@ public sealed partial class MainWindow : Window
             if (!await ConfirmDiscardAsync())
                 return;
             StopPreview();
-            trackA = trackB = null;
+            ResetPlaylist();
             projectPath = null;
-            settings = new();
-            saved = CurrentProject;
-            undo.Clear();
-            redo.Clear();
-            Status.Text = "Carga dos canciones locales para preparar la transición.";
+            ShowPlaylist();
+            savedProject = SerializeProject();
+            Status.Text = "Agrega archivos locales para preparar tu playlist.";
         }
         finally
         {
@@ -535,7 +535,7 @@ public sealed partial class MainWindow : Window
             args.Cancel = true;
             return;
         }
-        if (CurrentProject == saved)
+        if (SerializeProject() == savedProject)
             return;
         args.Cancel = true;
         busy = true;
@@ -555,7 +555,7 @@ public sealed partial class MainWindow : Window
 
     private async Task<bool> ConfirmDiscardAsync()
     {
-        if (CurrentProject == saved)
+        if (SerializeProject() == savedProject)
             return true;
 
         var dialog = new ContentDialog

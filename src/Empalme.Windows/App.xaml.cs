@@ -43,7 +43,7 @@ public partial class App : Application
         {
             var log = WriteError("startup.log", stage, error);
             var detail = log is null ? error.Message : $"Detalles guardados en:\n{log}";
-            MessageBox(IntPtr.Zero, $"Empalme no pudo iniciar.\n\n{detail}", "Error al iniciar Empalme", 0x10);
+            MessageBox(IntPtr.Zero, $"Espresso no pudo iniciar.\n\n{detail}", "Error al iniciar Espresso", 0x10);
             Exit();
         }
     }
@@ -52,10 +52,10 @@ public partial class App : Application
     {
         try
         {
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Empalme");
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Espresso");
             Directory.CreateDirectory(directory);
             var log = Path.Combine(directory, fileName);
-            File.WriteAllText(log, $"{DateTimeOffset.Now:O}\nEmpalme {Version}\n{stage} (0x{error.HResult:X8})\n{error}");
+            File.WriteAllText(log, $"{DateTimeOffset.Now:O}\nEspresso {Version}\n{stage} (0x{error.HResult:X8})\n{error}");
             return log;
         }
         catch (IOException) { return null; }

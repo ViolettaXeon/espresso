@@ -17,8 +17,9 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Empalme" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="Espresso" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PlaylistNav" Content="Playlist" Click="PlaylistClick" />
                     <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
                     <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
                     <Button Content="Guardar" Click="SaveClick" Style="{StaticResource AccentButtonStyle}" />
@@ -38,7 +39,47 @@
             </Grid>
         </Border>
 
-        <ScrollViewer x:Name="Workspace" Grid.Row="1" HorizontalScrollMode="Disabled"
+        <Grid x:Name="PlaylistView" Grid.Row="1" Padding="24,20,24,16" RowSpacing="14">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border CornerRadius="12" Padding="20">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#532F3D" Offset="0" />
+                        <GradientStop Color="#283443" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Playlist local" FontSize="26" FontWeight="SemiBold" />
+                    <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
+                             TextChanged="PlaylistNameChanged" HorizontalAlignment="Left" MinWidth="220" MaxLength="100" />
+                    <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="AddSongsButton" Content="Agregar canciones" Click="AddSongsClick" />
+                <Button x:Name="PlaylistPlayButton" Content="Reproducir mezcla" Click="PlaylistPlayClick"
+                        Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="PlaylistStopButton" Content="Detener" Click="StopClick" />
+                <Button x:Name="MoveUpButton" AutomationProperties.Name="Mover canción hacia arriba" Click="MoveUpClick" Content="↑" />
+                <Button x:Name="MoveDownButton" AutomationProperties.Name="Mover canción hacia abajo" Click="MoveDownClick" Content="↓" />
+                <Button x:Name="RemoveSongButton" Content="Quitar" Click="RemoveSongClick" />
+                <Button x:Name="ManualButton" Content="Editor de dos pistas" Click="ManualClick" />
+            </StackPanel>
+            <ListView x:Name="PlaylistList" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
+                      AutomationProperties.Name="Canciones de la playlist">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+            </ListView>
+        </Grid>
+
+        <ScrollViewer x:Name="Workspace" Grid.Row="1" Visibility="Collapsed" HorizontalScrollMode="Disabled"
                       VerticalScrollBarVisibility="Auto" SizeChanged="WorkspaceSizeChanged">
             <Grid x:Name="Layout" Padding="24,20,24,24" ColumnSpacing="18" RowSpacing="18">
                 <Grid.ColumnDefinitions>
@@ -51,7 +92,7 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Editor de transición" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="EditorTitle" Text="Editor de transición" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <Border Padding="14" CornerRadius="12" BorderThickness="1"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
@@ -62,7 +103,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Content="Cargar A" Click="LoadAClick" />
+                                <Button x:Name="LoadAButton" Content="Cargar A" Click="LoadAClick" />
                                 <TextBlock Grid.Column="1" x:Name="TrackAInfo" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <NumberBox Grid.Column="2" x:Name="StartA" Header="Salida A (s)" MinWidth="122"
                                            SpinButtonPlacementMode="Compact" SmallChange="0.1" ValueChanged="StartChanged" />
@@ -73,7 +114,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Content="Cargar B" Click="LoadBClick" />
+                                <Button x:Name="LoadBButton" Content="Cargar B" Click="LoadBClick" />
                                 <TextBlock Grid.Column="1" x:Name="TrackBInfo" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <NumberBox Grid.Column="2" x:Name="StartB" Header="Entrada B (s)" MinWidth="122"
                                            SpinButtonPlacementMode="Compact" SmallChange="0.1" ValueChanged="StartChanged" />

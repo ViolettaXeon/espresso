@@ -46,6 +46,26 @@ while ((bytes = mixProvider.Read(chunk, 0, chunk.Length)) > 0)
 if (consumed != mix.Samples.Length * sizeof(float) || consumed == 0)
     throw new InvalidOperationException("La vista previa renderizada no se leyó por completo.");
 
+var trackC = new Track("C", MakeSignal(880), 124, 0, []);
+var autoAB = PlaylistMix.Suggest(trackA.Timing, trackB.Timing);
+var autoBC = PlaylistMix.Suggest(trackB.Timing, trackC.Timing);
+if (!autoAB.IsValid || autoAB.Sync || !autoBC.Sync ||
+    autoAB.Duration(trackA, trackB) > trackB.Seconds / 4 + 1e-8)
+    throw new InvalidOperationException("La propuesta automática debe respetar la longitud y el BPM.");
+
+var tracks = new[] { trackA, trackB, trackC };
+var clips = PlaylistMix.Render(tracks.Length, i => tracks[i], [autoAB, autoBC]).ToArray();
+if (clips.Count(clip => clip.Gain == 1) != 2 ||
+    !clips.Any(clip => ReferenceEquals(clip.Samples, trackC.Stereo)) ||
+    clips.Any(clip => clip.Count <= 0 || clip.Offset + clip.Count > clip.Samples.Length))
+    throw new InvalidOperationException("La reproducción debe incluir los dos mixes y el final de C.");
+var cut = new Transition { Preset = Preset.None, StartA = trackA.Seconds };
+var dry = PlaylistMix.Render(2, i => tracks[i], [cut]).ToArray();
+if (dry.Length != 2 || dry[0].Count != trackA.Stereo.Length || dry[1].Count != trackB.Stereo.Length)
+    throw new InvalidOperationException("El corte directo debe conservar ambas secciones sin duplicarlas.");
+
+Console.WriteLine("Playlist con dos transiciones y corte directo verificados.");
+
 if (OperatingSystem.IsWindows() && WinMm.GetDeviceCount() > 0)
 {
     using var output = new WaveOutEvent();
