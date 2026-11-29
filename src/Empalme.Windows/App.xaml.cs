@@ -5,6 +5,8 @@ namespace Empalme.Windows;
 
 public partial class App : Application
 {
+    internal static string Version { get; } = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "desarrollo";
+
     private Window? window;
     private bool started;
 
@@ -13,7 +15,7 @@ public partial class App : Application
         UnhandledException += (_, args) =>
         {
             if (!started)
-                WriteStartupError("Inicialización de WinUI", args.Exception);
+                WriteError("startup.log", "Inicialización de WinUI", args.Exception);
         };
 
         try
@@ -22,7 +24,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            WriteStartupError("Cargar los recursos de la aplicación", error);
+            WriteError("startup.log", "Cargar los recursos de la aplicación", error);
             throw;
         }
     }
@@ -39,21 +41,21 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            var log = WriteStartupError(stage, error);
+            var log = WriteError("startup.log", stage, error);
             var detail = log is null ? error.Message : $"Detalles guardados en:\n{log}";
             MessageBox(IntPtr.Zero, $"Empalme no pudo iniciar.\n\n{detail}", "Error al iniciar Empalme", 0x10);
             Exit();
         }
     }
 
-    private static string? WriteStartupError(string stage, Exception error)
+    internal static string? WriteError(string fileName, string stage, Exception error)
     {
         try
         {
             var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Empalme");
             Directory.CreateDirectory(directory);
-            var log = Path.Combine(directory, "startup.log");
-            File.WriteAllText(log, $"{DateTimeOffset.Now:O}\n{stage}\n{error}");
+            var log = Path.Combine(directory, fileName);
+            File.WriteAllText(log, $"{DateTimeOffset.Now:O}\nEmpalme {Version}\n{stage} (0x{error.HResult:X8})\n{error}");
             return log;
         }
         catch (IOException) { return null; }

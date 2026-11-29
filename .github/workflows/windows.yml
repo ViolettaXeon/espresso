@@ -48,7 +48,7 @@ jobs:
               if (Test-Path -LiteralPath $startupLog) {
                 break
               }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Empalme' -and $i -ge 3) {
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -match '^Empalme \d+\.\d+\.\d+$' -and $i -ge 3) {
                 Write-Host "Se abrió la ventana de Empalme."
                 exit 0
               }
@@ -82,11 +82,15 @@ jobs:
           name: Empalme-win-x64
           path: Empalme-win-x64
       - name: Crear ZIP para Releases
-        run: zip -qr Empalme-win-x64.zip Empalme-win-x64
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mv Empalme-win-x64 "Empalme-$RELEASE_TAG-win-x64"
+          zip -qr "Empalme-$RELEASE_TAG-win-x64.zip" "Empalme-$RELEASE_TAG-win-x64"
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$RELEASE_TAG" Empalme-win-x64.zip --verify-tag --title "Empalme $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Empalme.Windows.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."
+          gh release create "$RELEASE_TAG" "Empalme-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Empalme $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Empalme.Windows.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Empalme.Audio;
 using Empalme.Windows;
 using NAudio.Wave;
@@ -20,6 +21,46 @@ if (preview.Read(buffer, 0, buffer.Length) != 0)
 
 Console.WriteLine("La salida de la vista previa conserva las muestras y señala el fin del audio.");
 
+var trackA = new Track("A", MakeSignal(440), 100, 0, []);
+var trackB = new Track("B", MakeSignal(660), 125, 0, []);
+var mix = MixRenderer.Render(trackA, trackB, new Transition { Preset = Preset.Fade });
+var mixProvider = new PreviewSource(mix.Samples);
+var chunk = new byte[4096];
+var consumed = 0;
+int bytes;
+while ((bytes = mixProvider.Read(chunk, 0, chunk.Length)) > 0)
+    consumed += bytes;
+if (consumed != mix.Samples.Length * sizeof(float) || consumed == 0)
+    throw new InvalidOperationException("La vista previa renderizada no se leyó por completo.");
+
+if (OperatingSystem.IsWindows() && WinMm.GetDeviceCount() > 0)
+{
+    using var output = new WaveOutEvent();
+    var completed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    output.PlaybackStopped += (_, args) => completed.TrySetResult(args.Exception);
+    output.Init(new PreviewSource(mix.Samples));
+    output.Play();
+    if (await completed.Task.WaitAsync(TimeSpan.FromSeconds(10)) is { } error)
+        throw new InvalidOperationException("Falló la reproducción de la vista previa en WaveOut.", error);
+    Console.WriteLine("WaveOut reprodujo la transición renderizada hasta el final.");
+}
+else
+{
+    Console.WriteLine("La transición renderizada pasó la lectura completa. No hay un dispositivo WaveOut para probar la salida física.");
+}
+
+static float[] MakeSignal(int frequency)
+{
+    var samples = new float[Track.SampleRate * 2 / 4];
+    for (var frame = 0; frame < samples.Length / 2; frame++)
+    {
+        var amplitude = (float)(.1 * Math.Sin(2 * Math.PI * frequency * frame / Track.SampleRate));
+        samples[frame * 2] = amplitude;
+        samples[frame * 2 + 1] = amplitude;
+    }
+    return samples;
+}
+
 void CheckRead(int offset, int count, float left, float right)
 {
     Array.Fill(buffer, (byte)0xCC);
@@ -31,4 +72,11 @@ void CheckRead(int offset, int count, float left, float right)
     {
         throw new InvalidOperationException("El proveedor debe escribir un bloque estéreo en el búfer de WinMM.");
     }
+}
+
+
+internal static class WinMm
+{
+    [DllImport("winmm.dll", EntryPoint = "waveOutGetNumDevs", ExactSpelling = true)]
+    internal static extern uint GetDeviceCount();
 }

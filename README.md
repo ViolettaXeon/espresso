@@ -4,7 +4,7 @@ Editor de transiciones para Windows escrito en C# y XAML con WinUI 3. Usa Deskto
 
 ## Descarga
 
-Descarga `Empalme-win-x64.zip` de [Releases](https://github.com/ViolettaXeon/empalme/releases), selecciona **Extraer todo** y abre `Empalme.Windows.exe` desde la carpeta extraída. El paquete está dirigido a Windows 10 x64 (versión 2004 o posterior) y Windows 11 x64.
+Descarga el ZIP de Windows x64 de [Releases](https://github.com/ViolettaXeon/empalme/releases), selecciona **Extraer todo** y abre `Empalme.Windows.exe` desde la carpeta extraída. El paquete está dirigido a Windows 10 x64 (versión 2004 o posterior) y Windows 11 x64.
 
 ## Compilación
 

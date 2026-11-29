@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Title = "Empalme";
+        Title = $"Empalme {App.Version}";
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
         Closed += (_, _) => StopPreview();
@@ -332,12 +332,14 @@ public sealed partial class MainWindow : Window
         var snapshot = settings;
         Status.Text = "Preparando el audio…";
         Refresh();
+        var stage = "Renderizar la vista previa";
         try
         {
             var rendered = await Task.Run(() => MixRenderer.Render(a, b, snapshot, operation.Token));
             if (operation.IsCancellationRequested || previewTask != operation)
                 return;
 
+            stage = "Abrir la salida WaveOut";
             var output = new WaveOutEvent();
             player = output;
             audition = rendered;
@@ -350,7 +352,10 @@ public sealed partial class MainWindow : Window
                         return;
                     StopPreview();
                     Refresh();
-                    Status.Text = args.Exception is { } failure ? $"Error de audio. {failure.Message}" : "Vista previa terminada.";
+                    if (args.Exception is { } failure)
+                        ReportPlaybackError("Enviar muestras a WaveOut", failure);
+                    else
+                        Status.Text = "Vista previa terminada.";
                 });
             };
             output.Play();
@@ -364,7 +369,7 @@ public sealed partial class MainWindow : Window
             {
                 StopPreview();
                 Refresh();
-                Status.Text = $"No se pudo reproducir. {error.Message}";
+                ReportPlaybackError(stage, error);
             }
         }
         finally
@@ -374,6 +379,13 @@ public sealed partial class MainWindow : Window
             if (!operation.IsCancellationRequested)
                 Refresh();
         }
+    }
+
+    private void ReportPlaybackError(string stage, Exception error)
+    {
+        var log = App.WriteError("playback.log", stage, error);
+        var details = log is null ? "" : " Detalles en %LOCALAPPDATA%\\Empalme\\playback.log.";
+        Status.Text = $"Empalme {App.Version} · {stage}. {error.Message}{details}";
     }
 
     private void StopClick(object sender, RoutedEventArgs e)
