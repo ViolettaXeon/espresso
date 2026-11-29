@@ -2,6 +2,10 @@
 
 Editor de transiciones para Windows escrito en C# y XAML con WinUI 3. Usa Desktop Acrylic como fondo de la ventana y los controles de Windows para elegir archivos y ajustar la mezcla.
 
+## Descarga
+
+En la pestaña **Actions**, abre una ejecución correcta de **Compilar Empalme en Windows** y descarga `Empalme-win-x64` en **Artifacts**. Extrae el ZIP completo y abre `Empalme.Windows.exe` en Windows 11 x64.
+
 ## Compilación
 
 En Windows 11 x64, instala Visual Studio 2022 con la carga de trabajo **Desarrollo de aplicaciones de Windows**, el SDK de Windows y el SDK de .NET 8. Abre `Empalme.sln`, selecciona **x64** como plataforma y ejecuta el proyecto `Empalme.Windows`. También puedes compilarlo con estos comandos desde la raíz del repositorio.

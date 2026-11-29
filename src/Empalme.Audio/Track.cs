@@ -9,14 +9,20 @@ public sealed record Track(string Path, float[] Stereo, double? Bpm, double Beat
     public double Seconds => Frames / (double)SampleRate;
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
 
-    public double Snap(double seconds)
+    public double Snap(double seconds, double? limit = null)
     {
+        var maximum = Math.Clamp(limit ?? Seconds, 0, Seconds);
+        var target = Math.Clamp(seconds, 0, maximum);
         if (Bpm is not { } tempo)
-            return Math.Clamp(seconds, 0, Seconds);
+            return target;
 
         var period = 60 / tempo;
-        var beat = Math.Max(0, Math.Round((seconds - BeatPhase) / period));
-        return Math.Clamp(BeatPhase + beat * period, 0, Seconds);
+        var lastBeat = Math.Floor((maximum - BeatPhase) / period);
+        if (lastBeat < 0)
+            return target;
+
+        var beat = Math.Clamp(Math.Round((target - BeatPhase) / period), 0, lastBeat);
+        return Math.Clamp(BeatPhase + beat * period, 0, maximum);
     }
 }
 
@@ -124,9 +130,9 @@ public static class TrackAnalysis
         }
 
         var beatSeconds = period * hopSeconds;
-        var phase = (Math.Atan2(imaginary, real) / (2 * Math.PI) * beatSeconds
-            + WindowSize / (2.0 * Track.SampleRate) + beatSeconds) % beatSeconds;
-        return (60 / beatSeconds, phase);
+        var phase = Math.Atan2(imaginary, real) / (2 * Math.PI) * beatSeconds
+            + WindowSize / (2.0 * Track.SampleRate);
+        return (60 / beatSeconds, Math.IEEERemainder(phase, beatSeconds));
     }
 
     private static void Transform(Complex[] values)

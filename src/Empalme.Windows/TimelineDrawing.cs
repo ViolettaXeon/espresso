@@ -15,6 +15,7 @@ internal static class TimelineDrawing
     internal static readonly SolidColorBrush Volume = Brush(255, 250, 238, 212);
     internal static readonly SolidColorBrush Bass = Brush(255, 242, 165, 102);
     internal static readonly SolidColorBrush Filter = Brush(255, 245, 158, 204);
+    internal static readonly SolidColorBrush Effect = Brush(255, 158, 229, 124);
     private static readonly SolidColorBrush GridLine = Brush(30, 212, 226, 255);
     private static readonly SolidColorBrush GridBar = Brush(82, 212, 226, 255);
     private static readonly SolidColorBrush Overlap = Brush(32, 117, 150, 255);
@@ -76,6 +77,10 @@ internal static class TimelineDrawing
         if (mixWidth <= 0)
             return;
 
+        if (loop > 0 && loop < duration)
+            for (var repeat = loop; repeat < duration; repeat += loop)
+                Line(canvas, X(width, repeat, duration), 0, X(width, repeat, duration), height * .5, TrackA);
+
         for (var lane = 0; lane < 2; lane++)
         {
             var incoming = lane == 1;
@@ -86,6 +91,8 @@ internal static class TimelineDrawing
                 Curve(canvas, left, mixWidth, top, span, x => Automation.Bass(state, incoming, x), Bass);
             if (state.Filter != FilterMode.None)
                 Curve(canvas, left, mixWidth, top, span, x => 1 - Math.Abs(Automation.Filter(state, incoming, x)), Filter);
+            if (!incoming && state.Effect != EffectMode.None)
+                Curve(canvas, left, mixWidth, top, span, x => Automation.EffectSend(state.Effect, x * duration, duration), Effect);
         }
     }
 

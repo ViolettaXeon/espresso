@@ -87,9 +87,12 @@ public sealed record Transition
 
     public Transition Suggest(Track a, Track b)
     {
-        var target = Math.Max(0, a.Seconds - Duration(a, b) - 2);
+        var duration = Duration(a, b);
+        var maxA = a.Seconds - duration;
+        var maxB = b.Seconds - duration * Rate(a, b);
+        var target = Math.Max(0, maxA - 2);
         var followBeat = Sync && Preset != Preset.None;
-        return (this with { StartA = followBeat ? a.Snap(target) : target, StartB = followBeat ? b.Snap(0) : 0 }).Fit(a, b);
+        return this with { StartA = followBeat ? a.Snap(target, maxA) : target, StartB = followBeat ? b.Snap(0, maxB) : 0 };
     }
 }
 
@@ -153,6 +156,19 @@ public static class Automation
             FilterMode.HighMidOut => -Math.Min(1, x * 2),
             FilterMode.NoiseOut => -sweep,
             _ => 0
+        };
+    }
+
+    public static double EffectSend(EffectMode mode, double elapsed, double duration)
+    {
+        var center = mode == EffectMode.ReverbMid ? duration * .5 : duration;
+        return mode switch
+        {
+            EffectMode.None => 0,
+            EffectMode.ReverbCut or EffectMode.EchoHalfCut or EffectMode.EchoQuarterThreeCut
+                or EffectMode.EchoOneCut or EffectMode.DelayHalfCut or EffectMode.DelayQuarterThreeCut
+                => Step(elapsed, Math.Max(0, duration - .18)),
+            _ => Math.Clamp(1 - Math.Abs(elapsed - center) / Math.Max(.08, duration * .5), 0, 1)
         };
     }
 

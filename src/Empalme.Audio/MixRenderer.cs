@@ -60,6 +60,7 @@ public static class MixRenderer
             if (effect.Cut && inMix && relative >= Math.Max(0, effectTime - .02))
                 volumeA = 0;
 
+            var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration) : 0;
             for (var channel = 0; channel < 2; channel++)
             {
                 var dryA = Shape(Read(a, posA, channel), channel, bassA, filterA, poleA, threeBands ? x : 0, low, mid, filtered);
@@ -67,13 +68,8 @@ public static class MixRenderer
                 if (inMix && state.Filter == FilterMode.NoiseOut)
                     dryA += (random.NextDouble() * 2 - 1) * .075 * x * x;
 
-                if (send is not null && inMix)
-                {
-                    var ramp = Math.Clamp(1 - Math.Abs(relative - effectTime) / Math.Max(.08, duration * .5), 0, 1);
-                    if (effect.Cut)
-                        ramp = relative >= Math.Max(0, effectTime - .18) ? 1 : 0;
-                    send[frame * 2 + channel] = (float)(dryA * ramp);
-                }
+                if (send is not null)
+                    send[frame * 2 + channel] = (float)(dryA * effectSend);
 
                 // Fade the audition edges to avoid clicks when starting and stopping.
                 var edge = Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0);

@@ -49,7 +49,8 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "● Pista B    ", Foreground = TimelineDrawing.TrackB });
         Legend.Inlines.Add(new Run { Text = "━ Volumen    ", Foreground = TimelineDrawing.Volume });
         Legend.Inlines.Add(new Run { Text = "━ Graves    ", Foreground = TimelineDrawing.Bass });
-        Legend.Inlines.Add(new Run { Text = "━ Filtro", Foreground = TimelineDrawing.Filter });
+        Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
+        Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
         Refresh();
         Status.Text = "Carga dos canciones locales para preparar la transición.";
     }
@@ -66,7 +67,7 @@ public sealed partial class MainWindow : Window
         Effect.SelectedIndex = (int)settings.Effect;
         Loop.SelectedIndex = Array.IndexOf(Options.Beats, settings.LoopBeats);
         Bars.SelectedIndex = Array.IndexOf(Options.Bars, settings.Bars);
-        Sync.IsOn = settings.Sync;
+        Sync.IsOn = settings.Sync && settings.Preset != Preset.None;
         Sync.IsEnabled = settings.Preset != Preset.None;
 
         TrackAInfo.Text = TrackLabel(trackA);
@@ -256,7 +257,14 @@ public sealed partial class MainWindow : Window
             return;
         var next = settings with { Sync = Sync.IsOn };
         if (next.Sync && trackA?.Bpm is not null && trackB?.Bpm is not null)
-            next = next with { StartA = trackA.Snap(next.StartA), StartB = trackB.Snap(next.StartB) };
+        {
+            var duration = next.Duration(trackA, trackB);
+            next = next with
+            {
+                StartA = trackA.Snap(next.StartA, trackA.Seconds - duration),
+                StartB = trackB.Snap(next.StartB, trackB.Seconds - duration * next.Rate(trackA, trackB))
+            };
+        }
         Apply(next);
     }
 
