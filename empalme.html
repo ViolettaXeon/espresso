@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Empalme · Editor de transiciones</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10121a;color:#f3f0ff;font:15px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:48px 24px}header{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:24px}h1{font-size:52px;letter-spacing:-.07em;margin:0}h2{font-size:16px;margin:0 0 8px}p{margin:4px 0;color:#b6b2c8}.tracks,.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card,.editor{background:#1a1d2a;border:1px solid #303347;border-radius:16px;padding:18px}.editor{margin-top:14px}.card{--accent:#bda7ff}.card+ .card{--accent:#75e2ef}.tag{color:var(--accent);font-weight:700}.meta{min-height:24px;overflow-wrap:anywhere}canvas{display:block;width:100%;background:#121521;border-radius:8px;margin:10px 0;height:85px}canvas.spectrum{height:64px}.axis{display:flex;justify-content:space-between;color:#aaa6be;font-size:11px}.controls{grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0}.controls label{display:grid;gap:9px}input[type=range]{width:100%;accent-color:#bda7ff}button,a.button{display:inline-block;border:1px solid #4c4661;border-radius:8px;background:#252638;color:#fff;padding:9px 13px;font:inherit;text-decoration:none;cursor:pointer}button.primary{background:#c4b0ff;color:#17102a;border-color:transparent;font-weight:700}button:disabled{opacity:.44;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:8px}output{font-variant-numeric:tabular-nums;color:#cfbfff}#transition{height:135px}#status{min-height:24px;margin-top:12px}input[type=file]{width:100%;color:#c3bfd1}input::file-selector-button{margin-right:8px;padding:7px 9px;background:#292b40;color:white;border:1px solid #4c4661;border-radius:7px;cursor:pointer}@media(max-width:680px){main{padding:25px 14px}header{align-items:start;flex-direction:column}.tracks,.controls{grid-template-columns:1fr}}
+</style>
+<main>
+<header><div><h1>Empalme</h1><p>Mezcla dos canciones de tu biblioteca local.</p></div><a class="button" id="download" download="empalme.html" href="./empalme.html">Guardar app</a></header>
+<div class="tracks" id="tracks"></div>
+<section class="editor">
+<h2>Transición</h2>
+<p>El fundido empieza en el punto marcado de cada pista.</p>
+<canvas id="transition" aria-label="Vista previa de la superposición"></canvas>
+<div class="controls">
+<label>Inicio del fundido en A <output id="aTime"></output><input id="a" aria-label="Inicio del fundido en A" type="range" min="0" max="0" step=".01" disabled></label>
+<label>Entrada de B <output id="bTime"></output><input id="b" aria-label="Entrada de B" type="range" min="0" max="0" step=".01" disabled></label>
+<label>Duración del fundido <output id="fadeTime"></output><input id="fade" aria-label="Duración del fundido" type="range" min=".1" max="20" value="6" step=".01" disabled></label>
+</div>
+<div class="actions"><button id="preview" class="primary" disabled>Escuchar transición</button><button id="suggest" disabled>Sugerir ajuste</button><button id="stop" disabled>Detener</button></div>
+<p id="status" role="status">Agrega dos archivos de audio para empezar.</p>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+const colors=['#bda7ff','#75e2ef'];
+const tracks=[null,null], version=[0,0];
+let context, sources=[], animation=0, playing=null;
+function clock(t){return Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0')}
+function geometry(canvas){
+  const width=canvas.clientWidth,height=canvas.clientHeight,scale=devicePixelRatio;
+  canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+  const g=canvas.getContext('2d');g.scale(scale,scale);return [g,width,height];
+}
+function fft(real,imag){
+  const n=real.length;
+  for(let i=1,j=0;i<n;i++){
+    let bit=n>>1;
+    while(j&bit){j^=bit;bit>>=1}
+    j^=bit;
+    if(i<j){const value=real[i];real[i]=real[j];real[j]=value}
+  }
+  for(let size=2;size<=n;size*=2){
+    const angle=-2*Math.PI/size,cos=Math.cos(angle),sin=Math.sin(angle);
+    for(let offset=0;offset<n;offset+=size){
+      let wr=1,wi=0;
+      for(let j=0;j<size/2;j++){
+        const a=offset+j,b=a+size/2;
+        const r=wr*real[b]-wi*imag[b],im=wr*imag[b]+wi*real[b];
+        real[b]=real[a]-r;imag[b]=imag[a]-im;real[a]+=r;imag[a]+=im;
+        const next=wr*cos-wi*sin;wi=wr*sin+wi*cos;wr=next;
+      }
+    }
+  }
+}
+function analyze(buffer){
+  const n=1024, hop=Math.round(buffer.sampleRate*.02), rate=buffer.sampleRate;
+  const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+  const bands=new Float64Array(48), last=new Float64Array(n/2), flux=[];
+  const real=new Float64Array(n),imag=new Float64Array(n);
+  const stride=Math.max(1,Math.floor(rate/24000));
+  const window=real.map((_,i)=>.5-.5*Math.cos(i*2*Math.PI/(n-1)));
+  const limit=Math.min(buffer.length,rate*120);
+  for(let start=0;start+n*stride<=limit;start+=hop){
+    imag.fill(0);
+    for(let i=0;i<n;i++){
+      const at=start+i*stride;
+      real[i]=channels[0][at]*window[i];
+    }
+    fft(real,imag);
+    let onset=0;
+    for(let k=1;k<n/2;k++){
+      const hz=k*rate/(n*stride);
+      if(hz<30||hz>12000)continue;
+      const magnitude=Math.hypot(real[k],imag[k])/n;
+      const band=Math.min(47,Math.floor(Math.log(hz/30)/Math.log(400)*48));
+      bands[band]+=magnitude*magnitude;
+      const compressed=Math.log1p(magnitude*500);
+      onset+=Math.max(0,compressed-last[k])*(hz<220?2:1);
+      last[k]=compressed;
+    }
+    flux.push(onset);
+  }
+  const mean=flux.slice(1).reduce((sum,v)=>sum+v,0)/Math.max(1,flux.length-1);
+  const envelope=flux.map((v,i)=>i?Math.max(0,v-mean):0);
+  const step=hop/rate;
+  let best=0,period=0;
+  for(let lag=Math.round(60/190/step);lag<=Math.round(60/65/step);lag++){
+    let dot=0,left=0,right=0;
+    for(let i=lag+1;i<envelope.length;i++){
+      const a=envelope[i],b=envelope[i-lag];
+      dot+=a*b;left+=a*a;right+=b*b;
+    }
+    const bpm=60/(lag*step);
+    const score=dot/(Math.sqrt(left*right)||1)*(1-.12*Math.abs(Math.log2(bpm/120)));
+    if(score>best){best=score;period=lag}
+  }
+  const bpm=best>.20&&buffer.duration>=4?Math.round(60/(period*step)):null;
+  const onsets=envelope.flatMap((value,i)=>bpm&&value>mean&&value>=envelope[i-1]&&value>=envelope[i+1]?[i*step+n*stride/(2*rate)]:[]);
+  return {bpm,bands,onsets};
+}
+function wave(g,buffer,start,span,width,y,height,color){
+  const data=buffer.getChannelData(0);
+  g.strokeStyle=color;g.beginPath();
+  for(let x=0;x<width;x++){
+    const lo=Math.max(0,Math.floor((start+x/width*span)*buffer.sampleRate));
+    const hi=Math.min(data.length,Math.ceil((start+(x+1)/width*span)*buffer.sampleRate));
+    if(lo>=hi)continue;
+    let min=0,max=0;
+    for(let i=lo;i<hi;i+=Math.max(1,Math.floor((hi-lo)/160))){
+      min=Math.min(min,data[i]);max=Math.max(max,data[i]);
+    }
+    g.moveTo(x+.5,y-max*height);g.lineTo(x+.5,y-min*height+.7);
+  }
+  g.stroke();
+}
+function drawTrack(i){
+  const track=tracks[i], [g,w,h]=geometry($('wave'+i));
+  const [s,sw,sh]=geometry($('spectrum'+i));
+  if(!track)return;
+  wave(g,track.buffer,0,track.buffer.duration,w,h/2,h*.46,colors[i]);
+  if(ready()){
+    const point=+$(i?'b':'a').value;
+    const x=point/track.buffer.duration*w;
+    g.fillStyle=colors[i];g.fillRect(x,0,2,h);
+  }
+  const peak=Math.max(...track.bands)||1;
+  s.fillStyle=colors[i];
+  track.bands.forEach((energy,j)=>{
+    const bar=Math.pow(energy/peak,.25)*(sh-8);
+    s.fillRect(j*sw/48,sh-bar,Math.max(1,sw/48-2),bar);
+  });
+}
+function ready(){return tracks.every(Boolean)}
+function render(){
+  tracks.forEach((_,i)=>drawTrack(i));
+  const [g,w,h]=geometry($('transition'));
+  if(!ready()){
+    g.fillStyle='#aaa6be';g.font='14px system-ui';g.fillText('La transición aparecerá aquí.',16,32);return;
+  }
+  const a=+$('a').value,b=+$('b').value,fade=+$('fade').value;
+  $('aTime').value=clock(a);$('bTime').value=clock(b);$('fadeTime').value=fade.toFixed(2)+' s';
+  wave(g,tracks[0].buffer,a,fade,w,h*.28,h*.22,colors[0]);
+  wave(g,tracks[1].buffer,b,fade,w,h*.73,h*.22,colors[1]);
+  for(let i=0;i<2;i++){
+    g.strokeStyle=colors[i];g.beginPath();
+    for(let x=0;x<w;x++){
+      const gain=i?Math.sin(x/w*Math.PI/2):Math.cos(x/w*Math.PI/2);
+      g.lineTo(x,(i*.48+.43-gain*.35)*h);
+    }
+    g.stroke();
+  }
+  if(playing){
+    const x=(context.currentTime-playing.overlap)/fade*w;
+    if(x>=0&&x<=w){g.fillStyle='white';g.fillRect(x,0,2,h)}
+  }
+}
+function controls(){
+  for(const id of ['a','b','fade','preview','suggest'])$(id).disabled=!ready();
+  if(!ready())for(const id of ['aTime','bTime','fadeTime'])$(id).value='';
+}
+function fitPoints(){
+  const fade=+$('fade').value;
+  $('a').max=Math.max(0,tracks[0].buffer.duration-fade);
+  $('b').max=Math.max(0,tracks[1].buffer.duration-fade);
+}
+function nearest(track,target,max){
+  const point=track.onsets.filter(t=>t<=max&&Math.abs(t-target)<=1.5)
+    .reduce((best,t)=>best===null||Math.abs(t-target)<Math.abs(best-target)?t:best,null);
+  return point??Math.min(max,target);
+}
+function suggest(){
+  stop();
+  const [a,b]=tracks;
+  const max=Math.min(20,a.buffer.duration,b.buffer.duration);
+  $('fade').min=Math.min(.1,max);$('fade').max=max;
+  $('fade').value=Math.min(max,a.bpm?8*60/a.bpm:6);
+  fitPoints();
+  $('a').value=nearest(a,Math.max(0,a.buffer.duration-+$('fade').value-2),+$('a').max);
+  $('b').value=nearest(b,0,+$('b').max);
+  $('status').textContent='Ajuste sugerido. Escucha la transición y afina los puntos de entrada.';
+  render();
+}
+function stop(){
+  for(const source of sources){try{source.stop()}catch{}}
+  sources=[];playing=null;cancelAnimationFrame(animation);$('stop').disabled=true;
+}
+async function importTrack(file,i){
+  if(!file)return;
+  const job=++version[i];
+  stop();tracks[i]=null;controls();render();
+  $('meta'+i).textContent='Analizando '+file.name+'…';
+  $('status').textContent='Analizando audio local.';
+  try{
+    context??=new AudioContext();
+    const buffer=await context.decodeAudioData(await file.arrayBuffer());
+    if(job!==version[i])return;
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    if(job!==version[i])return;
+    if(buffer.duration<.1)throw Error('Audio demasiado corto');
+    const result=analyze(buffer);
+    tracks[i]={buffer,...result};
+    $('meta'+i).textContent=file.name+' · '+clock(buffer.duration)+' · '+(result.bpm?result.bpm+' BPM estimados':'BPM indeterminado');
+    controls();
+    if(ready())suggest();else{
+      $('status').textContent='Agrega la otra pista para editar la transición.';render();
+    }
+  }catch(error){
+    if(job!==version[i])return;
+    $('meta'+i).textContent='No se pudo abrir '+file.name+'. Prueba con MP3 o WAV.';
+    $('status').textContent='El archivo podría estar dañado o usar un formato incompatible.';
+  }
+}
+for(let i=0;i<2;i++){
+  const label=i?'B':'A';
+  $('tracks').insertAdjacentHTML('beforeend',`<section class="card"><h2 class="tag">Pista ${label}</h2><input type="file" id="file${i}" aria-label="Archivo de pista ${label}" accept="audio/*,.flac,.m4a,.opus"><p id="meta${i}" class="meta">Sin audio</p><canvas id="wave${i}" aria-label="Forma de onda de pista ${label}"></canvas><canvas class="spectrum" id="spectrum${i}" aria-label="Espectro de frecuencias de pista ${label}"></canvas><div class="axis"><span>30 Hz</span><span>Espectro</span><span>12 kHz</span></div></section>`);
+  $('file'+i).onchange=event=>{importTrack(event.target.files[0],i);event.target.value=''};
+}
+$('suggest').onclick=suggest;
+$('stop').onclick=()=>{stop();render();$('status').textContent='Reproducción detenida.'};
+for(const id of ['a','b','fade'])$(id).oninput=()=>{
+  if(playing){stop();$('status').textContent='Transición actualizada.'}
+  fitPoints();render();
+};
+$('preview').onclick=async()=>{
+  if(!ready())return;
+  stop();
+  try{
+    await context.resume();
+    if(!ready())return;
+    stop();
+    const [a,b]=tracks.map(t=>t.buffer);
+    const at=+$('a').value,bt=+$('b').value,fade=+$('fade').value;
+    const before=Math.min(3,at),after=Math.min(3,Math.max(0,b.duration-bt-fade));
+    const start=context.currentTime+.06,overlap=start+before,end=overlap+fade+after;
+    for(let i=0;i<2;i++){
+      const source=context.createBufferSource(),gain=context.createGain();
+      source.buffer=i?b:a;source.connect(gain);gain.connect(context.destination);
+      gain.gain.setValueAtTime(i?0:.69,start);
+      const curve=Float32Array.from({length:128},(_,j)=>.69*(i?Math.sin(j/127*Math.PI/2):Math.cos(j/127*Math.PI/2)));
+      gain.gain.setValueCurveAtTime(curve,overlap,fade);
+      source.start(i?overlap:start,i?bt:at-before,i?fade+after:before+fade);
+      sources.push(source);
+    }
+    playing={overlap};$('stop').disabled=false;$('status').textContent='Reproduciendo la transición…';
+    function tick(){
+      if(context.currentTime>=end){stop();render();$('status').textContent='Vista previa terminada.';return}
+      render();animation=requestAnimationFrame(tick);
+    }
+    tick();
+  }catch(error){stop();render();$('status').textContent='No se pudo reproducir la transición.'}
+};
+let resized;
+window.addEventListener('resize',()=>{cancelAnimationFrame(resized);resized=requestAnimationFrame(render)});
+render();
+</script></html>
