@@ -341,7 +341,7 @@ public sealed partial class MainWindow : Window
             var output = new WaveOutEvent();
             player = output;
             audition = rendered;
-            output.Init(new PreviewSource(rendered.Samples).ToWaveProvider());
+            output.Init(new PreviewSource(rendered.Samples));
             output.PlaybackStopped += (_, args) =>
             {
                 DispatcherQueue.TryEnqueue(() =>

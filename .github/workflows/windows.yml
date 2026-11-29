@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '8.0.x'
+      - name: Probar la salida de audio de la vista previa
+        run: dotnet run --project tests/Empalme.Playback.Check -c Release
       - name: Compilar y empaquetar WinUI 3
         run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Empalme
       - name: Verificar contenido del paquete

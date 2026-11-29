@@ -26,18 +26,3 @@ internal static class AudioFiles
         return TrackAnalysis.Analyze(path, samples.ToArray());
     }
 }
-
-internal sealed class PreviewSource(float[] samples) : ISampleProvider
-{
-    private int position;
-
-    public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(Track.SampleRate, 2);
-
-    public int Read(float[] buffer, int offset, int count)
-    {
-        var size = Math.Min(count, samples.Length - position);
-        Array.Copy(samples, position, buffer, offset, size);
-        position += size;
-        return size;
-    }
-}
