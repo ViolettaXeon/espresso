@@ -55,7 +55,7 @@ public sealed partial class MainWindow : Window
         Status.Text = "Carga dos canciones locales para preparar la transición.";
     }
 
-    private Project Current => new(1, trackA?.Path, trackB?.Path, settings);
+    private Project CurrentProject => new(1, trackA?.Path, trackB?.Path, settings);
 
     private void Refresh()
     {
@@ -417,7 +417,7 @@ public sealed partial class MainWindow : Window
                 path = selected.Path;
             }
 
-            var project = Current;
+            var project = CurrentProject;
             var pending = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {
@@ -473,7 +473,7 @@ public sealed partial class MainWindow : Window
             trackB = b;
             settings = a is not null && b is not null ? project.Settings.Fit(a, b) : project.Settings;
             projectPath = selected.Path;
-            saved = Current;
+            saved = CurrentProject;
             undo.Clear();
             redo.Clear();
             Status.Text = $"Proyecto abierto: {selected.Name}.";
@@ -502,7 +502,7 @@ public sealed partial class MainWindow : Window
             trackA = trackB = null;
             projectPath = null;
             settings = new();
-            saved = Current;
+            saved = CurrentProject;
             undo.Clear();
             redo.Clear();
             Status.Text = "Carga dos canciones locales para preparar la transición.";
@@ -523,7 +523,7 @@ public sealed partial class MainWindow : Window
             args.Cancel = true;
             return;
         }
-        if (Current == saved)
+        if (CurrentProject == saved)
             return;
         args.Cancel = true;
         busy = true;
@@ -543,7 +543,7 @@ public sealed partial class MainWindow : Window
 
     private async Task<bool> ConfirmDiscardAsync()
     {
-        if (Current == saved)
+        if (CurrentProject == saved)
             return true;
 
         var dialog = new ContentDialog

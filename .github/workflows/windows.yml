@@ -12,14 +12,23 @@ jobs:
   winui:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '8.0.x'
       - name: Compilar y empaquetar WinUI 3
         run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Empalme
+      - name: Verificar contenido del paquete
+        shell: pwsh
+        run: |
+          $required = @('Empalme.Windows.exe', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath "artifacts/Empalme/$file" -PathType Leaf)) {
+              throw "Falta $file en el paquete."
+            }
+          }
       - name: Guardar paquete para Windows x64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: Empalme-win-x64
           path: artifacts/Empalme/
