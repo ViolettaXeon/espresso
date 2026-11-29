@@ -1,0 +1,190 @@
+<Window
+    x:Class="Empalme.Windows.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <DesktopAcrylicBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="Root" RequestedTheme="Dark" Background="Transparent" RowSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+            <Grid Padding="24,12" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Empalme" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
+                    <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
+                    <Button Content="Guardar" Click="SaveClick" Style="{StaticResource AccentButtonStyle}" />
+                    <Button AutomationProperties.Name="Opciones de proyecto">
+                        <SymbolIcon Symbol="More" />
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="Nuevo proyecto" Click="NewClick" />
+                                <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
+                                <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer x:Name="Workspace" Grid.Row="1" HorizontalScrollMode="Disabled"
+                      VerticalScrollBarVisibility="Auto" SizeChanged="WorkspaceSizeChanged">
+            <Grid x:Name="Layout" Padding="24,20,24,24" ColumnSpacing="18" RowSpacing="18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="InspectorColumn" Width="340" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Editor de transición" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <Border Padding="14" CornerRadius="12" BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Content="Cargar A" Click="LoadAClick" />
+                                <TextBlock Grid.Column="1" x:Name="TrackAInfo" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <NumberBox Grid.Column="2" x:Name="StartA" Header="Salida A (s)" MinWidth="122"
+                                           SpinButtonPlacementMode="Compact" SmallChange="0.1" ValueChanged="StartChanged" />
+                            </Grid>
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Content="Cargar B" Click="LoadBClick" />
+                                <TextBlock Grid.Column="1" x:Name="TrackBInfo" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <NumberBox Grid.Column="2" x:Name="StartB" Header="Entrada B (s)" MinWidth="122"
+                                           SpinButtonPlacementMode="Compact" SmallChange="0.1" ValueChanged="StartChanged" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Superposición" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" x:Name="Bars" AutomationProperties.Name="Compases de transición"
+                                          SelectionChanged="BarsChanged" />
+                            </Grid>
+                            <Grid x:Name="Plot" Height="268" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                  CornerRadius="8" SizeChanged="PlotSizeChanged">
+                                <Canvas x:Name="Timeline" AutomationProperties.Name="Formas de onda y curvas de automatización" />
+                                <Canvas IsHitTestVisible="False">
+                                    <Border x:Name="Playhead" Width="2" Background="#FFF1CF"
+                                            Visibility="Collapsed" />
+                                </Canvas>
+                                <TextBlock x:Name="PlotHint" Text="Carga dos canciones para ver el área de mezcla."
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"
+                                           TextWrapping="Wrap" IsHitTestVisible="False" />
+                            </Grid>
+                            <TextBlock x:Name="Legend"
+                                       FontSize="12" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="PlayButton" Click="PlayClick" Style="{StaticResource AccentButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <SymbolIcon Symbol="Play" />
+                                        <TextBlock Text="Escuchar" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="StopButton" Content="Detener" Click="StopClick" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Padding="14" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Espectro por frecuencia" FontWeight="SemiBold" />
+                            <Grid x:Name="SpectrumArea" Height="74" SizeChanged="SpectrumSizeChanged">
+                                <Canvas x:Name="Spectrum" AutomationProperties.Name="Espectro de frecuencias de ambas pistas" />
+                            </Grid>
+                            <Grid>
+                                <TextBlock Text="40 Hz" FontSize="12" />
+                                <TextBlock Text="16 kHz" FontSize="12" HorizontalAlignment="Right" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="Inspector" Grid.Column="1" Spacing="14">
+                    <TextBlock Text="Ajustes de mezcla" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <Border Padding="14" CornerRadius="12" BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <StackPanel Spacing="14">
+                            <ComboBox x:Name="Presets" Header="Preset" HorizontalAlignment="Stretch" SelectionChanged="PresetChanged" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="Volume" Header="Volumen" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                                <Button Grid.Column="1" Tag="Volume" VerticalAlignment="Bottom"
+                                        AutomationProperties.Name="Personalizar volumen" Click="EditSelectedCurveClick">
+                                    <SymbolIcon Symbol="Edit" />
+                                </Button>
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="Eq" Header="Ecualizador" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                                <Button Grid.Column="1" Tag="Eq" VerticalAlignment="Bottom"
+                                        AutomationProperties.Name="Personalizar ecualizador" Click="EditSelectedCurveClick">
+                                    <SymbolIcon Symbol="Edit" />
+                                </Button>
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="Filter" Header="Filtrar" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                                <Button Grid.Column="1" Tag="Filter" VerticalAlignment="Bottom"
+                                        AutomationProperties.Name="Personalizar filtrar" Click="EditSelectedCurveClick">
+                                    <SymbolIcon Symbol="Edit" />
+                                </Button>
+                            </Grid>
+                            <ComboBox x:Name="Effect" Header="Efectos" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                            <ComboBox x:Name="Loop" Header="Bucles" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                            <ToggleSwitch x:Name="Sync" Header="Sincronización de ritmos" Toggled="SyncChanged" />
+                            <TextBlock x:Name="SyncInfo" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <TextBlock x:Name="Status" Margin="24,10" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Border>
+    </Grid>
+</Window>

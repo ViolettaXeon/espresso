@@ -1,0 +1,47 @@
+using Empalme.Audio;
+
+namespace Empalme.Windows;
+
+internal static class Options
+{
+    public static readonly string[] Presets =
+    [
+        "Auto", "Personalizada", "Fade", "Crescendo", "Fusión", "Onda grave", "Fundido gradual",
+        "Corte", "Disolución", "Impulso", "Eco cálido", "Sin transición"
+    ];
+
+    public static readonly string[] Volumes =
+    [
+        "Crossfade suave", "Superposición", "Fade in fade out", "Corte con fade out", "Corte con fade in",
+        "Corte central", "Personalizar…"
+    ];
+
+    public static readonly string[] Equalizers =
+    [
+        "Ninguno", "Intercambio de graves central", "Intercambio de graves final", "Intercambio de graves inicial",
+        "Desvanecimiento de 3 bandas", "Corte de bajo rápido", "Corte de bajo largo", "Personalizar…"
+    ];
+
+    public static readonly string[] Filters =
+    [
+        "Ninguno", "Filtro de paso bajo en salida", "Filtro de paso bajo en ingreso",
+        "Filtro de paso bajo en ingreso, filtro de paso bajo en salida",
+        "Filtro de paso bajo en ingreso, filtro de paso alto en salida",
+        "Filtro de paso alto en salida", "Filtro de paso alto en ingreso",
+        "Filtro de paso alto en ingreso, filtro de paso alto en salida",
+        "Filtro de paso alto en ingreso, filtro de paso bajo en salida",
+        "Filtro de paso alto a mitad de salida", "Salida con ruido progresivo", "Personalizar…"
+    ];
+
+    public static readonly string[] Effects =
+    [
+        "Ninguno", "Salida central con reverberación", "Corte final con reverberación", "Salida final con reverberación",
+        "Corte final con eco de ½", "Salida final con eco de ½", "Corte final con eco de ¾", "Salida final con eco de ¾",
+        "Corte final con eco de 1", "Salida final con eco de 1", "Corte final con retraso de ½", "Corte final con retraso de ¾"
+    ];
+
+    public static readonly int[] Beats = [0, 1, 2, 4, 8, 16];
+    public static readonly int[] Bars = [1, 2, 4, 8, 16];
+}
+
+internal sealed record Project(int Version, string? TrackA, string? TrackB, Transition Settings);

@@ -1,0 +1,575 @@
+using System.Text.Json;
+using Empalme.Audio;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using NAudio.Wave;
+using Windows.Graphics;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+
+namespace Empalme.Windows;
+
+public sealed partial class MainWindow : Window
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private readonly Stack<Transition> undo = new();
+    private readonly Stack<Transition> redo = new();
+    private readonly DispatcherTimer playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private Transition settings = new();
+    private Project saved = new(1, null, null, new());
+    private Track? trackA;
+    private Track? trackB;
+    private string? projectPath;
+    private CancellationTokenSource? previewTask;
+    private WaveOutEvent? player;
+    private Preview? audition;
+    private bool refreshing = true;
+    private bool busy;
+    private bool closeAllowed;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Title = "Empalme";
+        AppWindow.Resize(new SizeInt32(1140, 850));
+        AppWindow.Closing += WindowClosing;
+        Closed += (_, _) => StopPreview();
+        playbackTimer.Tick += (_, _) => UpdatePlayhead();
+
+        Presets.ItemsSource = Options.Presets;
+        Volume.ItemsSource = Options.Volumes;
+        Eq.ItemsSource = Options.Equalizers;
+        Filter.ItemsSource = Options.Filters;
+        Effect.ItemsSource = Options.Effects;
+        Loop.ItemsSource = Options.Beats.Select(n => n == 0 ? "Ninguno" : n == 1 ? "Bucle de 1 beat" : $"Bucle de {n} beats").ToArray();
+        Bars.ItemsSource = Options.Bars.Select(n => n == 1 ? "1 compás" : $"{n} compases").ToArray();
+        Legend.Inlines.Add(new Run { Text = "● Pista A    ", Foreground = TimelineDrawing.TrackA });
+        Legend.Inlines.Add(new Run { Text = "● Pista B    ", Foreground = TimelineDrawing.TrackB });
+        Legend.Inlines.Add(new Run { Text = "━ Volumen    ", Foreground = TimelineDrawing.Volume });
+        Legend.Inlines.Add(new Run { Text = "━ Graves    ", Foreground = TimelineDrawing.Bass });
+        Legend.Inlines.Add(new Run { Text = "━ Filtro", Foreground = TimelineDrawing.Filter });
+        Refresh();
+        Status.Text = "Carga dos canciones locales para preparar la transición.";
+    }
+
+    private Project Current => new(1, trackA?.Path, trackB?.Path, settings);
+
+    private void Refresh()
+    {
+        refreshing = true;
+        Presets.SelectedIndex = (int)settings.Preset;
+        Volume.SelectedIndex = (int)settings.Volume;
+        Eq.SelectedIndex = (int)settings.Eq;
+        Filter.SelectedIndex = (int)settings.Filter;
+        Effect.SelectedIndex = (int)settings.Effect;
+        Loop.SelectedIndex = Array.IndexOf(Options.Beats, settings.LoopBeats);
+        Bars.SelectedIndex = Array.IndexOf(Options.Bars, settings.Bars);
+        Sync.IsOn = settings.Sync;
+        Sync.IsEnabled = settings.Preset != Preset.None;
+
+        TrackAInfo.Text = TrackLabel(trackA);
+        TrackBInfo.Text = TrackLabel(trackB);
+        var ready = trackA is not null && trackB is not null;
+        var duration = ready ? settings.Duration(trackA!, trackB!) : 0;
+        StartA.IsEnabled = ready;
+        StartB.IsEnabled = ready;
+        StartA.Minimum = 0;
+        StartB.Minimum = 0;
+        StartA.Maximum = Math.Max(0, (trackA?.Seconds ?? 0) - duration);
+        StartB.Maximum = Math.Max(0, (trackB?.Seconds ?? 0) - duration * settings.Rate(trackA, trackB));
+        StartA.Value = settings.StartA;
+        StartB.Value = settings.StartB;
+
+        var hasTempo = trackA?.Bpm is not null && trackB?.Bpm is not null;
+        SyncInfo.Text = settings.Preset == Preset.None ? "Corte directo de A a B."
+            : !hasTempo ? "La sincronización requiere un BPM estimado en ambas pistas."
+            : settings.Sync ? $"Velocidad de B: {settings.Rate(trackA, trackB):P0}. Ajusta también el tono."
+            : "Ambas pistas conservan su velocidad.";
+        PlotHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        UndoButton.IsEnabled = undo.Count > 0 && !busy;
+        RedoButton.IsEnabled = redo.Count > 0 && !busy;
+        PlayButton.IsEnabled = ready && !busy && previewTask is null && player is null;
+        StopButton.IsEnabled = previewTask is not null || player is not null;
+        refreshing = false;
+
+        DrawTimeline();
+        DrawSpectrum();
+    }
+
+    private static string TrackLabel(Track? track) => track is null ? "Sin audio"
+        : $"{track.Name}   ·   {TimeSpan.FromSeconds(track.Seconds):m\\:ss}   ·   {(track.Bpm is double bpm ? $"{bpm:0.#} BPM" : "BPM indeterminado")}";
+
+    private void Apply(Transition next)
+    {
+        if (trackA is not null && trackB is not null)
+            next = next.Fit(trackA, trackB);
+
+        if (settings != next)
+        {
+            StopPreview();
+            undo.Push(settings);
+            redo.Clear();
+            settings = next;
+        }
+        Refresh();
+    }
+
+    private void UndoClick(object sender, RoutedEventArgs e) => RestoreHistory(undo, redo);
+    private void RedoClick(object sender, RoutedEventArgs e) => RestoreHistory(redo, undo);
+
+    private void RestoreHistory(Stack<Transition> source, Stack<Transition> destination)
+    {
+        if (busy || !source.TryPop(out var next))
+            return;
+        StopPreview();
+        destination.Push(settings);
+        settings = next;
+        Refresh();
+    }
+
+    private void PresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshing || Presets.SelectedIndex < 0)
+            return;
+        var preset = (Preset)Presets.SelectedIndex;
+        var next = settings.WithPreset(preset);
+        if (trackA is not null && trackB is not null)
+        {
+            if (preset == Preset.Auto || settings.Preset == Preset.None)
+                next = next.Suggest(trackA, trackB);
+            else if (preset == Preset.None)
+                next = next with { StartA = Math.Min(trackA.Seconds, settings.StartA + settings.Duration(trackA, trackB) / 2) };
+        }
+        Apply(next);
+    }
+
+    private async void SettingChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshing || busy || sender is not ComboBox { SelectedIndex: >= 0 } box)
+            return;
+        var index = box.SelectedIndex;
+        var original = settings;
+        var next = (box.Name switch
+        {
+            nameof(Volume) => settings with { Volume = (VolumeMode)index },
+            nameof(Eq) => settings with { Eq = (EqMode)index },
+            nameof(Filter) => settings with { Filter = (FilterMode)index },
+            nameof(Effect) => settings with { Effect = (EffectMode)index },
+            _ => settings with { LoopBeats = Options.Beats[index] }
+        }) with { Preset = Preset.Custom };
+
+        var isCustom = (box == Volume && next.Volume == VolumeMode.Custom)
+            || (box == Eq && next.Eq == EqMode.Custom) || (box == Filter && next.Filter == FilterMode.Custom);
+        if (isCustom)
+        {
+            var curve = box == Volume ? next.VolumeCurve : box == Eq ? next.EqCurve : next.FilterCurve;
+            var edited = await EditCurveAsync(box.Header?.ToString() ?? "Curva", curve);
+            if (edited is null || settings != original)
+            {
+                Refresh();
+                return;
+            }
+            next = box == Volume ? next with { VolumeCurve = edited }
+                : box == Eq ? next with { EqCurve = edited } : next with { FilterCurve = edited };
+        }
+        Apply(next);
+    }
+
+    private async Task<Curves?> EditCurveAsync(string title, Curves curves)
+    {
+        busy = true;
+        StopPreview();
+        Refresh();
+        var panel = new StackPanel { Spacing = 8 };
+        var values = new[]
+        {
+            curves.A.Start, curves.A.Middle, curves.A.End,
+            curves.B.Start, curves.B.Middle, curves.B.End
+        };
+        var headers = new[] { "A · Inicio", "A · Centro", "A · Final", "B · Inicio", "B · Centro", "B · Final" };
+        var sliders = new Slider[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            sliders[i] = new Slider { Header = headers[i], Value = values[i] * 100, Maximum = 100, MinWidth = 240 };
+            panel.Children.Add(sliders[i]);
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = $"Personalizar · {title}", Content = new ScrollViewer { Content = panel, MaxHeight = 440 },
+            XamlRoot = Root.XamlRoot, PrimaryButtonText = "Aplicar", CloseButtonText = "Cancelar"
+        };
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+                return null;
+            var points = sliders.Select(s => s.Value / 100).ToArray();
+            return new Curves(new(points[0], points[1], points[2]), new(points[3], points[4], points[5]));
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private async void EditSelectedCurveClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || sender is not Button { Tag: string target })
+            return;
+        var current = settings;
+        var (title, curve) = target switch
+        {
+            "Volume" => ("Volumen", current.VolumeCurve),
+            "Eq" => ("Ecualizador", current.EqCurve),
+            _ => ("Filtrar", current.FilterCurve)
+        };
+        var edited = await EditCurveAsync(title, curve);
+        if (edited is null || settings != current)
+            return;
+        Apply((target switch
+        {
+            "Volume" => current with { Volume = VolumeMode.Custom, VolumeCurve = edited },
+            "Eq" => current with { Eq = EqMode.Custom, EqCurve = edited },
+            _ => current with { Filter = FilterMode.Custom, FilterCurve = edited }
+        }) with { Preset = Preset.Custom });
+    }
+
+    private void BarsChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!refreshing && Bars.SelectedIndex >= 0)
+            Apply(settings with { Bars = Options.Bars[Bars.SelectedIndex] });
+    }
+
+    private void StartChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (refreshing || !double.IsFinite(args.NewValue))
+            return;
+        Apply(sender == StartA ? settings with { StartA = args.NewValue } : settings with { StartB = args.NewValue });
+    }
+
+    private void SyncChanged(object sender, RoutedEventArgs e)
+    {
+        if (refreshing)
+            return;
+        var next = settings with { Sync = Sync.IsOn };
+        if (next.Sync && trackA?.Bpm is not null && trackB?.Bpm is not null)
+            next = next with { StartA = trackA.Snap(next.StartA), StartB = trackB.Snap(next.StartB) };
+        Apply(next);
+    }
+
+    private void SuggestClick(object sender, RoutedEventArgs e)
+    {
+        if (trackA is null || trackB is null)
+            return;
+        Apply(settings.Suggest(trackA, trackB));
+        Status.Text = "Puntos de mezcla sugeridos.";
+    }
+
+    private async void LoadAClick(object sender, RoutedEventArgs e) => await LoadTrackAsync(false);
+    private async void LoadBClick(object sender, RoutedEventArgs e) => await LoadTrackAsync(true);
+
+    private async Task LoadTrackAsync(bool incoming)
+    {
+        if (busy)
+            return;
+        busy = true;
+        try
+        {
+            var picker = new FileOpenPicker();
+            foreach (var extension in new[] { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma" })
+                picker.FileTypeFilter.Add(extension);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSingleFileAsync();
+            if (file is null)
+                return;
+
+            StopPreview();
+            Status.Text = $"Analizando {file.Name}…";
+            Refresh();
+            var track = await Task.Run(() => AudioFiles.Load(file.Path));
+            if (incoming)
+                trackB = track;
+            else
+                trackA = track;
+            if (trackA is not null && trackB is not null)
+                settings = settings.Suggest(trackA, trackB);
+            undo.Clear();
+            redo.Clear();
+            Status.Text = trackA is not null && trackB is not null
+                ? "Transición preparada. Pulsa Escuchar para probarla."
+                : "Pista analizada. Carga la otra para empezar a mezclar.";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo abrir el audio. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private async void PlayClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || trackA is not { } a || trackB is not { } b)
+            return;
+
+        StopPreview();
+        using var operation = new CancellationTokenSource();
+        previewTask = operation;
+        var snapshot = settings;
+        Status.Text = "Preparando el audio…";
+        Refresh();
+        try
+        {
+            var rendered = await Task.Run(() => MixRenderer.Render(a, b, snapshot, operation.Token));
+            if (operation.IsCancellationRequested || previewTask != operation)
+                return;
+
+            var output = new WaveOutEvent();
+            player = output;
+            audition = rendered;
+            output.Init(new PreviewSource(rendered.Samples).ToWaveProvider());
+            output.PlaybackStopped += (_, args) =>
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (player != output)
+                        return;
+                    StopPreview();
+                    Refresh();
+                    Status.Text = args.Exception is { } failure ? $"Error de audio. {failure.Message}" : "Vista previa terminada.";
+                });
+            };
+            output.Play();
+            playbackTimer.Start();
+            Status.Text = "Reproduciendo la transición…";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (previewTask == operation)
+            {
+                StopPreview();
+                Refresh();
+                Status.Text = $"No se pudo reproducir. {error.Message}";
+            }
+        }
+        finally
+        {
+            if (previewTask == operation)
+                previewTask = null;
+            if (!operation.IsCancellationRequested)
+                Refresh();
+        }
+    }
+
+    private void StopClick(object sender, RoutedEventArgs e)
+    {
+        StopPreview();
+        Refresh();
+        Status.Text = "Reproducción detenida.";
+    }
+
+    private void StopPreview()
+    {
+        previewTask?.Cancel();
+        previewTask = null;
+        playbackTimer.Stop();
+        var previous = player;
+        player = null;
+        audition = null;
+        Playhead.Visibility = Visibility.Collapsed;
+        previous?.Dispose();
+    }
+
+    private async void SaveClick(object sender, RoutedEventArgs e) => await SaveAsync(false);
+    private async void SaveAsClick(object sender, RoutedEventArgs e) => await SaveAsync(true);
+
+    private async Task SaveAsync(bool choose)
+    {
+        if (busy)
+            return;
+        busy = true;
+        try
+        {
+            var path = projectPath;
+            if (choose || path is null)
+            {
+                var picker = new FileSavePicker { SuggestedFileName = "Mi mezcla" };
+                picker.FileTypeChoices.Add("Proyecto Empalme", [".empalme"]);
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+                var selected = await picker.PickSaveFileAsync();
+                if (selected is null)
+                    return;
+                path = selected.Path;
+            }
+
+            var project = Current;
+            var pending = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                await File.WriteAllTextAsync(pending, JsonSerializer.Serialize(project, JsonOptions));
+                File.Move(pending, path, true);
+            }
+            finally
+            {
+                if (File.Exists(pending))
+                    File.Delete(pending);
+            }
+            projectPath = path;
+            saved = project;
+            Status.Text = $"Proyecto guardado en {Path.GetFileName(path)}.";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo guardar el proyecto. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private async void OpenClick(object sender, RoutedEventArgs e)
+    {
+        if (busy)
+            return;
+        busy = true;
+        try
+        {
+            if (!await ConfirmDiscardAsync())
+                return;
+            var picker = new FileOpenPicker();
+            picker.FileTypeFilter.Add(".empalme");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var selected = await picker.PickSingleFileAsync();
+            if (selected is null)
+                return;
+            var project = JsonSerializer.Deserialize<Project>(await File.ReadAllTextAsync(selected.Path), JsonOptions);
+            if (project is not { Version: 1, Settings.IsValid: true })
+                throw new InvalidDataException("El proyecto tiene un formato inválido o una versión incompatible.");
+
+            StopPreview();
+            Status.Text = $"Abriendo {selected.Name}…";
+            var (a, b) = await Task.Run(() =>
+                (project.TrackA is null ? null : AudioFiles.Load(project.TrackA),
+                    project.TrackB is null ? null : AudioFiles.Load(project.TrackB)));
+
+            trackA = a;
+            trackB = b;
+            settings = a is not null && b is not null ? project.Settings.Fit(a, b) : project.Settings;
+            projectPath = selected.Path;
+            saved = Current;
+            undo.Clear();
+            redo.Clear();
+            Status.Text = $"Proyecto abierto: {selected.Name}.";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo abrir el proyecto. Verifica que sus pistas sigan en la ubicación original. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private async void NewClick(object sender, RoutedEventArgs e)
+    {
+        if (busy)
+            return;
+        busy = true;
+        try
+        {
+            if (!await ConfirmDiscardAsync())
+                return;
+            StopPreview();
+            trackA = trackB = null;
+            projectPath = null;
+            settings = new();
+            saved = Current;
+            undo.Clear();
+            redo.Clear();
+            Status.Text = "Carga dos canciones locales para preparar la transición.";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private async void WindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (closeAllowed)
+            return;
+        if (busy)
+        {
+            args.Cancel = true;
+            return;
+        }
+        if (Current == saved)
+            return;
+        args.Cancel = true;
+        busy = true;
+        try
+        {
+            if (await ConfirmDiscardAsync())
+            {
+                closeAllowed = true;
+                Close();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<bool> ConfirmDiscardAsync()
+    {
+        if (Current == saved)
+            return true;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot, Title = "¿Descartar cambios?",
+            Content = "Hay cambios en este proyecto que todavía no se han guardado.",
+            PrimaryButtonText = "Descartar", CloseButtonText = "Seguir editando", DefaultButton = ContentDialogButton.Close
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private void WorkspaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 850;
+        InspectorColumn.Width = compact ? new GridLength(0) : new GridLength(340);
+        Grid.SetColumn(Inspector, compact ? 0 : 1);
+        Grid.SetRow(Inspector, compact ? 1 : 0);
+        Layout.ColumnSpacing = compact ? 0 : 18;
+    }
+
+    private void PlotSizeChanged(object sender, SizeChangedEventArgs e) => DrawTimeline();
+    private void SpectrumSizeChanged(object sender, SizeChangedEventArgs e) => DrawSpectrum();
+
+    private void DrawTimeline() => TimelineDrawing.Timeline(Timeline, Plot.ActualWidth, Plot.ActualHeight, trackA, trackB, settings);
+    private void DrawSpectrum() => TimelineDrawing.Spectrum(Spectrum, SpectrumArea.ActualWidth, SpectrumArea.ActualHeight, trackA, trackB);
+
+    private void UpdatePlayhead()
+    {
+        if (player is null || audition is null)
+            return;
+
+        var seconds = player.GetPosition() / (double)(Track.SampleRate * sizeof(float) * 2);
+        Playhead.Height = Plot.ActualHeight;
+        Canvas.SetLeft(Playhead, TimelineDrawing.X(Plot.ActualWidth, seconds - audition.LeadIn, audition.Overlap));
+        Playhead.Visibility = Visibility.Visible;
+    }
+}

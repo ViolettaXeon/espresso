@@ -1,0 +1,33 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{0CE8C488-D449-48EB-826D-56E3B8F99D9D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Empalme.Audio", "src\Empalme.Audio\Empalme.Audio.csproj", "{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Empalme.Windows", "src\Empalme.Windows\Empalme.Windows.csproj", "{3AB6372F-0ADC-433B-B9DD-3D942CE43A98}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B}.Debug|x64.Build.0 = Debug|Any CPU
+		{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B}.Release|x64.ActiveCfg = Release|Any CPU
+		{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B}.Release|x64.Build.0 = Release|Any CPU
+		{3AB6372F-0ADC-433B-B9DD-3D942CE43A98}.Debug|x64.ActiveCfg = Debug|x64
+		{3AB6372F-0ADC-433B-B9DD-3D942CE43A98}.Debug|x64.Build.0 = Debug|x64
+		{3AB6372F-0ADC-433B-B9DD-3D942CE43A98}.Release|x64.ActiveCfg = Release|x64
+		{3AB6372F-0ADC-433B-B9DD-3D942CE43A98}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{94CD0B42-6FF9-4CB3-BDB6-69BEBA2DFD0B} = {0CE8C488-D449-48EB-826D-56E3B8F99D9D}
+		{3AB6372F-0ADC-433B-B9DD-3D942CE43A98} = {0CE8C488-D449-48EB-826D-56E3B8F99D9D}
+	EndGlobalSection
+EndGlobal
