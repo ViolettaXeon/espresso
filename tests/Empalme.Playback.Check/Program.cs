@@ -21,6 +21,19 @@ if (preview.Read(buffer, 0, buffer.Length) != 0)
 
 Console.WriteLine("La salida de la vista previa conserva las muestras y señala el fin del audio.");
 
+var filtered = new Transition { Volume = VolumeMode.Overlap, Filter = FilterMode.LowIn };
+var previousGain = -1.0;
+foreach (var x in new[] { 0.0, .25, .5, .75, 1.0 })
+{
+    var gain = Automation.Volume(filtered, true, x);
+    if (gain <= previousGain || Automation.Volume(filtered, false, x) != 1 ||
+        Automation.Volume(filtered with { Filter = FilterMode.None }, true, x) != 1)
+        throw new InvalidOperationException("El filtro debe subir gradualmente solo el volumen de B.");
+    previousGain = gain;
+}
+if (Automation.Volume(filtered, true, 0) != 0 || previousGain != 1)
+    throw new InvalidOperationException("La subida debe empezar en silencio y alcanzar el nivel de la mezcla.");
+
 var trackA = new Track("A", MakeSignal(440), 100, 0, []);
 var trackB = new Track("B", MakeSignal(660), 125, 0, []);
 var mix = MixRenderer.Render(trackA, trackB, new Transition { Preset = Preset.Fade });
