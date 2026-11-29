@@ -59,10 +59,7 @@ internal static class TimelineDrawing
         Line(canvas, right, 0, right, height, GridBar);
 
         var warp = state.Rate(a, b);
-        double Relative(double x) => x < left
-            ? (x - left) / Math.Max(1, left) * 2
-            : x > right ? (x - right) / Math.Max(1, width - right) * 3
-            : mixWidth > 0 ? (x - left) / mixWidth * duration : 0;
+        double Relative(double x) => TimeAt(width, x, duration);
         var loop = Math.Min(duration, state.LoopBeats * state.Beat(a));
 
         Wave(canvas, a, centerA, height * .18, right,
@@ -107,7 +104,19 @@ internal static class TimelineDrawing
         return duration > 0 ? left + (right - left) * seconds / duration : left;
     }
 
-    public static void Spectrum(Canvas canvas, double width, double height, Track? a, Track? b)
+    public static double TimeAt(double width, double x, double duration)
+    {
+        var left = X(width, 0, duration);
+        var right = X(width, duration, duration);
+        if (x < left)
+            return (x - left) / Math.Max(1, left) * 2;
+        if (x > right)
+            return duration + (x - right) / Math.Max(1, width - right) * 3;
+        return (x - left) / Math.Max(1, right - left) * duration;
+    }
+
+    public static void Spectrum(Canvas canvas, double width, double height, Track? a, Track? b,
+        double origin, double span)
     {
         canvas.Children.Clear();
         Draw(a, 0, TrackA);
@@ -117,11 +126,17 @@ internal static class TimelineDrawing
         {
             if (track is null || width < 2)
                 return;
-            var step = width / track.Spectrum.Length;
+            var step = width / (track.Spectrum.Length * span);
+            var shift = origin / span * width;
             for (var i = 0; i < track.Spectrum.Length; i++)
             {
                 var bar = Math.Max(1, height * track.Spectrum[i]);
-                Rect(canvas, (i + offset) * step, height - bar, Math.Max(.5, step * .5 - 1), bar, brush);
+                var start = (i + offset) * step - shift;
+                var end = start + Math.Max(.5, step * .5 - 1);
+                var visibleStart = Math.Max(0, start);
+                var visibleEnd = Math.Min(width, end);
+                if (visibleEnd > visibleStart)
+                    Rect(canvas, visibleStart, height - bar, visibleEnd - visibleStart, bar, brush);
             }
         }
     }

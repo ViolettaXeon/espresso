@@ -579,9 +579,6 @@ public sealed partial class MainWindow : Window
     private void PlotSizeChanged(object sender, SizeChangedEventArgs e) => DrawTimeline();
     private void SpectrumSizeChanged(object sender, SizeChangedEventArgs e) => DrawSpectrum();
 
-    private void DrawTimeline() => TimelineDrawing.Timeline(Timeline, Plot.ActualWidth, Plot.ActualHeight, trackA, trackB, settings);
-    private void DrawSpectrum() => TimelineDrawing.Spectrum(Spectrum, SpectrumArea.ActualWidth, SpectrumArea.ActualHeight, trackA, trackB);
-
     private void UpdatePlayhead()
     {
         if (player is null || audition is null)

@@ -93,7 +93,10 @@
                                           SelectionChanged="BarsChanged" />
                             </Grid>
                             <Grid x:Name="Plot" Height="268" Background="{ThemeResource LayerFillColorDefaultBrush}"
-                                  CornerRadius="8" SizeChanged="PlotSizeChanged">
+                                  CornerRadius="8" SizeChanged="PlotSizeChanged"
+                                  PointerPressed="PlotPressed" PointerMoved="PlotMoved"
+                                  PointerReleased="PlotReleased" PointerCaptureLost="PlotCaptureLost"
+                                  PointerCanceled="PlotCaptureLost">
                                 <Canvas x:Name="Timeline" AutomationProperties.Name="Formas de onda y curvas de automatización" />
                                 <Canvas IsHitTestVisible="False">
                                     <Border x:Name="Playhead" Width="2" Background="#FFF1CF"
@@ -103,6 +106,8 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"
                                            TextWrapping="Wrap" IsHitTestVisible="False" />
                             </Grid>
+                            <TextBlock Text="Arrastra la pista superior o inferior para ajustar su punto de mezcla."
+                                       FontSize="12" TextWrapping="Wrap" />
                             <TextBlock x:Name="Legend"
                                        FontSize="12" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -118,13 +123,29 @@
                     </Border>
                     <Border Padding="14" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="Espectro por frecuencia" FontWeight="SemiBold" />
-                            <Grid x:Name="SpectrumArea" Height="74" SizeChanged="SpectrumSizeChanged">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="Espectro por frecuencia" FontWeight="SemiBold" />
+                                    <TextBlock Text="Usa la rueda para acercar y arrastra para recorrer las frecuencias."
+                                               FontSize="12" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Restablecer zoom" Margin="12,0,0,0"
+                                        Click="ResetSpectrumClick" />
+                            </Grid>
+                            <Grid x:Name="SpectrumArea" Height="74" Background="Transparent"
+                                  SizeChanged="SpectrumSizeChanged"
+                                  PointerWheelChanged="SpectrumWheel" PointerPressed="SpectrumPressed"
+                                  PointerMoved="SpectrumMoved" PointerReleased="SpectrumReleased"
+                                  PointerCaptureLost="SpectrumCaptureLost" PointerCanceled="SpectrumCaptureLost">
                                 <Canvas x:Name="Spectrum" AutomationProperties.Name="Espectro de frecuencias de ambas pistas" />
                             </Grid>
                             <Grid>
-                                <TextBlock Text="40 Hz" FontSize="12" />
-                                <TextBlock Text="16 kHz" FontSize="12" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="SpectrumMin" Text="40 Hz" FontSize="12" />
+                                <TextBlock x:Name="SpectrumMax" Text="16 kHz" FontSize="12" HorizontalAlignment="Right" />
                             </Grid>
                         </StackPanel>
                     </Border>
