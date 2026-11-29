@@ -18,4 +18,15 @@
     <PackageReference Include="NAudio" Version="2.2.1" />
     <ProjectReference Include="..\Empalme.Audio\Empalme.Audio.csproj" />
   </ItemGroup>
+  <!-- Unpackaged WinUI builds generate a PRI but can omit it from dotnet publish output. -->
+  <Target Name="IncludeUnpackagedAppPri"
+          BeforeTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(WindowsPackageType)' == 'None' and Exists('$(ProjectPriFullPath)')">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ProjectPriFullPath)">
+        <RelativePath>$(ProjectPriFileName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

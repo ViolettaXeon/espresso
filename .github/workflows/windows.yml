@@ -23,7 +23,7 @@ jobs:
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Empalme.Windows.exe', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
+          $required = @('Empalme.Windows.exe', 'Empalme.Windows.pri', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath "artifacts/Empalme/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."
