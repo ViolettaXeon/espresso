@@ -153,7 +153,7 @@ public sealed partial class MainWindow
             var artwork = new Border
             {
                 Width = 48, Height = 48, CornerRadius = new CornerRadius(8),
-                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 53, 48, 60)),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 53, 48, 60)),
                 Child = new SymbolIcon(Symbol.Audio)
             };
             if (item.Online is { } online)
