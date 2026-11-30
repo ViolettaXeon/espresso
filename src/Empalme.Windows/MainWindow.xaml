@@ -125,8 +125,8 @@
                 <AppBarButton x:Name="CatalogButton" Icon="Find" Label="Buscar música" Click="OpenCatalogClick" />
                 <CommandBar.SecondaryCommands>
                     <AppBarButton x:Name="DownloadSongButton" Icon="Download" Label="Descargar de YouTube" Click="DownloadSongClick" />
-                    <AppBarButton x:Name="MoveUpButton" Icon="Up" Label="Mover hacia arriba" Click="MoveUpClick" />
-                    <AppBarButton x:Name="MoveDownButton" Icon="Down" Label="Mover hacia abajo" Click="MoveDownClick" />
+                    <AppBarButton x:Name="MoveUpButton" Label="Mover hacia arriba" Click="MoveUpClick"><AppBarButton.Icon><FontIcon Glyph="&#xE70E;" /></AppBarButton.Icon></AppBarButton>
+                    <AppBarButton x:Name="MoveDownButton" Label="Mover hacia abajo" Click="MoveDownClick"><AppBarButton.Icon><FontIcon Glyph="&#xE70D;" /></AppBarButton.Icon></AppBarButton>
                     <AppBarButton x:Name="RemoveSongButton" Icon="Remove" Label="Quitar de la playlist" Click="RemoveSongClick" />
                     <AppBarButton x:Name="ManualButton" Icon="Edit" Label="Editor de dos pistas" Click="ManualClick" />
                 </CommandBar.SecondaryCommands>
