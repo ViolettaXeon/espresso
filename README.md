@@ -68,3 +68,9 @@ Al abrirse, Espresso consulta la última release estable de `ViolettaXeon/espres
 El actualizador independiente espera a que termine Espresso y usa `Espresso-files.txt` para reemplazar y retirar solo archivos de la distribución. Conserva proyectos `.latte`, música, descargas y ajustes. Guarda copias de respaldo e intenta restaurarlas si falla la instalación. Requiere una carpeta con permiso de escritura; no solicita elevación. Una instalación fallida no se reintenta automáticamente para la misma versión. Los registros y respaldos permanecen en `%LOCALAPPDATA%/Espresso/Updates`, y los errores de consulta en `%LOCALAPPDATA%/Espresso/update.log`. Si no hay red, la aplicación sigue funcionando. No es una instalación transaccional resistente a cortes de energía.
 
 La adaptación de audio toma como referencia el transporte por rangos/SABR y la decodificación de [Metrolist Desktop 14.0.1](https://github.com/MetrolistGroup/Metrolist/tree/v14.0.1). No incluye su navegador para tokens PO ni garantiza acceso a canciones restringidas por YouTube.
+
+## Interfaz de escritorio (0.3.0)
+
+La organización visual toma como referencia Metrolist Desktop 14.0.1 y se adapta a WinUI 3 con Acrylic: navegación lateral adaptable, inicio con accesos a música y proyectos, biblioteca con miniaturas de YouTube y reproductor persistente con pausa, detención y volumen de salida. La barra de acciones de la biblioteca usa el desbordamiento nativo de CommandBar para ventanas estrechas. Los archivos locales muestran un icono musical cuando no hay portada.
+
+El botón Mixear de cada pista abre la transición hacia la siguiente. Cambiar entre Inicio y Biblioteca conserva la reproducción. El buscador público y la importación de YouTube mantienen sus diálogos nativos; no se incluyen recomendaciones personalizadas ni todas las funciones de Metrolist.

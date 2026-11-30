@@ -91,7 +91,6 @@ public sealed partial class MainWindow
     {
         if (busy)
             return;
-        StopPreview();
         ShowPlaylist();
     }
 
@@ -103,6 +102,7 @@ public sealed partial class MainWindow
 
     private void ShowEditor()
     {
+        HomeView.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Collapsed;
         Workspace.Visibility = Visibility.Visible;
         Workspace.ChangeView(null, 0, null, true);
@@ -111,6 +111,7 @@ public sealed partial class MainWindow
 
     private void ShowPlaylist()
     {
+        HomeView.Visibility = Visibility.Collapsed;
         Workspace.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Visible;
         PlaylistName.Text = playlistName;
@@ -133,6 +134,7 @@ public sealed partial class MainWindow
         {
             var item = playlist[i];
             var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(8, 9, 8, 9) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var details = new StackPanel { Spacing = 3 };
@@ -146,10 +148,25 @@ public sealed partial class MainWindow
                     $"{TimeSpan.FromSeconds(item.Timing.Seconds):m\\:ss}  ·  {tempo}",
                 FontSize = 12
             });
+            Grid.SetColumn(details, 1);
             row.Children.Add(details);
+            var artwork = new Border
+            {
+                Width = 48, Height = 48, CornerRadius = new CornerRadius(8),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 53, 48, 60)),
+                Child = new SymbolIcon(Symbol.Audio)
+            };
+            if (item.Online is { } online)
+            {
+                var cover = new Image { Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+                cover.ImageFailed += (_, _) => artwork.Child = new SymbolIcon(Symbol.Audio);
+                cover.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri($"https://i.ytimg.com/vi/{online.Id}/mqdefault.jpg"));
+                artwork.Child = cover;
+            }
+            row.Children.Add(artwork);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var lookup = new Button { Content = "Consultar BPM", Tag = i, IsEnabled = item.Path.Length > 0 };
+            var lookup = new Button { Content = "BPM", Tag = i, IsEnabled = item.Path.Length > 0 };
             lookup.Click += LookupBpmClick;
             actions.Children.Add(lookup);
 
@@ -157,13 +174,12 @@ public sealed partial class MainWindow
             {
                 var next = playlist[i + 1];
                 var label = customMixes.ContainsKey((item.Id, next.Id)) ? "Mezcla personalizada" : "Mezcla automática";
-                var edit = new Button { Content = "Personalizar", Tag = i, VerticalAlignment = VerticalAlignment.Center };
-                ToolTipService.SetToolTip(edit, $"Editar transición hacia {next.Name}");
+                var edit = new Button { Content = "Mixear", Tag = i, VerticalAlignment = VerticalAlignment.Center };
                 edit.Click += EditPlaylistMixClick;
-                actions.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+                ToolTipService.SetToolTip(edit, $"{label} hacia {next.Name}");
                 actions.Children.Add(edit);
             }
-            Grid.SetColumn(actions, 1);
+            Grid.SetColumn(actions, 2);
             row.Children.Add(actions);
             PlaylistList.Items.Add(row);
         }
@@ -192,7 +208,7 @@ public sealed partial class MainWindow
         MoveDownButton.IsEnabled = editable && selected >= 0 && selected < playlist.Count - 1;
         RemoveSongButton.IsEnabled = editable && selected >= 0;
         PlaylistPlayButton.IsEnabled = editable && playlist.Count > 0;
-        PlaylistStopButton.IsEnabled = playlistPlayback is not null;
+        PlaylistStopButton.IsEnabled = player is not null || previewTask is not null;
     }
 
     private async void AddSongsClick(object sender, RoutedEventArgs e)
@@ -409,8 +425,9 @@ public sealed partial class MainWindow
             var tempos = entries.Select(CatalogTiming).ToArray();
             var transitions = Enumerable.Range(0, entries.Length - 1)
                 .Select(i => customMixes.GetValueOrDefault((entries[i].Id, entries[i + 1].Id))).ToArray();
-            var output = new WaveOutEvent();
+            var output = new WaveOutEvent { Volume = (float)(MasterVolume.Value / 100) };
             player = output;
+            NowPlayingTitle.Text = singleTrack ? entries[0].Name : playlistName;
             output.Init(new PlaylistSource(entries.Length, Load,
                 (i, a, b) => transitions[i] ?? PlaylistMix.Suggest(a.Timing, b.Timing), token));
             output.PlaybackStopped += (_, args) => DispatcherQueue.TryEnqueue(() =>

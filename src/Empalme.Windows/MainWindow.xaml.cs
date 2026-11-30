@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
         Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
         ShowPlaylist();
+        ShowHome();
         savedProject = SerializeProject();
         Status.Text = "Agrega archivos locales para preparar tu playlist.";
         _ = CheckUpdateAsync();
@@ -110,8 +111,9 @@ public sealed partial class MainWindow : Window
         StopButton.IsEnabled = previewTask is not null || player is not null;
         LoadAButton.IsEnabled = LoadBButton.IsEnabled = activeMix is null && !busy;
         EditorTitle.Text = activeMix is not null ? "Personalizar transición" : "Editor de transición";
-        PlaylistNav.IsEnabled = editorVisible && !busy;
+        PlaylistNav.IsEnabled = PlaylistView.Visibility != Visibility.Visible && !busy;
         UpdatePlaylistButtons();
+        SyncShell();
         refreshing = false;
 
         DrawTimeline();
@@ -381,8 +383,9 @@ public sealed partial class MainWindow : Window
                 return;
 
             stage = "Abrir la salida WaveOut";
-            var output = new WaveOutEvent();
+            var output = new WaveOutEvent { Volume = (float)(MasterVolume.Value / 100) };
             player = output;
+            NowPlayingTitle.Text = "Vista previa de la transición";
             audition = rendered;
             output.Init(new PreviewSource(rendered.Samples));
             output.PlaybackStopped += (_, args) =>

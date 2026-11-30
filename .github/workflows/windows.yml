@@ -99,6 +99,8 @@ jobs:
               }
               if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -match '^Espresso \d+\.\d+\.\d+$' -and $i -ge 3) {
                 Write-Host "Se abrió la ventana de Espresso."
+                try { & ./tools/CaptureWindow.ps1 -WindowHandle $app.MainWindowHandle -Destination "$pwd/artifacts/espresso-home.png" }
+                catch { Write-Host "Captura de escritorio no disponible: $_" }
                 exit 0
               }
               Start-Sleep -Seconds 1
@@ -112,6 +114,12 @@ jobs:
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
             $app.Dispose()
           }
+      - name: Guardar captura de la interfaz
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Espresso-UI-preview
+          path: artifacts/espresso-home.png
+          if-no-files-found: warn
       - name: Guardar paquete para Windows x64
         uses: actions/upload-artifact@v7.0.2
         with:

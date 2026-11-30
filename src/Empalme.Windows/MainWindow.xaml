@@ -10,6 +10,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
             <Grid Padding="24,12" ColumnSpacing="16">
@@ -17,7 +18,10 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Espresso" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Image Source="Assets/Espresso.ico" Width="36" Height="36" />
+                    <TextBlock Text="Espresso" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PlaylistNav" Content="Playlist" Click="PlaylistClick" />
                     <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
@@ -40,7 +44,61 @@
             </Grid>
         </Border>
 
-        <Grid x:Name="PlaylistView" Grid.Row="1" Padding="24,20,24,16" RowSpacing="14">
+        <NavigationView x:Name="Shell" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="200" CompactPaneLength="56"
+                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneToggleButtonVisible="True"
+                        PaneTitle="Tu música" ItemInvoked="ShellItemInvoked">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="HomeNav" Content="Inicio" Tag="home" Icon="Home" />
+                <NavigationViewItem x:Name="LibraryNav" Content="Biblioteca" Tag="library" Icon="Library" />
+                <NavigationViewItem x:Name="MixNav" Content="Mezclador" Tag="mix" Icon="Edit" />
+                <NavigationViewItemSeparator />
+                <NavigationViewItem Content="Buscar en YouTube" Tag="search" Icon="Find" SelectsOnInvoked="False" />
+                <NavigationViewItem Content="Descargar canción" Tag="download" Icon="Download" SelectsOnInvoked="False" />
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="Abrir .latte" Tag="open" Icon="OpenFile" SelectsOnInvoked="False" />
+                <NavigationViewItem Content="Sonovault" Tag="settings" Icon="Setting" SelectsOnInvoked="False" />
+            </NavigationView.FooterMenuItems>
+            <Grid>
+                <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Padding="28,24" Spacing="24">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Tu música, a tu manera" FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="Escucha, organiza y encuentra la próxima transición." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border CornerRadius="20" Padding="28">
+                            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#593C50" Offset="0" /><GradientStop Color="#263D49" Offset="1" />
+                            </LinearGradientBrush></Border.Background>
+                            <Grid ColumnSpacing="24">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="12" VerticalAlignment="Center">
+                                    <TextBlock Text="HECHO POR TI" CharacterSpacing="140" FontSize="12" />
+                                    <TextBlock x:Name="HomePlaylistTitle" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="HomePlaylistInfo" TextWrapping="Wrap" />
+                                    <Button Content="Abrir playlist" Click="LibraryHomeClick" Style="{StaticResource AccentButtonStyle}" />
+                                </StackPanel>
+                                <Image Grid.Column="1" Source="Assets/Espresso.ico" Width="120" Height="120" />
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="Empieza a escuchar" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Button Click="OpenCatalogClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
+                                <StackPanel Spacing="12"><SymbolIcon Symbol="Find" HorizontalAlignment="Left" /><TextBlock Text="Buscar música" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="YouTube Music" FontSize="12" /></StackPanel>
+                            </Button>
+                            <Button Grid.Column="1" Click="AddSongsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
+                                <StackPanel Spacing="12"><SymbolIcon Symbol="Folder" HorizontalAlignment="Left" /><TextBlock Text="Archivos locales" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="Agregar a tu playlist" FontSize="12" TextWrapping="Wrap" /></StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" Click="OpenClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
+                                <StackPanel Spacing="12"><SymbolIcon Symbol="OpenFile" HorizontalAlignment="Left" /><TextBlock Text="Tus proyectos" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="Abrir archivo .latte" FontSize="12" TextWrapping="Wrap" /></StackPanel>
+                            </Button>
+                        </Grid>
+                        <TextBlock Text="De la playlist al mix" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Agrega dos canciones y pulsa Mixear junto a una pista para ajustar su transición hacia la siguiente. Espresso analiza el ritmo y prepara una mezcla que puedes personalizar." TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ScrollViewer>
+        <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -54,27 +112,27 @@
                     </LinearGradientBrush>
                 </Border.Background>
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Playlist" FontSize="26" FontWeight="SemiBold" />
+                    <TextBlock Text="Tu biblioteca" FontSize="26" FontWeight="SemiBold" />
                     <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
                              TextChanged="PlaylistNameChanged" HorizontalAlignment="Left" MinWidth="220" MaxLength="100" />
                     <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
-            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-                <Button x:Name="AddSongsButton" Content="Agregar canciones" Click="AddSongsClick" />
-                <Button x:Name="CatalogButton" Content="YouTube Music" Click="OpenCatalogClick" />
-                <Button x:Name="DownloadSongButton" Content="Descargar de YouTube" Click="DownloadSongClick" />
-                <Button x:Name="PlaySelectedButton" Content="Escuchar pista" Click="PlaySelectedClick" />
-                <Button x:Name="PlaylistPlayButton" Content="Reproducir mezcla" Click="PlaylistPlayClick"
-                        Style="{StaticResource AccentButtonStyle}" />
-                <Button x:Name="PlaylistStopButton" Content="Detener" Click="StopClick" />
-                <Button x:Name="MoveUpButton" AutomationProperties.Name="Mover canción hacia arriba" Click="MoveUpClick" Content="↑" />
-                <Button x:Name="MoveDownButton" AutomationProperties.Name="Mover canción hacia abajo" Click="MoveDownClick" Content="↓" />
-                <Button x:Name="RemoveSongButton" Content="Quitar" Click="RemoveSongClick" />
-                <Button x:Name="ManualButton" Content="Editor de dos pistas" Click="ManualClick" />
-            </StackPanel>
+            <CommandBar Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" HorizontalContentAlignment="Left">
+                <AppBarButton x:Name="PlaylistPlayButton" Icon="Play" Label="Reproducir mezcla" Click="PlaylistPlayClick" />
+                <AppBarButton x:Name="PlaySelectedButton" Icon="Play" Label="Escuchar pista" Click="PlaySelectedClick" />
+                <AppBarButton x:Name="AddSongsButton" Icon="Add" Label="Agregar" Click="AddSongsClick" />
+                <AppBarButton x:Name="CatalogButton" Icon="Find" Label="Buscar música" Click="OpenCatalogClick" />
+                <CommandBar.SecondaryCommands>
+                    <AppBarButton x:Name="DownloadSongButton" Icon="Download" Label="Descargar de YouTube" Click="DownloadSongClick" />
+                    <AppBarButton x:Name="MoveUpButton" Icon="Up" Label="Mover hacia arriba" Click="MoveUpClick" />
+                    <AppBarButton x:Name="MoveDownButton" Icon="Down" Label="Mover hacia abajo" Click="MoveDownClick" />
+                    <AppBarButton x:Name="RemoveSongButton" Icon="Remove" Label="Quitar de la playlist" Click="RemoveSongClick" />
+                    <AppBarButton x:Name="ManualButton" Icon="Edit" Label="Editor de dos pistas" Click="ManualClick" />
+                </CommandBar.SecondaryCommands>
+            </CommandBar>
             <ListView x:Name="PlaylistList" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
-                      AutomationProperties.Name="Canciones de la playlist">
+                      AutomationProperties.Name="Canciones de la playlist" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -83,7 +141,7 @@
             </ListView>
         </Grid>
 
-        <ScrollViewer x:Name="Workspace" Grid.Row="1" Visibility="Collapsed" HorizontalScrollMode="Disabled"
+        <ScrollViewer x:Name="Workspace" Visibility="Collapsed" HorizontalScrollMode="Disabled"
                       VerticalScrollBarVisibility="Auto" SizeChanged="WorkspaceSizeChanged">
             <Grid x:Name="Layout" Padding="24,20,24,24" ColumnSpacing="18" RowSpacing="18">
                 <Grid.ColumnDefinitions>
@@ -254,7 +312,25 @@
             </Grid>
         </ScrollViewer>
 
-        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            </Grid>
+        </NavigationView>
+        <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <Grid Padding="24,14" ColumnSpacing="20">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock x:Name="NowPlayingTitle" Text="Espresso" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="NowPlayingDetail" Text="Elige una canción para empezar" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button x:Name="TransportPlay" Click="TransportPlayClick" CornerRadius="24" Width="48" Height="48" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="Reproducir o pausar">
+                        <SymbolIcon x:Name="TransportIcon" Symbol="Play" />
+                    </Button>
+                    <Button x:Name="PlaylistStopButton" Click="StopClick" AutomationProperties.Name="Detener reproducción"><SymbolIcon Symbol="Stop" /></Button>
+                </StackPanel>
+                <Slider x:Name="MasterVolume" Grid.Column="2" Minimum="0" Maximum="100" Value="80" ValueChanged="MasterVolumeChanged" VerticalAlignment="Center" Header="Volumen" AutomationProperties.Name="Volumen de salida" />
+            </Grid>
+        </Border>
+        <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <TextBlock x:Name="Status" Margin="24,10" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
