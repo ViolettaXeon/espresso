@@ -66,7 +66,9 @@ public sealed partial class MainWindow
             updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             updateTimer.Tick += (_, _) =>
             {
-                if (busy || player is not null || previewTask is not null || playlistPlayback is not null || SerializeProject() != savedProject) return;
+                if (busy || player is not null || previewTask is not null || playlistPlayback is not null || timelineDrag is not null ||
+                    Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count != 0 ||
+                    SerializeProject() != savedProject) return;
                 updateTimer.Stop();
                 try
                 {

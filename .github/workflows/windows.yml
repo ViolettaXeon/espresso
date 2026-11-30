@@ -64,6 +64,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas del actualizador.' }
           dotnet publish tools/Espresso.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o artifacts/updater
           if ($LASTEXITCODE -ne 0) { throw 'Falló el actualizador.' }
+          & artifacts/updater/Espresso.Updater.exe
+          if ($LASTEXITCODE -ne 2) { throw 'El actualizador independiente no arranca.' }
           Copy-Item artifacts/updater/Espresso.Updater.exe artifacts/Espresso/
           $root = (Resolve-Path artifacts/Espresso).Path
           Get-ChildItem $root -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') } | Sort-Object | Set-Content "$root/Espresso-files.txt" -Encoding utf8
