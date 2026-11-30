@@ -85,7 +85,7 @@ public sealed partial class MainWindow : Window
         var hasTempo = trackA?.Bpm is not null && trackB?.Bpm is not null;
         SyncInfo.Text = settings.Preset == Preset.None ? "Corte directo de A a B."
             : !hasTempo ? "La sincronización requiere un BPM estimado en ambas pistas."
-            : settings.Sync ? $"Velocidad de B: {settings.Rate(trackA, trackB):P0}. Ajusta también el tono."
+            : settings.Sync ? $"B al {settings.Rate(trackA, trackB):P0} de su velocidad durante la transición. Conserva el tono."
             : "Ambas pistas conservan su velocidad.";
         PlotHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         var editorVisible = Workspace.Visibility == Visibility.Visible;
@@ -269,8 +269,8 @@ public sealed partial class MainWindow : Window
             var duration = next.Duration(trackA, trackB);
             next = next with
             {
-                StartA = trackA.Snap(next.StartA, trackA.Seconds - duration),
-                StartB = trackB.Snap(next.StartB, trackB.Seconds - duration * next.Rate(trackA, trackB))
+                StartA = Transition.SnapToGrid(trackA.Timing, next.StartA, trackA.Seconds - duration),
+                StartB = Transition.SnapToGrid(trackB.Timing, next.StartB, trackB.Seconds - duration * next.Rate(trackA, trackB))
             };
         }
         Apply(next);

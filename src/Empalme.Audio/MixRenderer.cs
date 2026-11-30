@@ -8,23 +8,26 @@ public static class MixRenderer
     private const int Rate = Track.SampleRate;
     private const double BassPole = .01695; // 120 Hz crossover at 44.1 kHz.
     private const double MidPole = .2264; // 1.8 kHz crossover.
-    private static readonly double[] ReverbTaps = [.029, .043, .061, .089, .127, .193, .281, .409, .593, .857, 1.22];
+    private const double ReverbTail = 1.22;
 
     public static Preview Render(Track a, Track b, Transition state, CancellationToken cancellation = default)
     {
         state = state.Fit(a, b);
         var duration = state.Duration(a, b);
         var rateB = state.Rate(a, b);
-        var before = Math.Min(state.StartA, 2);
-        var after = Math.Min(Math.Max(0, (b.Seconds - state.StartB) / rateB - duration), 3);
+        var before = Math.Min(state.StartA, ContextSeconds(duration, before: true));
+        var after = Math.Min(Math.Max(0, b.Seconds - state.StartB - duration * rateB), ContextSeconds(duration));
         after = Math.Max(after, EffectTail(state, a));
         return RenderRange(a, b, state, duration, before, after, true, cancellation);
     }
 
+    public static double ContextSeconds(double duration, bool before = false)
+        => duration > 0 ? duration * 7 / 36 : before ? 2 : 3;
+
     internal static double EffectTail(Transition state, Track a)
     {
         var effect = GetEffect(state.Effect);
-        return effect.Reverb ? 1.22 : 4 * effect.Fraction * state.Beat(a);
+        return effect.Reverb ? ReverbTail : (effect.Single ? 1 : 4) * effect.Fraction * state.Beat(a);
     }
 
     internal static Preview RenderRange(Track a, Track b, Transition state, double duration, double before,
@@ -34,13 +37,19 @@ public static class MixRenderer
         var effect = GetEffect(state.Effect);
         var lead = (int)Math.Round(before * Rate);
         var overlap = (int)Math.Round(duration * Rate);
+        duration = overlap / (double)Rate;
         var frames = lead + overlap + (int)Math.Round(after * Rate);
+        var stretched = overlap > 0 && Math.Abs(rateB - 1) > .0001
+            ? TimeStretch.Render(b, state.StartB, rateB, overlap, cancellation) : null;
+        var returnFrames = Math.Min(Rate / 100, overlap / 4);
+        var endB = state.StartB + duration * rateB;
         var output = new float[frames * 2];
         var send = effect.Fraction > 0 || effect.Reverb ? new float[output.Length] : null;
         var low = new double[4];
         var mid = new double[4];
         var filtered = new double[4];
         var loop = Math.Min(duration, state.LoopBeats * state.Beat(a));
+        var seam = Math.Min(.006, loop * .125);
         var effectTime = effect.Mid ? duration * .5 : duration;
         var random = new Random(42);
 
@@ -49,16 +58,15 @@ public static class MixRenderer
             if ((frame & 2047) == 0)
                 cancellation.ThrowIfCancellationRequested();
 
-            var relative = (frame - lead) / (double)Rate;
+            var elapsed = frame - lead;
+            var relative = elapsed / (double)Rate;
             var inMix = frame >= lead && frame < lead + overlap;
             var x = Math.Clamp(relative / Math.Max(duration, 1.0 / Rate), 0, 1);
-            var posA = state.StartA + relative;
-            if (inMix && loop > 0)
-                posA = state.StartA + relative % loop;
+            var loopTime = inMix && loop > 0 ? relative % loop : relative;
+            var posA = state.StartA + loopTime;
 
-            var posB = state.StartB + relative * rateB;
-            if (!audition && !inMix)
-                posB = state.StartB + duration * rateB + relative - duration;
+            var remaining = overlap - elapsed;
+            var posB = remaining <= 0 ? endB - remaining / (double)Rate : state.StartB + relative * rateB;
             var volumeA = inMix ? Automation.Volume(state, false, x) : frame < lead ? 1 : 0;
             var volumeB = inMix ? Automation.Volume(state, true, x) : frame < lead ? 0 : 1;
             var filterA = inMix ? Automation.Filter(state, false, x) : 0;
@@ -67,7 +75,10 @@ public static class MixRenderer
             var poleB = FilterPole(filterB);
             var bassA = inMix ? Automation.Bass(state, false, x) : 1;
             var bassB = inMix ? Automation.Bass(state, true, x) : 1;
-            var threeBands = inMix && state.Eq == EqMode.ThreeBands;
+            var midA = inMix ? Automation.Mid(state, false, x) : 1;
+            var midB = inMix ? Automation.Mid(state, true, x) : 1;
+            var trebleA = inMix ? Automation.Treble(state, false, x) : 1;
+            var trebleB = inMix ? Automation.Treble(state, true, x) : 1;
 
             if (effect.Mid && relative > effectTime)
                 volumeA *= Math.Clamp(1 - (relative - effectTime) * 4, 0, 1);
@@ -75,10 +86,24 @@ public static class MixRenderer
                 volumeA = 0;
 
             var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration) : 0;
+            var edge = audition ? Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0) : 1;
             for (var channel = 0; channel < 2; channel++)
             {
-                var dryA = Shape(Read(a, posA, channel), channel, bassA, filterA, poleA, threeBands ? x : 0, low, mid, filtered);
-                var dryB = Shape(Read(b, posB, channel), channel + 2, bassB, filterB, poleB, threeBands ? 1 - x : 0, low, mid, filtered);
+                var sampleA = Read(a, posA, channel);
+                if (inMix && loop > 0 && relative >= loop && loopTime < seam)
+                {
+                    var previous = Read(a, posA + loop, channel);
+                    sampleA = previous + (sampleA - previous) * (loopTime / seam);
+                }
+                var sampleB = inMix && stretched is not null
+                    ? stretched[elapsed * 2 + channel] : Read(b, posB, channel);
+                if (stretched is not null && inMix && remaining <= returnFrames)
+                {
+                    var unwarped = Read(b, endB - remaining / (double)Rate, channel);
+                    sampleB = unwarped + (sampleB - unwarped) * (remaining / (double)returnFrames);
+                }
+                var dryA = Shape(sampleA, channel, bassA, midA, trebleA, filterA, poleA, low, mid, filtered);
+                var dryB = Shape(sampleB, channel + 2, bassB, midB, trebleB, filterB, poleB, low, mid, filtered);
                 if (inMix && state.Filter == FilterMode.NoiseOut)
                     dryA += (random.NextDouble() * 2 - 1) * .075 * x * x;
 
@@ -86,7 +111,6 @@ public static class MixRenderer
                     send[frame * 2 + channel] = (float)(dryA * effectSend);
 
                 // Fade the audition edges to avoid clicks when starting and stopping.
-                var edge = audition ? Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0) : 1;
                 output[frame * 2 + channel] = (float)((dryA * volumeA + dryB * volumeB) * MixGain * edge);
             }
         }
@@ -94,10 +118,7 @@ public static class MixRenderer
         if (send is not null)
         {
             if (effect.Reverb)
-            {
-                for (var i = 0; i < ReverbTaps.Length; i++)
-                    AddTap(output, send, ReverbTaps[i], .15 * Math.Pow(.8, i), i % 2 != 0, cancellation);
-            }
+                AddReverb(output, send, cancellation);
             else
             {
                 var delay = effect.Fraction * state.Beat(a);
@@ -129,13 +150,12 @@ public static class MixRenderer
         return 1 - Math.Exp(-2 * Math.PI * frequency / Rate);
     }
 
-    private static double Shape(double sample, int i, double bass, double filter, double pole, double eqFade,
+    private static double Shape(double sample, int i, double bass, double mids, double treble, double filter, double pole,
         double[] low, double[] mid, double[] filtered)
     {
         low[i] += BassPole * (sample - low[i]);
         mid[i] += MidPole * (sample - mid[i]);
-        var equalized = low[i] * bass + (mid[i] - low[i]) * (1 - eqFade * .74)
-            + (sample - mid[i]) * (1 - eqFade * .48);
+        var equalized = low[i] * bass + (mid[i] - low[i]) * mids + (sample - mid[i]) * treble;
         filtered[i] += pole * (equalized - filtered[i]);
         return filter switch
         {
@@ -143,6 +163,18 @@ public static class MixRenderer
             < 0 => equalized + (filtered[i] * filter),
             _ => equalized
         };
+    }
+
+    private static void AddReverb(float[] output, float[] send, CancellationToken cancellation)
+    {
+        // Uneven reflections give the tail some diffusion without a rhythmic echo.
+        var random = new Random(81);
+        for (var tap = 0; tap < 48; tap++)
+        {
+            var delay = .018 + (ReverbTail - .018) * (tap + random.NextDouble()) / 48;
+            var gain = .095 * Math.Exp(-5 * delay) * (random.Next(2) == 0 ? -1 : 1);
+            AddTap(output, send, delay, gain, tap % 2 != 0, cancellation);
+        }
     }
 
     private static void AddTap(float[] output, float[] send, double seconds, double gain, bool swap, CancellationToken cancellation)

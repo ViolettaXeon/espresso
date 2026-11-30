@@ -72,17 +72,40 @@ public sealed record Transition
         && double.IsFinite(StartA) && double.IsFinite(StartB)
         && VolumeCurve is { IsValid: true } && EqCurve is { IsValid: true } && FilterCurve is { IsValid: true };
 
-    public double Beat(Track? a) => 60 / (a?.Bpm ?? 120);
+    public double Beat(Track? a) => GridBeat(a?.Bpm);
+
+    public static double GridBeat(double? bpm) => 60 / (GridTempo(bpm) ?? 120);
+
+    private static double? GridTempo(double? bpm)
+    {
+        if (bpm is not double value || !double.IsFinite(value) || value <= 0)
+            return null;
+        while (value >= 180)
+            value /= 2;
+        return value;
+    }
+
+    public static double? TempoRatio(double? a, double? b)
+    {
+        if (GridTempo(a) is not double oldTempo || GridTempo(b) is not double newTempo)
+            return null;
+        var ratio = oldTempo / newTempo;
+        return ratio / Math.Pow(2, Math.Round(Math.Log2(ratio)));
+    }
+
+    public static double SnapToGrid(TrackTiming track, double seconds, double max)
+        => (track with { Bpm = GridTempo(track.Bpm) }).Snap(seconds, max);
+
     public double Rate(Track? a, Track? b) => RateFor(a?.Bpm, b?.Bpm);
 
-    private double RateFor(double? a, double? b) => Sync && Preset != Preset.None && a is double oldTempo && b is double newTempo
-        ? oldTempo / newTempo : 1;
+    private double RateFor(double? a, double? b) => Sync && Preset != Preset.None
+        ? TempoRatio(a, b) ?? 1 : 1;
 
     public double Duration(Track a, Track b)
         => Duration(a.Timing, b.Timing);
 
     private double Duration(TrackTiming a, TrackTiming b) => Preset == Preset.None ? 0
-        : Math.Min(Math.Min(Bars * 4 * (60 / (a.Bpm ?? 120)), OverlapLimit ?? double.PositiveInfinity),
+        : Math.Min(Math.Min(Bars * 4 * GridBeat(a.Bpm), OverlapLimit ?? double.PositiveInfinity),
             Math.Min(a.Seconds, b.Seconds / RateFor(a.Bpm, b.Bpm)));
 
     public Transition Fit(Track a, Track b)
@@ -102,7 +125,7 @@ public sealed record Transition
         var maxB = Math.Max(0, b.Seconds - duration * RateFor(a.Bpm, b.Bpm));
         var target = Math.Max(0, maxA - 2);
         var followBeat = Sync && Preset != Preset.None;
-        return this with { StartA = followBeat ? a.Snap(target, maxA) : target, StartB = followBeat ? b.Snap(0, maxB) : 0 };
+        return this with { StartA = followBeat ? SnapToGrid(a, target, maxA) : target, StartB = followBeat ? SnapToGrid(b, 0, maxB) : 0 };
     }
 }
 
@@ -118,19 +141,19 @@ public static class Automation
             VolumeMode.CutFadeIn => incoming ? Math.Min(1, x * 2) : 1 - Step(x, .995),
             VolumeMode.CenterCut => incoming ? Step(x, .5) : 1 - Step(x, .5),
             VolumeMode.Custom => (incoming ? state.VolumeCurve.B : state.VolumeCurve.A).At(x),
-            _ => incoming ? Math.Sin(x * Math.PI / 2) : Math.Cos(x * Math.PI / 2)
+            _ => incoming ? Smooth(x) : 1 - Smooth(x)
         };
-
     }
+
+    private static double Smooth(double x) => (1 - Math.Cos(Math.PI * x)) * .5;
 
     public static double Bass(Transition state, bool incoming, double x)
     {
         var split = state.Eq switch
         {
-            EqMode.BassCenter => Step(x, .5),
+            EqMode.BassCenter or EqMode.ThreeBands => Step(x, .5),
             EqMode.BassEnd => Step(x, .98),
-            EqMode.BassStart => Step(x, .08),
-            EqMode.ThreeBands => Math.Clamp((x - .12) * 1.32, 0, 1),
+            EqMode.BassStart => 1,
             EqMode.BassFast => Math.Clamp((x - .35) * 5, 0, 1),
             EqMode.BassLong => x,
             _ => 0
@@ -142,6 +165,12 @@ public static class Automation
             _ => incoming ? split : 1 - split
         };
     }
+
+    public static double Mid(Transition state, bool incoming, double x) => state.Eq == EqMode.ThreeBands
+        ? Smooth(incoming ? x : 1 - x) : 1;
+
+    public static double Treble(Transition state, bool incoming, double x) => state.Eq == EqMode.ThreeBands
+        ? Smooth(Math.Clamp(incoming ? x * 1.5 : 1.5 - x * 1.5, 0, 1)) : 1;
 
     // Signed intensity: positive removes treble, negative removes bass.
     public static double Filter(Transition state, bool incoming, double x)

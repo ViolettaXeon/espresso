@@ -16,6 +16,7 @@ internal static class TimelineDrawing
     internal static readonly SolidColorBrush Bass = Brush(255, 255, 220, 87);
     internal static readonly SolidColorBrush Filter = Brush(255, 250, 140, 206);
     internal static readonly SolidColorBrush Effect = Brush(255, 158, 229, 124);
+    private static readonly SolidColorBrush OtherBands = Brush(135, 255, 220, 87);
     private static readonly SolidColorBrush GridLine = Brush(30, 212, 226, 255);
     private static readonly SolidColorBrush GridBar = Brush(82, 212, 226, 255);
     private static readonly SolidColorBrush Overlap = Brush(32, 117, 150, 255);
@@ -69,7 +70,13 @@ internal static class TimelineDrawing
                 return state.StartA + (seconds >= 0 && loop > 0 ? seconds % loop : seconds);
             }, TrackA);
         Wave(canvas, b, centerB, height * .18, width,
-            x => state.StartB + Relative(x) * warp, TrackB, left);
+            x =>
+            {
+                var seconds = Relative(x);
+                return state.StartB + (seconds <= duration ? seconds * warp : duration * warp + seconds - duration);
+            }, TrackB, left);
+        Wave(canvas, a, centerA, height * .18, width, x => state.StartA + Relative(x), TrackA, right, .18);
+        Wave(canvas, b, centerB, height * .18, left, x => state.StartB + Relative(x) * warp, TrackB, opacity: .18);
 
         if (mixWidth <= 0)
             return;
@@ -93,8 +100,15 @@ internal static class TimelineDrawing
             double FilterAmount(double x) => Automation.Filter(state, incoming, x);
             if (FilterAmount(0) != 0 || FilterAmount(.5) != 0 || FilterAmount(1) != 0)
                 Curve(canvas, left, mixWidth, top, span, x => .5 - .5 * FilterAmount(x), Filter);
+            if (state.Eq == EqMode.ThreeBands)
+            {
+                Curve(canvas, left, mixWidth, top, span, x => .15 + .5 * Automation.Mid(state, incoming, x), OtherBands);
+                Curve(canvas, left, mixWidth, top, span, x => .3 + .5 * Automation.Treble(state, incoming, x), OtherBands);
+            }
             if (state.Eq != EqMode.None)
                 Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Bass(state, incoming, x), Bass);
+            if (state.Eq == EqMode.BassStart)
+                Line(canvas, left, top + span * .5, left, top + span, Bass, 2);
             if (!incoming && state.Effect != EffectMode.None)
                 Curve(canvas, left, mixWidth, top, span, x => Automation.EffectSend(state.Effect, x * duration, duration), Effect);
         }
@@ -105,9 +119,9 @@ internal static class TimelineDrawing
         var left = width * (duration > 0 ? .14 : .5);
         var right = width * (duration > 0 ? .86 : .5);
         if (seconds < 0)
-            return left * Math.Clamp(1 + seconds / 2, 0, 1);
+            return left * Math.Clamp(1 + seconds / MixRenderer.ContextSeconds(duration, before: true), 0, 1);
         if (seconds > duration)
-            return right + (width - right) * Math.Clamp((seconds - duration) / 3, 0, 1);
+            return right + (width - right) * Math.Clamp((seconds - duration) / MixRenderer.ContextSeconds(duration), 0, 1);
         return duration > 0 ? left + (right - left) * seconds / duration : left;
     }
 
@@ -116,9 +130,9 @@ internal static class TimelineDrawing
         var left = X(width, 0, duration);
         var right = X(width, duration, duration);
         if (x < left)
-            return (x - left) / Math.Max(1, left) * 2;
+            return (x - left) / Math.Max(1, left) * MixRenderer.ContextSeconds(duration, before: true);
         if (x > right)
-            return duration + (x - right) / Math.Max(1, width - right) * 3;
+            return duration + (x - right) / Math.Max(1, width - right) * MixRenderer.ContextSeconds(duration);
         return (x - left) / Math.Max(1, right - left) * duration;
     }
 
@@ -149,11 +163,11 @@ internal static class TimelineDrawing
     }
 
     private static void Wave(Canvas canvas, Track track, double center, double height, double right,
-        Func<double, double> time, SolidColorBrush color, double left = 0)
+        Func<double, double> time, SolidColorBrush color, double left = 0, double opacity = .55)
     {
         var count = Math.Max(1, Math.Min(900, (int)(right - left)));
         var step = (right - left) / count;
-        var bright = new Polyline { Stroke = color, StrokeThickness = 1, Opacity = .55 };
+        var bright = new Polyline { Stroke = color, StrokeThickness = 1, Opacity = opacity };
         for (var i = 0; i < count; i++)
         {
             var x = left + step * i;

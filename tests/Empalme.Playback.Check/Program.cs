@@ -40,6 +40,59 @@ if (Automation.Filter(filtered, true, 0) != 1 || Automation.Filter(filtered, tru
     Automation.Bass(filtered, true, .25) != 0 || Automation.Bass(filtered, true, .75) != 1)
     throw new InvalidOperationException("El filtro y el intercambio de graves deben conservar sus propias curvas.");
 
+var smooth = filtered with { Volume = VolumeMode.Smooth, Eq = EqMode.BassStart };
+if (Automation.Volume(smooth, true, .25) >= .2 || Automation.Volume(smooth, true, .5) is < .499 or > .501 ||
+    Automation.Volume(smooth, true, .75) <= .8 ||
+    Math.Abs(Automation.Volume(smooth, true, .25) + Automation.Volume(smooth, false, .25) - 1) > 1e-9 ||
+    Automation.Bass(smooth, true, 0) != 1 || Automation.Bass(smooth, false, 0) != 0)
+    throw new InvalidOperationException("El fundido debe seguir una curva en S y el cambio inicial de graves debe ser inmediato.");
+
+var fast = new Track("208 BPM", new float[Track.SampleRate * 12], 208, 0, []);
+var incoming = new Track("113 BPM", MakeSignal(660, seconds: 6), 113, 0, []);
+var matched = new Transition { Bars = 2, Volume = VolumeMode.Overlap, Eq = EqMode.None, Filter = FilterMode.None };
+if (Math.Abs(matched.Rate(fast, incoming) - 104.0 / 113) > 1e-9 ||
+    Math.Abs(matched.Duration(fast, incoming) - 8 * 60.0 / 104) > 1e-9 ||
+    Math.Abs(Transition.SnapToGrid(fast.Timing, .6, 2) - 60.0 / 104) > 1e-9)
+    throw new InvalidOperationException("La cuadrícula de 208 BPM debe usar el pulso de 104 al mezclar.");
+
+var stretchedPreview = MixRenderer.Render(fast, incoming, matched);
+var rising = 0;
+for (var frame = Track.SampleRate; frame < 3 * Track.SampleRate; frame++)
+    if (stretchedPreview.Samples[2 * (frame - 1)] <= 0 && stretchedPreview.Samples[2 * frame] > 0)
+        rising++;
+if (Math.Abs(rising / 2.0 - 660) > 2)
+    throw new InvalidOperationException($"La sincronización debe conservar el tono de entrada. Se midieron {rising / 2.0} Hz.");
+
+var mixedPlaylist = PlaylistMix.Render(2, i => i == 0 ? fast : incoming, [matched]).ToArray();
+var previewOverlapSamples = (int)Math.Round(stretchedPreview.Overlap * Track.SampleRate) * 2;
+if (mixedPlaylist.Length != 2 || mixedPlaylist[0].Count != previewOverlapSamples ||
+    !mixedPlaylist[0].Samples.AsSpan(440, previewOverlapSamples - 440)
+        .SequenceEqual(stretchedPreview.Samples.AsSpan(440, previewOverlapSamples - 440)))
+    throw new InvalidOperationException("La lista y la vista previa deben reutilizar la misma transición sincronizada.");
+
+Console.WriteLine("Curvas independientes, cuadrícula a medio tiempo y sincronización con tono conservado verificadas.");
+
+var pulse = Track.SampleRate / 20;
+var source = new Track("Pulso", new float[Track.SampleRate * 10], 120, 0, []);
+var silence = source with { Stereo = new float[source.Stereo.Length] };
+source.Stereo[pulse * 2] = .5f;
+var oneBeat = MixRenderer.Render(source, silence, matched with { LoopBeats = 1 });
+var fourBeats = MixRenderer.Render(source, silence, matched with { LoopBeats = 4 });
+if (oneBeat.Samples[(Track.SampleRate / 2 + pulse) * 2] < .2f ||
+    fourBeats.Samples[(Track.SampleRate / 2 + pulse) * 2] != 0 ||
+    fourBeats.Samples[(Track.SampleRate * 2 + pulse) * 2] < .2f)
+    throw new InvalidOperationException("Los bucles deben repetirse tras uno y cuatro pulsos respectivamente.");
+
+var lastPulse = Track.SampleRate * 4 - pulse;
+source.Stereo[lastPulse * 2] = .5f;
+var echo = MixRenderer.Render(source, silence, matched with { Effect = EffectMode.EchoHalfEnd });
+var reverb = MixRenderer.Render(source, silence, matched with { Effect = EffectMode.ReverbEnd });
+if (echo.Samples[(lastPulse + Track.SampleRate / 4) * 2] < .1f ||
+    !reverb.Samples.Skip(Track.SampleRate * 8).Any(sample => Math.Abs(sample) > .003f))
+    throw new InvalidOperationException("El eco debe llegar tras medio pulso y la reverberación debe continuar tras la mezcla.");
+
+Console.WriteLine("Bucles de uno y cuatro pulsos, eco de medio pulso y cola de reverberación verificados.");
+
 var trackA = new Track("A", MakeSignal(440), 100, 0, []);
 var trackB = new Track("B", MakeSignal(660), 125, 0, []);
 var mix = MixRenderer.Render(trackA, trackB, new Transition { Preset = Preset.Fade });
@@ -58,6 +111,9 @@ var autoBC = PlaylistMix.Suggest(trackB.Timing, trackC.Timing);
 if (!autoAB.IsValid || autoAB.Sync || !autoBC.Sync ||
     autoAB.Duration(trackA, trackB) > trackB.Seconds / 4 + 1e-8)
     throw new InvalidOperationException("La propuesta automática debe respetar la longitud y el BPM.");
+var autoClose = PlaylistMix.Suggest(new TrackTiming(208, 103, 0), new TrackTiming(252, 103.2, 0));
+if (autoClose is not { Bars: 8, Sync: true, Volume: VolumeMode.Overlap, Eq: EqMode.BassCenter, Filter: FilterMode.LowIn })
+    throw new InvalidOperationException("La propuesta automática para pistas largas de tempo cercano debe usar la superposición.");
 
 var tracks = new[] { trackA, trackB, trackC };
 var clips = PlaylistMix.Render(tracks.Length, i => tracks[i], [autoAB, autoBC]).ToArray();
@@ -99,9 +155,9 @@ if (knownTempo.Bpm != 103 || !double.IsFinite(knownTempo.BeatPhase))
 
 Console.WriteLine("Consulta Sonovault simulada y BPM del catálogo verificados.");
 
-static float[] MakeSignal(int frequency)
+static float[] MakeSignal(int frequency, double seconds = .25)
 {
-    var samples = new float[Track.SampleRate * 2 / 4];
+    var samples = new float[(int)(seconds * Track.SampleRate) * 2];
     for (var frame = 0; frame < samples.Length / 2; frame++)
     {
         var amplitude = (float)(.1 * Math.Sin(2 * Math.PI * frequency * frame / Track.SampleRate));

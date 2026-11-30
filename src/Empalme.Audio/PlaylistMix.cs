@@ -6,16 +6,21 @@ public static class PlaylistMix
 {
     public static Transition Suggest(TrackTiming a, TrackTiming b)
     {
-        var rate = a.Bpm / b.Bpm;
+        var rate = Transition.TempoRatio(a.Bpm, b.Bpm);
         var sync = rate is >= .9 and <= 1.1;
         var relativeLength = Math.Min(a.Seconds, b.Seconds) * .25;
-        var barLength = 4 * 60 / (a.Bpm ?? 120);
-        var bars = relativeLength >= 4 * barLength && sync ? 4
+        var barLength = 4 * Transition.GridBeat(a.Bpm);
+        var useOverlap = rate is >= .94 and <= 1.06 && relativeLength >= 8 * barLength;
+        var nearlySame = rate is >= .98 and <= 1.02;
+        var bars = useOverlap ? 8
+            : relativeLength >= 4 * barLength && sync ? 4
             : relativeLength >= 2 * barLength ? 2 : 1;
         return new Transition
         {
-            Bars = bars, Sync = sync, Volume = VolumeMode.Smooth, OverlapLimit = relativeLength,
-            Eq = sync ? EqMode.BassCenter : EqMode.None, Filter = FilterMode.None
+            Bars = bars, Sync = sync, OverlapLimit = relativeLength,
+            Volume = useOverlap ? VolumeMode.Overlap : VolumeMode.Smooth,
+            Eq = !sync ? EqMode.None : useOverlap && !nearlySame ? EqMode.BassStart : EqMode.BassCenter,
+            Filter = useOverlap && nearlySame ? FilterMode.LowIn : FilterMode.None
         }.Suggest(a, b);
     }
 
