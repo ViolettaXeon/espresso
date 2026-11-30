@@ -115,7 +115,7 @@ public sealed partial class MainWindow
         Workspace.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Visible;
         PlaylistName.Text = playlistName;
-        FillPlaylist();
+        FillPlaylist(PlaylistList.SelectedIndex);
         Refresh();
     }
 
@@ -270,6 +270,7 @@ public sealed partial class MainWindow
         }
         var first = playlist.Count;
         playlist.AddRange(tracks);
+        ShowPlaylist();
         FillPlaylist(selectFirst && first < playlist.Count ? first : -1);
     }
 
