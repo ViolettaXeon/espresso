@@ -517,7 +517,7 @@ public sealed partial class MainWindow : Window
             if (selected is null)
                 return;
             var project = JsonSerializer.Deserialize<Project>(await File.ReadAllTextAsync(selected.Path), JsonOptions);
-            if (project is not { Version: 1 or 2, Settings.IsValid: true })
+            if (project is not { Version: 1 or 2 or 3, Settings.IsValid: true })
                 throw new InvalidDataException("El proyecto tiene un formato inválido o una versión incompatible.");
 
             StopPreview();

@@ -54,7 +54,7 @@
                     </LinearGradientBrush>
                 </Border.Background>
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Playlist local" FontSize="26" FontWeight="SemiBold" />
+                    <TextBlock Text="Playlist" FontSize="26" FontWeight="SemiBold" />
                     <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
                              TextChanged="PlaylistNameChanged" HorizontalAlignment="Left" MinWidth="220" MaxLength="100" />
                     <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
@@ -62,7 +62,9 @@
             </Border>
             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="AddSongsButton" Content="Agregar canciones" Click="AddSongsClick" />
+                <Button x:Name="CatalogButton" Content="YouTube Music" Click="OpenCatalogClick" />
                 <Button x:Name="DownloadSongButton" Content="Descargar de YouTube" Click="DownloadSongClick" />
+                <Button x:Name="PlaySelectedButton" Content="Escuchar pista" Click="PlaySelectedClick" />
                 <Button x:Name="PlaylistPlayButton" Content="Reproducir mezcla" Click="PlaylistPlayClick"
                         Style="{StaticResource AccentButtonStyle}" />
                 <Button x:Name="PlaylistStopButton" Content="Detener" Click="StopClick" />

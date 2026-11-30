@@ -27,6 +27,10 @@ public static class PlaylistMix
     // Yield each dry section and overlap separately to avoid buffering a complete playlist.
     public static IEnumerable<AudioSlice> Render(int trackCount, Func<int, Track> load,
         IReadOnlyList<Transition> transitions, CancellationToken cancellation = default)
+        => Render(trackCount, load, (index, _, _) => transitions[index], cancellation);
+
+    public static IEnumerable<AudioSlice> Render(int trackCount, Func<int, Track> load,
+        Func<int, Track, Track, Transition> transitionFor, CancellationToken cancellation = default)
     {
         if (trackCount < 1)
             yield break;
@@ -37,7 +41,7 @@ public static class PlaylistMix
         {
             cancellation.ThrowIfCancellationRequested();
             var b = load(i + 1);
-            var state = transitions[i].Fit(a, b);
+            var state = transitionFor(i, a, b).Fit(a, b);
             var rate = state.Rate(a, b);
             var rateA = state.RateA(a);
             var duration = Math.Min(state.Duration(a, b), (a.Frames - cursor) / (Track.SampleRate * rateA));

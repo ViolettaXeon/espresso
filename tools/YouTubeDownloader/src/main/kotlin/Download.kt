@@ -29,10 +29,8 @@ fun main(args: Array<String>) {
         println("Espresso YouTube Downloader 1.0")
         return
     }
-    if (args.size != 2 || !Regex("[A-Za-z0-9_-]{11}").matches(args[0])) exitProcess(2)
-
-    val id = args[0]
-    val destination = Path.of(args[1])
+    val catalogRequest = args.firstOrNull() in setOf("--search", "--browse")
+    if (!catalogRequest && (args.size != 2 || !Regex("[A-Za-z0-9_-]{11}").matches(args[0]))) exitProcess(2)
     try {
         runBlocking {
             HttpClient(OkHttp) {
@@ -40,6 +38,12 @@ fun main(args: Array<String>) {
             }.use { http ->
                 val client = InnerTube(httpClient = http)
                 try {
+                    if (catalogRequest) {
+                        println(catalog(client, args))
+                        return@runBlocking
+                    }
+                    val id = args[0]
+                    val destination = Path.of(args[1])
                     val config = RemotePlayerConfigStore(httpClient = http, repository = PlayerConfigRepository.disabled())
                     val cipher = YouTubeCipherService(http, config)
                     val extractor = InnerTubeExtractor(

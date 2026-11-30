@@ -141,6 +141,17 @@ if (autoClose is not { Bars: 8, Sync: true, Volume: VolumeMode.Overlap, Eq: EqMo
 
 var tracks = new[] { trackA, trackB, trackC };
 var clips = PlaylistMix.Render(tracks.Length, i => tracks[i], [autoAB, autoBC]).ToArray();
+var plannedPairs = 0;
+var lazyClips = PlaylistMix.Render(tracks.Length, i => tracks[i], (i, from, to) =>
+{
+    if (from != tracks[i] || to != tracks[i + 1])
+        throw new InvalidOperationException("La mezcla automática debe usar las pistas resueltas.");
+    plannedPairs++;
+    return PlaylistMix.Suggest(from.Timing, to.Timing);
+}).ToArray();
+if (plannedPairs != 2 || lazyClips.Length != clips.Length ||
+    lazyClips.Zip(clips).Any(pair => pair.First.Count != pair.Second.Count || pair.First.Offset != pair.Second.Offset))
+    throw new InvalidOperationException("La cola resuelta de forma diferida debe conservar las transiciones.");
 if (clips.Count(clip => clip.Gain == 1) != 2 ||
     !clips.Any(clip => ReferenceEquals(clip.Samples, trackC.Stereo)) ||
     clips.Any(clip => clip.Count <= 0 || clip.Offset + clip.Count > clip.Samples.Length))

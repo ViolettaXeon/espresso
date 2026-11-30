@@ -43,6 +43,18 @@ En **… → Configurar Sonovault**, pega una clave de tu cuenta. Espresso la pr
 
 El BPM elegido se usa para la vista previa y la reproducción durante esa sesión. Espresso sigue estimando dónde caen los pulsos a partir de tu archivo de audio. Los resultados de Sonovault y la clave quedan fuera de los proyectos `.latte`. Puedes recuperar el análisis local desde el mismo diálogo.
 
+## YouTube Music
+
+En la playlist, abre **YouTube Music** para buscar canciones, álbumes y playlists públicas o pegar un enlace. Selecciona canciones de los resultados y agrégalas a la cola. **Escuchar pista** reproduce la canción seleccionada. **Reproducir mezcla** combina las pistas locales y las de YouTube Music con sus transiciones. **Personalizar** prepara las dos pistas de la transición para mostrar el BPM y las ondas.
+
+Espresso guarda los enlaces por ID en el proyecto `.latte`. Prepara las pistas a medida que las necesita y conserva copias en `%LOCALAPPDATA%\Espresso\YouTubeCache`. Puedes borrar esa carpeta con Espresso cerrado. Volver a reproducir una pista cuyo audio ya no esté en la caché requiere conexión. Los proyectos existentes con archivos locales conservan su formato.
+
+### Biblioteca privada
+
+Abre **YouTube Music → Biblioteca privada** y selecciona el JSON de un cliente OAuth **Aplicación de escritorio** de un proyecto de Google Cloud con YouTube Data API v3 habilitada. Si el proyecto OAuth está en modo de prueba, tu cuenta debe figurar entre los usuarios de prueba. Google te pide en tu navegador permiso de solo lectura para tus playlists y los videos marcados con **Me gusta**. La sesión queda en memoria hasta que cierres Espresso, te desconectes o venza el token. No subas el JSON a GitHub.
+
+La autorización se usa para leer el catálogo de la cuenta. Las pistas importadas se reproducen mediante el mismo resolvedor anónimo que usa la búsqueda pública; los videos cuyo audio requiere una sesión no están disponibles para el mezclador. [YouTube Data API](https://developers.google.com/youtube/v3/docs) · [OAuth para aplicaciones de escritorio](https://developers.google.com/identity/protocols/oauth2/native-app)
+
 ## Descargar de YouTube
 
 En la playlist, pulsa **Descargar de YouTube** y pega el enlace de una canción de YouTube o YouTube Music. Espresso guarda el archivo en **Música → Espresso → Descargas**, analiza el BPM y lo añade a la lista. Los archivos M4A se abren directamente. Si el servicio entrega WebM y Windows no puede abrirlo, FFmpeg en el PATH permite convertirlo a WAV.

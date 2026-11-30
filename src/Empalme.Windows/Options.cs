@@ -49,9 +49,9 @@ internal static class Options
 internal sealed record Project(int Version, string? TrackA, string? TrackB, Transition Settings,
     PlaylistProject? Playlist = null);
 internal sealed record PlaylistProject(string Name, PlaylistFile[] Tracks, SavedMix[] Mixes);
-internal sealed record PlaylistFile(Guid Id, string Path);
+internal sealed record PlaylistFile(Guid Id, string? Path, YouTubeCatalogEntry? Online = null);
 internal sealed record SavedMix(Guid From, Guid To, Transition Settings);
-internal sealed record PlaylistItem(Guid Id, string Path, TrackTiming Timing)
+internal sealed record PlaylistItem(Guid Id, string Path, TrackTiming Timing, YouTubeCatalogEntry? Online = null)
 {
-    public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Name => Online?.Label ?? System.IO.Path.GetFileNameWithoutExtension(Path);
 }

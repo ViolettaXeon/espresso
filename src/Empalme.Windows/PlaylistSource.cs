@@ -12,22 +12,22 @@ internal sealed class PlaylistSource : IWaveProvider
     private int position;
     private float[] scratch = [];
 
-    public PlaylistSource(IReadOnlyList<PlaylistItem> tracks, IReadOnlyList<Transition> transitions, CancellationToken token)
+    public PlaylistSource(int trackCount, Func<int, Track> load,
+        Func<int, Track, Track, Transition> transitionFor, CancellationToken token)
     {
         this.token = token;
-        _ = ProduceAsync(tracks, transitions);
+        _ = ProduceAsync(trackCount, load, transitionFor);
     }
 
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(Track.SampleRate, 2);
 
-    private async Task ProduceAsync(IReadOnlyList<PlaylistItem> tracks, IReadOnlyList<Transition> transitions)
+    private async Task ProduceAsync(int trackCount, Func<int, Track> load, Func<int, Track, Track, Transition> transitionFor)
     {
         try
         {
             await Task.Run(async () =>
             {
-                foreach (var slice in PlaylistMix.Render(tracks.Count,
-                    i => AudioFiles.Load(tracks[i].Path, tracks[i].Timing), transitions, token))
+                foreach (var slice in PlaylistMix.Render(trackCount, load, transitionFor, token))
                 {
                     await queue.Writer.WriteAsync(slice, token).ConfigureAwait(false);
                 }

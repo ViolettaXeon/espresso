@@ -7,7 +7,8 @@ public sealed record Track(string Path, float[] Stereo, double? Bpm, double Beat
     public const int SampleRate = 44100;
     public int Frames => Stereo.Length / 2;
     public double Seconds => Frames / (double)SampleRate;
-    public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Name => DisplayName ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string? DisplayName { get; init; }
     public FrequencyWaveform? Waveform { get; init; }
 
     public TrackTiming Timing => new(Seconds, Bpm, BeatPhase);

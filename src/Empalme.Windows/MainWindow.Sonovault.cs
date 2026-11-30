@@ -19,7 +19,7 @@ public sealed partial class MainWindow
 
     private static Track LoadEditorTrack(PlaylistItem item, TrackTiming? timing)
     {
-        var track = AudioFiles.Load(item.Path);
+        var track = AudioFiles.Load(item.Path) with { DisplayName = item.Online?.Label };
         return timing is { } catalog ? track with { Bpm = catalog.Bpm, BeatPhase = catalog.BeatPhase } : track;
     }
 

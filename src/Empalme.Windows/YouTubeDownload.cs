@@ -1,13 +1,51 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Empalme.Windows;
 
+internal sealed record YouTubeCatalogEntry(string Id, string Title, string Subtitle, string Kind)
+{
+    [JsonIgnore]
+    public string Label => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}  ·  {Subtitle}";
+    [JsonIgnore]
+    public bool IsSong => Kind == "song" && YouTubeDownload.IsVideoId(Id);
+}
+
 internal static partial class YouTubeDownload
 {
     private sealed record TrackMetadata(string Extension, string Title, string Artist);
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    public static bool IsVideoId(string? id) => id is not null && IdPattern().IsMatch(id);
+
+    public static string? CollectionId(string input)
+    {
+        if (!Uri.TryCreate(input.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            uri.Host is not ("music.youtube.com" or "www.youtube.com" or "youtube.com" or "m.youtube.com"))
+            return null;
+        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var id = parts is ["browse", var browse] ? browse :
+            parts is ["playlist"] ? Parameter(uri, "list") is { } list ? "VL" + list : null : null;
+        return id is not null && CollectionPattern().IsMatch(id) ? id : null;
+    }
+
+    private static string? Parameter(Uri uri, string key) =>
+        uri.Query.TrimStart('?').Split('&').FirstOrDefault(p => p.StartsWith(key + "=", StringComparison.Ordinal))?[(key.Length + 1)..];
+
+    public static async Task<YouTubeCatalogEntry[]> CatalogAsync(
+        string request, string kind, bool browse, CancellationToken token)
+    {
+        var output = await RunHelperAsync(browse ? ["--browse", request] : ["--search", kind, request],
+            "No se pudo consultar el catálogo público de YouTube Music.", token);
+        return (JsonSerializer.Deserialize<YouTubeCatalogEntry[]>(output, JsonOptions) ?? [])
+            .Where(row => row is not null && !string.IsNullOrWhiteSpace(row.Title) &&
+                (row.IsSong || row.Id is not null && row.Kind is ("album" or "playlist") && CollectionPattern().IsMatch(row.Id)))
+            .ToArray();
+    }
 
     public static string? VideoId(string input)
     {
@@ -22,39 +60,44 @@ internal static partial class YouTubeDownload
         else if (uri.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "music.youtube.com")
         {
             if (parts is ["watch"])
-                id = uri.Query.TrimStart('?').Split('&').FirstOrDefault(p => p.StartsWith("v=", StringComparison.Ordinal))?[2..];
+                id = Parameter(uri, "v");
             else if (parts is ["shorts", _])
                 id = parts[1];
         }
-        return id is not null && IdPattern().IsMatch(id) ? id : null;
+        return IsVideoId(id) ? id : null;
     }
 
     public static async Task<(string Path, Empalme.Audio.TrackTiming Timing)> ImportAsync(
-        string id, CancellationToken cancellationToken)
+        string id, CancellationToken cancellationToken, bool cache = false)
     {
-        var helper = Path.Combine(AppContext.BaseDirectory, "YouTubeDownloader");
-        var jar = Path.Combine(helper, "espresso-youtube.jar");
-        if (!File.Exists(jar))
-            throw new InvalidOperationException("Esta compilación no incluye el descargador de YouTube.");
+        if (!IsVideoId(id))
+            throw new ArgumentException("El identificador de YouTube es inválido.", nameof(id));
 
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        if (string.IsNullOrEmpty(music))
-            music = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var directory = Path.Combine(music, "Espresso", "Descargas");
+        var directory = cache ? Path.Combine(local, "Espresso", "YouTubeCache") :
+            Path.Combine(string.IsNullOrEmpty(music) ? local : music, "Espresso", "Descargas");
+        if (cache)
+        {
+            var existing = new[] { ".m4a", ".wav", ".webm" }.Select(ext => Path.Combine(directory, id + ext))
+                .FirstOrDefault(File.Exists);
+            if (existing is not null)
+            {
+                try { return (existing, await Task.Run(() => AudioFiles.Load(existing).Timing, cancellationToken)); }
+                catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // A cached file can be removed or become unreadable between sessions.
+                    File.Delete(existing);
+                }
+            }
+        }
         Directory.CreateDirectory(directory);
         var staging = Directory.CreateTempSubdirectory("espresso-download-");
         try
         {
-            var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-            var java = Path.Combine(helper, "runtime", "bin", "java.exe");
-            if (!File.Exists(java))
-                java = string.IsNullOrWhiteSpace(javaHome) ? "java.exe" : Path.Combine(javaHome, "bin", "java.exe");
-            var classPath = string.Join(Path.PathSeparator, jar, Path.Combine(helper, "lib", "*"));
-            var output = await RunAsync(java, ["-Dfile.encoding=UTF-8", "-cp", classPath, "espresso.youtube.DownloadKt", id, staging.FullName],
-                "Instala Java 21 y agrégalo al PATH o configura JAVA_HOME.",
+            var output = await RunHelperAsync([id, staging.FullName],
                 "YouTube no entregó un archivo de audio directo completo para esta pista.", cancellationToken);
-            var metadata = JsonSerializer.Deserialize<TrackMetadata>(output,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var metadata = JsonSerializer.Deserialize<TrackMetadata>(output, JsonOptions);
             if (metadata is null || metadata.Extension is not ("m4a" or "webm"))
                 throw new InvalidDataException("El descargador devolvió un formato inesperado.");
 
@@ -79,7 +122,7 @@ internal static partial class YouTubeDownload
             var title = string.Join(" - ", new[] { metadata.Artist, metadata.Title }.Where(s => !string.IsNullOrWhiteSpace(s)));
             var invalid = Path.GetInvalidFileNameChars();
             var safeTitle = string.Concat(title.Take(100).Select(c => invalid.Contains(c) ? '_' : c)).Trim(' ', '.');
-            var name = string.IsNullOrEmpty(safeTitle) ? id : $"{safeTitle} [{id}]";
+            var name = cache || string.IsNullOrEmpty(safeTitle) ? id : $"{safeTitle} [{id}]";
             var path = Path.Combine(directory, name + Path.GetExtension(downloaded));
             try
             {
@@ -95,6 +138,22 @@ internal static partial class YouTubeDownload
         {
             staging.Delete(recursive: true);
         }
+    }
+
+    private static Task<string> RunHelperAsync(string[] arguments, string failure, CancellationToken token)
+    {
+        var helper = Path.Combine(AppContext.BaseDirectory, "YouTubeDownloader");
+        var jar = Path.Combine(helper, "espresso-youtube.jar");
+        if (!File.Exists(jar))
+            throw new InvalidOperationException("Esta compilación no incluye la integración de YouTube Music.");
+
+        var java = Path.Combine(helper, "runtime", "bin", "java.exe");
+        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
+        if (!File.Exists(java))
+            java = string.IsNullOrWhiteSpace(javaHome) ? "java.exe" : Path.Combine(javaHome, "bin", "java.exe");
+        var classPath = string.Join(Path.PathSeparator, jar, Path.Combine(helper, "lib", "*"));
+        return RunAsync(java, ["-Dfile.encoding=UTF-8", "-cp", classPath, "espresso.youtube.DownloadKt", ..arguments],
+            "Instala Java 21 y agrégalo al PATH o configura JAVA_HOME.", failure, token);
     }
 
     private static async Task<string> RunAsync(string executable, string[] arguments,
@@ -145,4 +204,7 @@ internal static partial class YouTubeDownload
 
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{11}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
+
+    [GeneratedRegex(@"\A(?:VL|MPRE)[A-Za-z0-9_-]{2,128}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex CollectionPattern();
 }
