@@ -37,7 +37,7 @@ public static class TrackAnalysis
     private const int WindowSize = 2048;
     private const int Hop = 441;
 
-    public static Track Analyze(string path, float[] stereo)
+    public static Track Analyze(string path, float[] stereo, double? knownBpm = null)
     {
         if (stereo.Length < Track.SampleRate / 5 || stereo.Length % 2 != 0)
             throw new InvalidDataException("Se necesita audio estéreo de al menos 0,1 s.");
@@ -80,20 +80,25 @@ public static class TrackAnalysis
             for (var i = 0; i < spectrum.Length; i++)
                 spectrum[i] = MathF.Pow(spectrum[i] / peak, .25f);
 
-        var (bpm, phase) = FindTempo(flux);
+        var (bpm, phase) = FindTempo(flux, knownBpm);
         return new Track(path, stereo, bpm, phase, spectrum);
     }
 
-    private static (double? Bpm, double Phase) FindTempo(double[] flux)
+    private static (double? Bpm, double Phase) FindTempo(double[] flux, double? knownBpm)
     {
         const double hopSeconds = Hop / (double)Track.SampleRate;
-        if (flux.Length < 400)
+        if (flux.Length < 400 && knownBpm is null)
             return (null, 0);
+        if (flux.Length < 3)
+            return (knownBpm, 0);
 
         var mean = flux.Skip(1).Average();
         flux[0] = 0;
         for (var i = 1; i < flux.Length; i++)
             flux[i] = Math.Max(0, flux[i] - mean);
+
+        if (knownBpm is double tempo)
+            return (tempo, FindPhase(flux, mean, 60 / tempo / hopSeconds));
 
         var scores = new double[95];
         for (var lag = 29; lag < scores.Length; lag++)
@@ -124,6 +129,12 @@ public static class TrackAnalysis
                 period += Math.Clamp(.5 * (scores[best - 1] - scores[best + 1]) / curvature, -.5, .5);
         }
 
+        return (60 / (period * hopSeconds), FindPhase(flux, mean, period));
+    }
+
+    private static double FindPhase(double[] flux, double mean, double period)
+    {
+        const double hopSeconds = Hop / (double)Track.SampleRate;
         // Estimate the beat phase from the strongest repeated onsets.
         double real = 0, imaginary = 0;
         for (var i = 1; i < flux.Length - 1; i++)
@@ -135,10 +146,13 @@ public static class TrackAnalysis
             imaginary += flux[i] * Math.Sin(angle);
         }
 
+        if (real == 0 && imaginary == 0)
+            return 0;
+
         var beatSeconds = period * hopSeconds;
         var phase = Math.Atan2(imaginary, real) / (2 * Math.PI) * beatSeconds
             + WindowSize / (2.0 * Track.SampleRate);
-        return (60 / beatSeconds, Math.IEEERemainder(phase, beatSeconds));
+        return Math.IEEERemainder(phase, beatSeconds);
     }
 
     private static void Transform(Complex[] values)

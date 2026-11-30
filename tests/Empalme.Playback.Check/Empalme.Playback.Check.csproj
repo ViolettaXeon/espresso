@@ -9,5 +9,6 @@
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <ProjectReference Include="..\..\src\Empalme.Audio\Empalme.Audio.csproj" />
     <Compile Include="..\..\src\Empalme.Windows\PreviewSource.cs" Link="PreviewSource.cs" />
+    <Compile Include="../../src/Empalme.Windows/Sonovault.cs" Link="Sonovault.cs" />
   </ItemGroup>
 </Project>

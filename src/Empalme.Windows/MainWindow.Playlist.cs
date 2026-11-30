@@ -70,6 +70,7 @@ public sealed partial class MainWindow
     {
         playlist.Clear();
         customMixes.Clear();
+        catalogTempos.Clear();
         playlistName = "Mi playlist";
         ClearPairEditor();
     }
@@ -134,12 +135,19 @@ public sealed partial class MainWindow
             var details = new StackPanel { Spacing = 3 };
             details.Children.Add(new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis });
             var tempo = item.Timing.Bpm is double bpm ? $"{bpm:0.#} BPM" : "BPM indeterminado";
+            if (CatalogTiming(item) is { Bpm: double catalogBpm })
+                tempo = $"{tempo} local  ·  {catalogBpm:0.##} BPM Sonovault";
             details.Children.Add(new TextBlock
             {
                 Text = $"{TimeSpan.FromSeconds(item.Timing.Seconds):m\\:ss}  ·  {tempo}",
                 FontSize = 12
             });
             row.Children.Add(details);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            var lookup = new Button { Content = "Consultar BPM", Tag = i };
+            lookup.Click += LookupBpmClick;
+            actions.Children.Add(lookup);
 
             if (i < playlist.Count - 1)
             {
@@ -148,12 +156,11 @@ public sealed partial class MainWindow
                 var edit = new Button { Content = "Personalizar", Tag = i, VerticalAlignment = VerticalAlignment.Center };
                 ToolTipService.SetToolTip(edit, $"Editar transición hacia {next.Name}");
                 edit.Click += EditPlaylistMixClick;
-                var mix = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-                mix.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
-                mix.Children.Add(edit);
-                Grid.SetColumn(mix, 1);
-                row.Children.Add(mix);
+                actions.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
+                actions.Children.Add(edit);
             }
+            Grid.SetColumn(actions, 1);
+            row.Children.Add(actions);
             PlaylistList.Items.Add(row);
         }
         PlaylistList.SelectedIndex = selection;
@@ -260,7 +267,9 @@ public sealed partial class MainWindow
             var from = playlist[index];
             var to = playlist[index + 1];
             Status.Text = $"Abriendo el mix hacia {to.Name}…";
-            var (a, b) = await Task.Run(() => (AudioFiles.Load(from.Path), AudioFiles.Load(to.Path)));
+            var timingA = CatalogTiming(from);
+            var timingB = CatalogTiming(to);
+            var (a, b) = await Task.Run(() => (LoadEditorTrack(from, timingA), LoadEditorTrack(to, timingB)));
             trackA = a;
             trackB = b;
             activeMix = (from.Id, to.Id);
@@ -282,7 +291,7 @@ public sealed partial class MainWindow
     }
 
     private Transition TransitionFor(PlaylistItem from, PlaylistItem to) =>
-        customMixes.TryGetValue((from.Id, to.Id), out var custom) ? custom : PlaylistMix.Suggest(from.Timing, to.Timing);
+        customMixes.TryGetValue((from.Id, to.Id), out var custom) ? custom : PlaylistMix.Suggest(CatalogTiming(from) ?? from.Timing, CatalogTiming(to) ?? to.Timing);
 
     private void RememberMix()
     {
@@ -316,6 +325,7 @@ public sealed partial class MainWindow
             return;
         var id = playlist[index].Id;
         playlist.RemoveAt(index);
+        catalogTempos.Remove(id);
         foreach (var pair in customMixes.Keys.Where(pair => pair.From == id || pair.To == id).ToArray())
             customMixes.Remove(pair);
         ClearPairEditor();
@@ -332,9 +342,9 @@ public sealed partial class MainWindow
         try
         {
             playlistPlayback = new CancellationTokenSource();
-            var entries = playlist.ToArray();
-            var transitions = Enumerable.Range(0, entries.Length - 1)
-                .Select(i => TransitionFor(entries[i], entries[i + 1])).ToArray();
+            var transitions = Enumerable.Range(0, playlist.Count - 1)
+                .Select(i => TransitionFor(playlist[i], playlist[i + 1])).ToArray();
+            var entries = playlist.Select(item => item with { Timing = CatalogTiming(item) ?? item.Timing }).ToArray();
             var output = new WaveOutEvent();
             player = output;
             output.Init(new PlaylistSource(entries, transitions, playlistPlayback.Token));

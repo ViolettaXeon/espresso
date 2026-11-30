@@ -6,7 +6,7 @@ namespace Empalme.Windows;
 
 internal static class AudioFiles
 {
-    public static Track Load(string path, TrackTiming? timing = null)
+    public static Track Load(string path, TrackTiming? timing = null, double? knownBpm = null)
     {
         using var reader = new MediaFoundationReader(path);
         ISampleProvider source = reader.ToSampleProvider();
@@ -25,6 +25,6 @@ internal static class AudioFiles
 
         var stereo = samples.ToArray();
         return timing is { } known ? new Track(path, stereo, known.Bpm, known.BeatPhase, [])
-            : TrackAnalysis.Analyze(path, stereo);
+            : TrackAnalysis.Analyze(path, stereo, knownBpm);
     }
 }

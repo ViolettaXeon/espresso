@@ -31,6 +31,7 @@
                                 <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
                                 <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Configurar Sonovault…" Click="ConfigureSonovaultClick" />
                                 <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
                             </MenuFlyout>
                         </Button.Flyout>
