@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.2.4</Version>
+    <Version>0.2.5</Version>
     <AssemblyName>Espresso</AssemblyName>
     <Product>Espresso</Product>
+    <ApplicationIcon>Assets\Espresso.ico</ApplicationIcon>
     <RootNamespace>Empalme.Windows</RootNamespace>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
@@ -22,6 +23,11 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <ProjectReference Include="..\Empalme.Audio\Empalme.Audio.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\Espresso.ico"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Unpackaged WinUI builds generate a PRI but can omit it from dotnet publish output. -->
   <Target Name="IncludeUnpackagedAppPri"

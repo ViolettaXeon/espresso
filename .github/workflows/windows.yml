@@ -25,7 +25,7 @@ jobs:
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Espresso.exe', 'Espresso.pri', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
+          $required = @('Espresso.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath "artifacts/Espresso/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."

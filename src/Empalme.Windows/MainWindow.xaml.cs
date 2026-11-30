@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = $"Espresso {App.Version}";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Espresso.ico"));
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
         Closed += (_, _) => StopPreview();
