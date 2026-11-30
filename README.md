@@ -42,3 +42,9 @@ Elige **Segundos** en el menú de compases para escribir una duración exacta. L
 En **… → Configurar Sonovault**, pega una clave de tu cuenta. Espresso la protege localmente para el usuario de Windows. En una fila de la playlist, abre **Consultar BPM**, escribe título y artista, selecciona la grabación y elige **Usar BPM de Sonovault**. Solo se envían el título y el artista de la búsqueda, junto con la clave de autenticación.
 
 El BPM elegido se usa para la vista previa y la reproducción durante esa sesión. Espresso sigue estimando dónde caen los pulsos a partir de tu archivo de audio. Los resultados de Sonovault y la clave quedan fuera de los proyectos `.latte`. Puedes recuperar el análisis local desde el mismo diálogo.
+
+## Descargar de YouTube
+
+En la playlist, pulsa **Descargar de YouTube** y pega el enlace de una canción de YouTube o YouTube Music. Espresso guarda el archivo en **Música → Espresso → Descargas**, analiza el BPM y lo añade a la lista. Los archivos M4A se abren directamente. Si el servicio entrega WebM y Windows no puede abrirlo, FFmpeg en el PATH permite convertirlo a WAV.
+
+La descarga funciona con pistas que ofrecen audio directo sin iniciar sesión. Usa la integración no oficial [InnerTubeX](https://github.com/MetrolistGroup/innertubex), por lo que la disponibilidad puede cambiar según la pista y la red. Descarga únicamente contenido que tengas autorización para guardar.

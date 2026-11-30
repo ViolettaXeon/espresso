@@ -62,6 +62,7 @@
             </Border>
             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="AddSongsButton" Content="Agregar canciones" Click="AddSongsClick" />
+                <Button x:Name="DownloadSongButton" Content="Descargar de YouTube" Click="DownloadSongClick" />
                 <Button x:Name="PlaylistPlayButton" Content="Reproducir mezcla" Click="PlaylistPlayClick"
                         Style="{StaticResource AccentButtonStyle}" />
                 <Button x:Name="PlaylistStopButton" Content="Detener" Click="StopClick" />

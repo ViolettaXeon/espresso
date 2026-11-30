@@ -18,14 +18,31 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '8.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Probar la salida de audio de la vista previa
         run: dotnet run --project tests/Empalme.Playback.Check -c Release
       - name: Compilar y empaquetar WinUI 3
         run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Espresso
+      - name: Empaquetar el descargador de YouTube
+        shell: pwsh
+        run: |
+          mvn -B -f tools/YouTubeDownloader/pom.xml package
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar el descargador." }
+          $helper = New-Item -ItemType Directory 'artifacts/Espresso/YouTubeDownloader'
+          Copy-Item tools/YouTubeDownloader/target/espresso-youtube.jar $helper
+          Copy-Item tools/YouTubeDownloader/target/lib $helper -Recurse
+          Copy-Item tools/YouTubeDownloader/LICENSE, tools/YouTubeDownloader/README.md $helper
+          jlink --add-modules java.se,jdk.crypto.ec,jdk.unsupported --no-header-files --no-man-pages --strip-debug --compress=2 --output "$helper/runtime"
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el runtime del descargador." }
+          & "$helper/runtime/bin/java.exe" -cp "$helper/espresso-youtube.jar;$helper/lib/*" espresso.youtube.DownloadKt --version
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo abrir el descargador." }
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Espresso.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll')
+          $required = @('Espresso.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll', 'YouTubeDownloader/espresso-youtube.jar', 'YouTubeDownloader/runtime/bin/java.exe')
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath "artifacts/Espresso/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."

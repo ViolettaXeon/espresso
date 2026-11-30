@@ -178,6 +178,7 @@ public sealed partial class MainWindow
         var editable = !busy && playlistPlayback is null;
         PlaylistName.IsEnabled = editable;
         AddSongsButton.IsEnabled = editable;
+        DownloadSongButton.IsEnabled = editable;
         PlaylistList.IsEnabled = editable;
         ManualButton.Visibility = playlist.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ManualButton.IsEnabled = editable;
@@ -217,20 +218,7 @@ public sealed partial class MainWindow
             }
 
             if (tracks.Count > 0)
-            {
-                if (playlist.Count == 0)
-                {
-                    if (trackA is not null)
-                        playlist.Add(new PlaylistItem(Guid.NewGuid(), trackA.Path, trackA.Timing));
-                    if (trackB is not null)
-                        playlist.Add(new PlaylistItem(Guid.NewGuid(), trackB.Path, trackB.Timing));
-                    if (playlist.Count == 2)
-                        customMixes.Add((playlist[0].Id, playlist[1].Id), settings);
-                    ClearPairEditor();
-                }
-                playlist.AddRange(tracks);
-                FillPlaylist();
-            }
+                AddPlaylistTracks(tracks);
 
             Status.Text = failures.Count == 0 ? $"Análisis terminado. {tracks.Count} canciones agregadas."
                 : $"Agregadas: {tracks.Count}. No se pudieron abrir {failures.Count}: {failures[0]}";
@@ -238,6 +226,66 @@ public sealed partial class MainWindow
         catch (Exception error)
         {
             Status.Text = $"No se pudo importar la playlist. {error.Message}";
+        }
+        finally
+        {
+            busy = false;
+            Refresh();
+        }
+    }
+
+    private void AddPlaylistTracks(IEnumerable<PlaylistItem> tracks)
+    {
+        if (playlist.Count == 0)
+        {
+            if (trackA is not null)
+                playlist.Add(new PlaylistItem(Guid.NewGuid(), trackA.Path, trackA.Timing));
+            if (trackB is not null)
+                playlist.Add(new PlaylistItem(Guid.NewGuid(), trackB.Path, trackB.Timing));
+            if (playlist.Count == 2)
+                customMixes.Add((playlist[0].Id, playlist[1].Id), settings);
+            ClearPairEditor();
+        }
+        playlist.AddRange(tracks);
+        FillPlaylist();
+    }
+
+    private async void DownloadSongClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || playlistPlayback is not null)
+            return;
+
+        busy = true;
+        Refresh();
+        try
+        {
+            var link = new TextBox { Header = "Enlace de la canción", PlaceholderText = "https://music.youtube.com/watch?v=…" };
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                Title = "Descargar de YouTube",
+                Content = link,
+                PrimaryButtonText = "Descargar y agregar",
+                CloseButtonText = "Cancelar",
+                IsPrimaryButtonEnabled = false
+            };
+            link.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = YouTubeDownload.VideoId(link.Text) is not null;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || YouTubeDownload.VideoId(link.Text) is not { } id)
+                return;
+
+            Status.Text = "Descargando y analizando la canción…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var track = await YouTubeDownload.ImportAsync(id, timeout.Token);
+            AddPlaylistTracks([new PlaylistItem(Guid.NewGuid(), track.Path, track.Timing)]);
+            Status.Text = $"Canción descargada y agregada. {Path.GetFileName(track.Path)}";
+        }
+        catch (OperationCanceledException)
+        {
+            Status.Text = "La descarga tardó demasiado. Inténtalo de nuevo.";
+        }
+        catch (Exception error)
+        {
+            Status.Text = $"No se pudo agregar la canción. {error.Message}";
         }
         finally
         {
