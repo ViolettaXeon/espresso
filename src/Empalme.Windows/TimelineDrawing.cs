@@ -12,9 +12,9 @@ internal static class TimelineDrawing
 {
     internal static readonly SolidColorBrush TrackA = Brush(255, 81, 214, 222);
     internal static readonly SolidColorBrush TrackB = Brush(255, 180, 157, 255);
-    internal static readonly SolidColorBrush Volume = Brush(255, 250, 238, 212);
-    internal static readonly SolidColorBrush Bass = Brush(255, 242, 165, 102);
-    internal static readonly SolidColorBrush Filter = Brush(255, 245, 158, 204);
+    internal static readonly SolidColorBrush Volume = Brush(255, 88, 178, 255);
+    internal static readonly SolidColorBrush Bass = Brush(255, 255, 220, 87);
+    internal static readonly SolidColorBrush Filter = Brush(255, 250, 140, 206);
     internal static readonly SolidColorBrush Effect = Brush(255, 158, 229, 124);
     private static readonly SolidColorBrush GridLine = Brush(30, 212, 226, 255);
     private static readonly SolidColorBrush GridBar = Brush(82, 212, 226, 255);
@@ -84,10 +84,17 @@ internal static class TimelineDrawing
             var top = height * (.09 + .46 * lane);
             var span = height * .35;
             Curve(canvas, left, mixWidth, top, span, x => Automation.Volume(state, incoming, x), Volume);
+            if (state.Volume == VolumeMode.Overlap)
+            {
+                var edge = incoming ? left : right;
+                Line(canvas, edge, top, edge, top + span, Volume, 2);
+            }
+
+            double FilterAmount(double x) => Automation.Filter(state, incoming, x);
+            if (FilterAmount(0) != 0 || FilterAmount(.5) != 0 || FilterAmount(1) != 0)
+                Curve(canvas, left, mixWidth, top, span, x => .5 - .5 * FilterAmount(x), Filter);
             if (state.Eq != EqMode.None)
-                Curve(canvas, left, mixWidth, top, span, x => Automation.Bass(state, incoming, x), Bass);
-            if (state.Filter != FilterMode.None)
-                Curve(canvas, left, mixWidth, top, span, x => 1 - Math.Abs(Automation.Filter(state, incoming, x)), Filter);
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Bass(state, incoming, x), Bass);
             if (!incoming && state.Effect != EffectMode.None)
                 Curve(canvas, left, mixWidth, top, span, x => Automation.EffectSend(state.Effect, x * duration, duration), Effect);
         }
@@ -146,7 +153,7 @@ internal static class TimelineDrawing
     {
         var count = Math.Max(1, Math.Min(900, (int)(right - left)));
         var step = (right - left) / count;
-        var bright = new Polyline { Stroke = color, StrokeThickness = 1, Opacity = .9 };
+        var bright = new Polyline { Stroke = color, StrokeThickness = 1, Opacity = .55 };
         for (var i = 0; i < count; i++)
         {
             var x = left + step * i;
@@ -179,8 +186,8 @@ internal static class TimelineDrawing
         canvas.Children.Add(curve);
     }
 
-    private static void Line(Canvas canvas, double x1, double y1, double x2, double y2, SolidColorBrush color)
-        => canvas.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = color, StrokeThickness = 1 });
+    private static void Line(Canvas canvas, double x1, double y1, double x2, double y2, SolidColorBrush color, double thickness = 1)
+        => canvas.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = color, StrokeThickness = thickness });
 
     private static void Rect(Canvas canvas, double x, double y, double width, double height, SolidColorBrush color)
     {

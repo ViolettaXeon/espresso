@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "● Pista A    ", Foreground = TimelineDrawing.TrackA });
         Legend.Inlines.Add(new Run { Text = "● Pista B    ", Foreground = TimelineDrawing.TrackB });
         Legend.Inlines.Add(new Run { Text = "━ Volumen    ", Foreground = TimelineDrawing.Volume });
-        Legend.Inlines.Add(new Run { Text = "━ Graves    ", Foreground = TimelineDrawing.Bass });
+        Legend.Inlines.Add(new Run { Text = "━ Ecualizador    ", Foreground = TimelineDrawing.Bass });
         Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
         Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
         ShowPlaylist();

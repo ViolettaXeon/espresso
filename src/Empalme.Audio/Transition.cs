@@ -110,7 +110,7 @@ public static class Automation
 {
     public static double Volume(Transition state, bool incoming, double x)
     {
-        var volume = state.Volume switch
+        return state.Volume switch
         {
             VolumeMode.Overlap => 1,
             VolumeMode.FadeInOut => incoming ? Math.Min(1, x * 2) : Math.Min(1, (1 - x) * 2),
@@ -121,10 +121,6 @@ public static class Automation
             _ => incoming ? Math.Sin(x * Math.PI / 2) : Math.Cos(x * Math.PI / 2)
         };
 
-        // Ease into B over the full overlap while honoring the selected volume curve.
-        return incoming && state.Filter != FilterMode.None
-            ? volume * (x * x * (3 - 2 * x))
-            : volume;
     }
 
     public static double Bass(Transition state, bool incoming, double x)

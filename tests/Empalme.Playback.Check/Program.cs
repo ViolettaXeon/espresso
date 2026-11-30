@@ -22,18 +22,23 @@ if (preview.Read(buffer, 0, buffer.Length) != 0)
 
 Console.WriteLine("La salida de la vista previa conserva las muestras y señala el fin del audio.");
 
-var filtered = new Transition { Volume = VolumeMode.Overlap, Filter = FilterMode.LowIn };
-var previousGain = -1.0;
+var filtered = new Transition { Volume = VolumeMode.Overlap, Filter = FilterMode.LowIn, Eq = EqMode.BassCenter };
 foreach (var x in new[] { 0.0, .25, .5, .75, 1.0 })
 {
-    var gain = Automation.Volume(filtered, true, x);
-    if (gain <= previousGain || Automation.Volume(filtered, false, x) != 1 ||
-        Automation.Volume(filtered with { Filter = FilterMode.None }, true, x) != 1)
-        throw new InvalidOperationException("El filtro debe subir gradualmente solo el volumen de B.");
-    previousGain = gain;
+    if (Automation.Volume(filtered, false, x) != 1 || Automation.Volume(filtered, true, x) != 1)
+        throw new InvalidOperationException("Superposición debe mantener ambas ganancias constantes.");
+    foreach (var mode in Enum.GetValues<VolumeMode>())
+    {
+        var active = filtered with { Volume = mode };
+        var inactive = active with { Filter = FilterMode.None };
+        if (Automation.Volume(active, true, x) != Automation.Volume(inactive, true, x) ||
+            Automation.Volume(active, false, x) != Automation.Volume(inactive, false, x))
+            throw new InvalidOperationException("Filtrar debe conservar las curvas de volumen.");
+    }
 }
-if (Automation.Volume(filtered, true, 0) != 0 || previousGain != 1)
-    throw new InvalidOperationException("La subida debe empezar en silencio y alcanzar el nivel de la mezcla.");
+if (Automation.Filter(filtered, true, 0) != 1 || Automation.Filter(filtered, true, .5) != 0 ||
+    Automation.Bass(filtered, true, .25) != 0 || Automation.Bass(filtered, true, .75) != 1)
+    throw new InvalidOperationException("El filtro y el intercambio de graves deben conservar sus propias curvas.");
 
 var trackA = new Track("A", MakeSignal(440), 100, 0, []);
 var trackB = new Track("B", MakeSignal(660), 125, 0, []);
