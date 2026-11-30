@@ -44,7 +44,11 @@ public sealed partial class MainWindow : Window
         Filter.ItemsSource = Options.Filters;
         Effect.ItemsSource = Options.Effects;
         Loop.ItemsSource = Options.Beats.Select(n => n == 0 ? "Ninguno" : n == 1 ? "Bucle de 1 beat" : $"Bucle de {n} beats").ToArray();
-        Bars.ItemsSource = Options.Bars.Select(n => n == 1 ? "1 compás" : $"{n} compases").ToArray();
+        Bars.ItemsSource = Options.Bars.Select(n => n == 1 ? "1 compás" : $"{n} compases").Append("Segundos").ToArray();
+        MixSeconds.Minimum = Transition.MinimumSeconds;
+        MixSeconds.Maximum = Transition.MaximumSeconds;
+        TargetBpm.Minimum = Transition.MinimumTargetBpm;
+        TargetBpm.Maximum = Transition.MaximumTargetBpm;
         Legend.Inlines.Add(new Run { Text = "● Pista A    ", Foreground = TimelineDrawing.TrackA });
         Legend.Inlines.Add(new Run { Text = "● Pista B    ", Foreground = TimelineDrawing.TrackB });
         Legend.Inlines.Add(new Run { Text = "━ Volumen    ", Foreground = TimelineDrawing.Volume });
@@ -65,28 +69,37 @@ public sealed partial class MainWindow : Window
         Filter.SelectedIndex = (int)settings.Filter;
         Effect.SelectedIndex = (int)settings.Effect;
         Loop.SelectedIndex = Array.IndexOf(Options.Beats, settings.LoopBeats);
-        Bars.SelectedIndex = Array.IndexOf(Options.Bars, settings.Bars);
+        Bars.SelectedIndex = settings.MixSeconds.HasValue ? Options.Bars.Length : Array.IndexOf(Options.Bars, settings.Bars);
+        MixSeconds.Visibility = settings.MixSeconds.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        MixSeconds.Value = settings.MixSeconds ?? double.NaN;
         Sync.IsOn = settings.Sync && settings.Preset != Preset.None;
         Sync.IsEnabled = settings.Preset != Preset.None;
+        TargetBpm.Value = settings.TargetBpm ?? double.NaN;
 
         TrackAInfo.Text = TrackLabel(trackA);
         TrackBInfo.Text = TrackLabel(trackB);
         var ready = trackA is not null && trackB is not null;
         var duration = ready ? settings.Duration(trackA!, trackB!) : 0;
+        var rateA = settings.RateA(trackA);
+        var rateB = settings.Rate(trackA, trackB);
+        Bars.IsEnabled = MixSeconds.IsEnabled = settings.Preset != Preset.None && !busy;
         StartA.IsEnabled = ready;
         StartB.IsEnabled = ready;
         StartA.Minimum = 0;
         StartB.Minimum = 0;
-        StartA.Maximum = Math.Max(0, (trackA?.Seconds ?? 0) - duration);
-        StartB.Maximum = Math.Max(0, (trackB?.Seconds ?? 0) - duration * settings.Rate(trackA, trackB));
+        StartA.Maximum = Math.Max(0, (trackA?.Seconds ?? 0) - duration * rateA);
+        StartB.Maximum = Math.Max(0, (trackB?.Seconds ?? 0) - duration * rateB);
         StartA.Value = settings.StartA;
         StartB.Value = settings.StartB;
 
         var hasTempo = trackA?.Bpm is not null && trackB?.Bpm is not null;
+        TargetBpm.IsEnabled = Sync.IsOn && hasTempo && !busy;
         SyncInfo.Text = settings.Preset == Preset.None ? "Corte directo de A a B."
             : !hasTempo ? "La sincronización requiere un BPM estimado en ambas pistas."
-            : settings.Sync ? $"B al {settings.Rate(trackA, trackB):P0} de su velocidad durante la transición. Conserva el tono."
+            : settings.Sync ? $"{settings.MixBpm(trackA):0.#} BPM · A {rateA:P0} · B {rateB:P0}. Se conserva el tono."
             : "Ambas pistas conservan su velocidad.";
+        if (settings.MixSeconds is double requested && ready && duration < requested - .005)
+            SyncInfo.Text += $" El audio disponible limita la mezcla a {duration:0.##} s.";
         PlotHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         var editorVisible = Workspace.Visibility == Visibility.Visible;
         UndoButton.IsEnabled = editorVisible && undo.Count > 0 && !busy;
@@ -248,8 +261,29 @@ public sealed partial class MainWindow : Window
 
     private void BarsChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!refreshing && Bars.SelectedIndex >= 0)
-            Apply(settings with { Bars = Options.Bars[Bars.SelectedIndex], OverlapLimit = null });
+        if (refreshing || Bars.SelectedIndex < 0)
+            return;
+        if (Bars.SelectedIndex == Options.Bars.Length)
+        {
+            var duration = trackA is not null && trackB is not null ? settings.Duration(trackA, trackB) : 5;
+            Apply(settings with { MixSeconds = Math.Clamp(Math.Round(duration, 2), Transition.MinimumSeconds, Transition.MaximumSeconds) });
+        }
+        else
+        {
+            Apply(settings with { Bars = Options.Bars[Bars.SelectedIndex], MixSeconds = null, OverlapLimit = null });
+        }
+    }
+
+    private void MixSecondsChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (!refreshing && settings.MixSeconds.HasValue)
+            Apply(settings with { MixSeconds = double.IsFinite(args.NewValue) ? args.NewValue : settings.MixSeconds });
+    }
+
+    private void TargetBpmChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (!refreshing)
+            Apply(settings with { TargetBpm = double.IsFinite(args.NewValue) ? args.NewValue : null });
     }
 
     private void StartChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -269,7 +303,7 @@ public sealed partial class MainWindow : Window
             var duration = next.Duration(trackA, trackB);
             next = next with
             {
-                StartA = Transition.SnapToGrid(trackA.Timing, next.StartA, trackA.Seconds - duration),
+                StartA = Transition.SnapToGrid(trackA.Timing, next.StartA, trackA.Seconds - duration * next.RateA(trackA)),
                 StartB = Transition.SnapToGrid(trackB.Timing, next.StartB, trackB.Seconds - duration * next.Rate(trackA, trackB))
             };
         }

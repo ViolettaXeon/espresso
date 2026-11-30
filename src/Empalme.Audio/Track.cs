@@ -8,6 +8,7 @@ public sealed record Track(string Path, float[] Stereo, double? Bpm, double Beat
     public int Frames => Stereo.Length / 2;
     public double Seconds => Frames / (double)SampleRate;
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
+    public FrequencyWaveform? Waveform { get; init; }
 
     public TrackTiming Timing => new(Seconds, Bpm, BeatPhase);
     public double Snap(double seconds, double? limit = null) => Timing.Snap(seconds, limit);
@@ -81,7 +82,7 @@ public static class TrackAnalysis
                 spectrum[i] = MathF.Pow(spectrum[i] / peak, .25f);
 
         var (bpm, phase) = FindTempo(flux, knownBpm);
-        return new Track(path, stereo, bpm, phase, spectrum);
+        return new Track(path, stereo, bpm, phase, spectrum) { Waveform = FrequencyWaveform.Analyze(stereo) };
     }
 
     private static (double? Bpm, double Phase) FindTempo(double[] flux, double? knownBpm)

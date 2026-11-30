@@ -7,7 +7,9 @@ internal static class Options
     public static readonly string[] Presets =
     [
         "Auto", "Personalizada", "Fade", "Crescendo", "Fusión", "Onda grave", "Fundido gradual",
-        "Corte", "Disolución", "Impulso", "Eco cálido", "Sin transición"
+        "Corte", "Disolución", "Impulso", "Eco cálido", "Sin transición",
+        "Superposición · graves al inicio", "Superposición · paso alto", "Fundido de 5 s · paso bajo",
+        "Fundido de 5 s · filtros cruzados", "Bucle de 4 pulsos · eco", "Bucle de 1 pulso · reverberación"
     ];
 
     public static readonly string[] Volumes =

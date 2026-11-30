@@ -131,8 +131,13 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Superposición" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
-                                <ComboBox Grid.Column="1" x:Name="Bars" AutomationProperties.Name="Compases de transición"
-                                          SelectionChanged="BarsChanged" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <ComboBox x:Name="Bars" AutomationProperties.Name="Unidad y duración de la transición"
+                                              SelectionChanged="BarsChanged" />
+                                    <NumberBox x:Name="MixSeconds" Width="92" SmallChange="0.1"
+                                               SpinButtonPlacementMode="Compact" ValueChanged="MixSecondsChanged"
+                                               AutomationProperties.Name="Duración de la transición en segundos" />
+                                </StackPanel>
                             </Grid>
                             <Grid x:Name="Plot" Height="268" Background="{ThemeResource LayerFillColorDefaultBrush}"
                                   CornerRadius="8" SizeChanged="PlotSizeChanged"
@@ -236,6 +241,8 @@
                             <ComboBox x:Name="Effect" Header="Efectos" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
                             <ComboBox x:Name="Loop" Header="Bucles" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
                             <ToggleSwitch x:Name="Sync" Header="Sincronización de ritmos" Toggled="SyncChanged" />
+                            <NumberBox x:Name="TargetBpm" Header="BPM objetivo" PlaceholderText="Automático"
+                                       SmallChange="1" ValueChanged="TargetBpmChanged" />
                             <TextBlock x:Name="SyncInfo" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>

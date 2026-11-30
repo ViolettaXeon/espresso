@@ -33,9 +33,10 @@ public sealed partial class MainWindow
         var duration = drag.Original.Duration(a, b);
         var x = e.GetCurrentPoint(Plot).Position.X;
         // The waveform follows the pointer, so dragging right moves the source point earlier.
-        var delta = TimelineDrawing.TimeAt(width, drag.StartX, duration) - TimelineDrawing.TimeAt(width, x, duration);
+        var delta = TimelineDrawing.SourceTimeAt(width, drag.StartX, duration, drag.Original, a, b, drag.IsTrackB)
+            - TimelineDrawing.SourceTimeAt(width, x, duration, drag.Original, a, b, drag.IsTrackB);
         var candidate = (drag.IsTrackB
-            ? drag.Original with { StartB = drag.Original.StartB + delta * drag.Original.Rate(a, b) }
+            ? drag.Original with { StartB = drag.Original.StartB + delta }
             : drag.Original with { StartA = drag.Original.StartA + delta }).Fit(a, b);
 
         if (candidate != (draggedSettings ?? settings))

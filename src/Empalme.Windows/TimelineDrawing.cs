@@ -17,9 +17,14 @@ internal static class TimelineDrawing
     internal static readonly SolidColorBrush Filter = Brush(255, 250, 140, 206);
     internal static readonly SolidColorBrush Effect = Brush(255, 158, 229, 124);
     private static readonly SolidColorBrush OtherBands = Brush(135, 255, 220, 87);
+    private static readonly SolidColorBrush MidA = Brush(255, 86, 171, 181);
+    private static readonly SolidColorBrush MidB = Brush(255, 211, 145, 169);
+    private static readonly SolidColorBrush Treble = Brush(255, 250, 236, 211);
     private static readonly SolidColorBrush GridLine = Brush(30, 212, 226, 255);
     private static readonly SolidColorBrush GridBar = Brush(82, 212, 226, 255);
     private static readonly SolidColorBrush Overlap = Brush(32, 117, 150, 255);
+    private static readonly SolidColorBrush LoopRegion = Brush(46, 163, 117, 239);
+    private static readonly SolidColorBrush LoopBoundary = Brush(160, 180, 157, 255);
 
     public static void Timeline(Canvas canvas, double width, double height, Track? a, Track? b, Transition state)
     {
@@ -27,8 +32,9 @@ internal static class TimelineDrawing
         if (width < 2 || height < 2)
             return;
 
-        var centerA = height * .27;
-        var centerB = height * .73;
+        var centerA = height * .25;
+        var centerB = height * .75;
+        var amplitude = height * .19;
         Line(canvas, 0, centerA, width, centerA, GridLine);
         Line(canvas, 0, centerB, width, centerB, GridLine);
         Line(canvas, 0, height * .5, width, height * .5, GridBar);
@@ -36,9 +42,9 @@ internal static class TimelineDrawing
         if (a is null || b is null)
         {
             if (a is not null)
-                Wave(canvas, a, centerA, height * .18, width, position => position / width * a.Seconds, TrackA);
+                Wave(canvas, a, centerA, amplitude, 0, width, x => x / width * a.Seconds, TrackA, MidA);
             if (b is not null)
-                Wave(canvas, b, centerB, height * .18, width, position => position / width * b.Seconds, TrackB);
+                Wave(canvas, b, centerB, amplitude, 0, width, x => x / width * b.Seconds, TrackB, MidB);
             return;
         }
 
@@ -46,71 +52,73 @@ internal static class TimelineDrawing
         var left = X(width, 0, duration);
         var right = X(width, duration, duration);
         var mixWidth = right - left;
+        var beatLength = state.Beat(a);
+        var loop = Math.Min(duration, state.LoopBeats * beatLength);
         if (mixWidth > 0)
         {
             Rect(canvas, left, 0, mixWidth, height, Overlap);
-            var count = Math.Max(1, Math.Min(state.Bars * 4, (int)Math.Ceiling(duration / state.Beat(a))));
+            if (loop > 0 && loop < duration)
+                Rect(canvas, left, 0, X(width, loop, duration) - left, height * .5, LoopRegion);
+            var count = (int)Math.Ceiling(duration / beatLength);
             for (var beat = 0; beat < count; beat++)
             {
-                var x = Math.Min(right, X(width, beat * state.Beat(a), duration));
+                var x = Math.Min(right, X(width, beat * beatLength, duration));
                 Line(canvas, x, 0, x, height, beat % 4 == 0 ? GridBar : GridLine);
             }
         }
         Line(canvas, left, 0, left, height, GridBar);
         Line(canvas, right, 0, right, height, GridBar);
 
-        var warp = state.Rate(a, b);
         double Relative(double x) => TimeAt(width, x, duration);
-        var loop = Math.Min(duration, state.LoopBeats * state.Beat(a));
-
-        Wave(canvas, a, centerA, height * .18, right,
-            x =>
-            {
-                var seconds = Relative(x);
-                return state.StartA + (seconds >= 0 && loop > 0 ? seconds % loop : seconds);
-            }, TrackA);
-        Wave(canvas, b, centerB, height * .18, width,
-            x =>
-            {
-                var seconds = Relative(x);
-                return state.StartB + (seconds <= duration ? seconds * warp : duration * warp + seconds - duration);
-            }, TrackB, left);
-        Wave(canvas, a, centerA, height * .18, width, x => state.StartA + Relative(x), TrackA, right, .18);
-        Wave(canvas, b, centerB, height * .18, left, x => state.StartB + Relative(x) * warp, TrackB, opacity: .18);
+        var rateA = state.RateA(a);
+        var rateB = state.Rate(a, b);
+        Wave(canvas, a, centerA, amplitude, 0, left, x => state.StartA + Relative(x), TrackA, MidA);
+        Wave(canvas, b, centerB, amplitude, 0, left, x => state.StartB + Relative(x), TrackB, MidB, .22);
+        Wave(canvas, a, centerA, amplitude, right, width, x => state.StartA + SourceOffset(Relative(x), duration, rateA), TrackA, MidA, .22);
+        Wave(canvas, b, centerB, amplitude, left, width, x => state.StartB + SourceOffset(Relative(x), duration, rateB), TrackB, MidB);
 
         if (mixWidth <= 0)
             return;
 
-        if (loop > 0 && loop < duration)
-            for (var repeat = loop; repeat < duration; repeat += loop)
-                Line(canvas, X(width, repeat, duration), 0, X(width, repeat, duration), height * .5, TrackA);
+        var segment = loop > 0 ? loop : duration;
+        for (var start = 0.0; start < duration - 1e-9; start += segment)
+        {
+            var offset = start;
+            var from = X(width, start, duration);
+            var to = X(width, Math.Min(duration, start + segment), duration);
+            Wave(canvas, a, centerA, amplitude, from, to, x => state.StartA + (Relative(x) - offset) * rateA, TrackA, MidA);
+            if (start > 0)
+                Line(canvas, from, 0, from, height * .5, LoopBoundary);
+        }
 
         for (var lane = 0; lane < 2; lane++)
         {
             var incoming = lane == 1;
-            var top = height * (.09 + .46 * lane);
-            var span = height * .35;
-            Curve(canvas, left, mixWidth, top, span, x => Automation.Volume(state, incoming, x), Volume);
+            var top = height * (.055 + .5 * lane);
+            var span = height * .39;
+            Curve(canvas, left, mixWidth, top, span, x => Automation.Volume(state, incoming, x), Volume,
+                jump: Automation.VolumeSwitch(state.Volume, incoming));
             if (state.Volume == VolumeMode.Overlap)
             {
                 var edge = incoming ? left : right;
                 Line(canvas, edge, top, edge, top + span, Volume, 2);
             }
 
+            if (state.Eq == EqMode.ThreeBands)
+            {
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Mid(state, incoming, x), OtherBands);
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Treble(state, incoming, x), OtherBands);
+            }
+            if (state.Eq != EqMode.None)
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Bass(state, incoming, x), Bass,
+                    jump: Automation.BassSwitch(state.Eq));
             double FilterAmount(double x) => Automation.Filter(state, incoming, x);
             if (FilterAmount(0) != 0 || FilterAmount(.5) != 0 || FilterAmount(1) != 0)
                 Curve(canvas, left, mixWidth, top, span, x => .5 - .5 * FilterAmount(x), Filter);
-            if (state.Eq == EqMode.ThreeBands)
-            {
-                Curve(canvas, left, mixWidth, top, span, x => .15 + .5 * Automation.Mid(state, incoming, x), OtherBands);
-                Curve(canvas, left, mixWidth, top, span, x => .3 + .5 * Automation.Treble(state, incoming, x), OtherBands);
-            }
-            if (state.Eq != EqMode.None)
-                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.Bass(state, incoming, x), Bass);
-            if (state.Eq == EqMode.BassStart)
-                Line(canvas, left, top + span * .5, left, top + span, Bass, 2);
             if (!incoming && state.Effect != EffectMode.None)
-                Curve(canvas, left, mixWidth, top, span, x => Automation.EffectSend(state.Effect, x * duration, duration), Effect);
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.EffectSend(state.Effect, x * duration, duration),
+                    Effect, jump: Automation.EffectSwitch(state.Effect, duration),
+                    start: Automation.EffectStart(state.Effect, duration));
         }
     }
 
@@ -135,6 +143,12 @@ internal static class TimelineDrawing
             return duration + (x - right) / Math.Max(1, width - right) * MixRenderer.ContextSeconds(duration);
         return (x - left) / Math.Max(1, right - left) * duration;
     }
+
+    public static double SourceTimeAt(double width, double x, double duration, Transition state, Track a, Track b,
+        bool incoming) => SourceOffset(TimeAt(width, x, duration), duration, incoming ? state.Rate(a, b) : state.RateA(a));
+
+    private static double SourceOffset(double seconds, double duration, double rate)
+        => seconds < 0 ? seconds : seconds + Math.Min(seconds, duration) * (rate - 1);
 
     public static void Spectrum(Canvas canvas, double width, double height, Track? a, Track? b,
         double origin, double span)
@@ -162,42 +176,62 @@ internal static class TimelineDrawing
         }
     }
 
-    private static void Wave(Canvas canvas, Track track, double center, double height, double right,
-        Func<double, double> time, SolidColorBrush color, double left = 0, double opacity = .55)
+    private static void Wave(Canvas canvas, Track track, double center, double height, double left, double right,
+        Func<double, double> time, SolidColorBrush lowColor, SolidColorBrush midColor, double opacity = .85)
     {
-        var count = Math.Max(1, Math.Min(900, (int)(right - left)));
+        if (right <= left || track.Waveform is not { } waveform)
+            return;
+
+        var count = Math.Min(1600, (int)Math.Ceiling(right - left));
         var step = (right - left) / count;
-        var bright = new Polyline { Stroke = color, StrokeThickness = 1, Opacity = opacity };
+        var low = new double[count];
+        var mid = new double[count];
+        var high = new double[count];
         for (var i = 0; i < count; i++)
         {
             var x = left + step * i;
-            var start = Math.Clamp((int)(time(x) * Track.SampleRate), 0, track.Frames);
-            var end = Math.Clamp((int)(time(x + step) * Track.SampleRate), 0, track.Frames);
-            var peak = 0f;
-            for (var frame = start; frame < end; frame += Math.Max(1, (end - start) / 64))
-            {
-                var sample = frame * 2;
-                peak = Math.Max(peak, Math.Max(Math.Abs(track.Stereo[sample]), Math.Abs(track.Stereo[sample + 1])));
-            }
-            var amplitude = Math.Min(1, Math.Sqrt(peak)) * height;
-            bright.Points.Add(new Point(x, center));
-            bright.Points.Add(new Point(x, center - amplitude));
-            bright.Points.Add(new Point(x, center + amplitude));
-            bright.Points.Add(new Point(x, center));
+            var peaks = waveform.Peaks(time(x), time(x + step));
+            low[i] = height * Math.Sqrt(Math.Min(1, peaks.Bass + .65 * peaks.Mid + .4 * peaks.Treble));
+            mid[i] = height * .84 * Math.Sqrt(Math.Min(1, peaks.Mid + .65 * peaks.Treble));
+            high[i] = height * .58 * Math.Sqrt(Math.Min(1, peaks.Treble));
         }
-        canvas.Children.Add(bright);
+
+        Band(low, lowColor);
+        Band(mid, midColor);
+        Band(high, Treble);
+
+        void Band(double[] magnitudes, SolidColorBrush color)
+        {
+            var area = new Polygon { Fill = color, Opacity = opacity };
+            area.Points.Add(new Point(left, center));
+            for (var i = 0; i < count; i++)
+                area.Points.Add(new Point(left + step * (i + .5), center - magnitudes[i]));
+            area.Points.Add(new Point(right, center));
+            for (var i = count - 1; i >= 0; i--)
+                area.Points.Add(new Point(left + step * (i + .5), center + magnitudes[i]));
+            canvas.Children.Add(area);
+        }
     }
 
     private static void Curve(Canvas canvas, double left, double width, double top, double span,
-        Func<double, double> value, SolidColorBrush stroke)
+        Func<double, double> value, SolidColorBrush stroke, double? jump = null, double start = 0)
     {
         var curve = new Polyline { Stroke = stroke, StrokeThickness = 2 };
+        var jumpDrawn = false;
         for (var i = 0; i <= 200; i++)
         {
-            var x = i / 200.0;
-            curve.Points.Add(new Point(left + x * width, top + (1 - value(x)) * span));
+            var x = start + (1 - start) * i / 200;
+            if (!jumpDrawn && jump is double pivot && pivot <= x)
+            {
+                PointAt(pivot, value(pivot - 1e-9));
+                PointAt(pivot, value(Math.Min(1, pivot + 1e-9)));
+                jumpDrawn = true;
+            }
+            PointAt(x, value(x));
         }
         canvas.Children.Add(curve);
+
+        void PointAt(double x, double y) => curve.Points.Add(new Point(left + x * width, top + (1 - y) * span));
     }
 
     private static void Line(Canvas canvas, double x1, double y1, double x2, double y2, SolidColorBrush color, double thickness = 1)

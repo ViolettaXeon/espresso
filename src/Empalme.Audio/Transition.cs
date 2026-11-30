@@ -4,7 +4,11 @@ public enum VolumeMode { Smooth, Overlap, FadeInOut, CutFadeOut, CutFadeIn, Cent
 public enum EqMode { None, BassCenter, BassEnd, BassStart, ThreeBands, BassFast, BassLong, Custom }
 public enum FilterMode { None, LowOut, LowIn, LowBoth, LowInHighOut, HighOut, HighIn, HighBoth, HighInLowOut, HighMidOut, NoiseOut, Custom }
 public enum EffectMode { None, ReverbMid, ReverbCut, ReverbEnd, EchoHalfCut, EchoHalfEnd, EchoQuarterThreeCut, EchoQuarterThreeEnd, EchoOneCut, EchoOneEnd, DelayHalfCut, DelayQuarterThreeCut }
-public enum Preset { Auto, Custom, Fade, Crescendo, Fusion, BassWave, Gradual, Cut, Dissolve, Impact, WarmEcho, None }
+public enum Preset
+{
+    Auto, Custom, Fade, Crescendo, Fusion, BassWave, Gradual, Cut, Dissolve, Impact, WarmEcho, None,
+    StartBass, OverlapHighPass, ShortLowPass, ShortSplitFilter, LoopEcho, LoopReverb
+}
 
 public sealed record Envelope(double Start, double Middle, double End)
 {
@@ -26,6 +30,11 @@ public sealed record Curves(Envelope A, Envelope B)
 
 public sealed record Transition
 {
+    public const double MinimumSeconds = .1;
+    public const double MaximumSeconds = 60;
+    public const double MinimumTargetBpm = 40;
+    public const double MaximumTargetBpm = 179;
+
     public Preset Preset { get; init; } = Preset.Auto;
     public VolumeMode Volume { get; init; } = VolumeMode.Overlap;
     public EqMode Eq { get; init; } = EqMode.BassCenter;
@@ -35,6 +44,8 @@ public sealed record Transition
     public bool Sync { get; init; } = true;
     public int Bars { get; init; } = 8;
     public double? OverlapLimit { get; init; }
+    public double? MixSeconds { get; init; }
+    public double? TargetBpm { get; init; }
     public double StartA { get; init; }
     public double StartB { get; init; }
     public Curves VolumeCurve { get; init; } = Curves.Crossfade;
@@ -58,21 +69,45 @@ public sealed record Transition
             Preset.Impact => (VolumeMode.CutFadeIn, EqMode.BassEnd, FilterMode.HighMidOut, EffectMode.ReverbEnd),
             Preset.WarmEcho => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.None, EffectMode.ReverbMid),
             Preset.None => (VolumeMode.CenterCut, EqMode.None, FilterMode.None, EffectMode.None),
+            Preset.StartBass => (VolumeMode.Overlap, EqMode.BassStart, FilterMode.None, EffectMode.None),
+            Preset.OverlapHighPass => (VolumeMode.Overlap, EqMode.BassCenter, FilterMode.HighBoth, EffectMode.None),
+            Preset.ShortLowPass => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.LowBoth, EffectMode.None),
+            Preset.ShortSplitFilter => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.LowInHighOut, EffectMode.None),
+            Preset.LoopEcho => (VolumeMode.Overlap, EqMode.ThreeBands, FilterMode.HighIn, EffectMode.EchoHalfEnd),
+            Preset.LoopReverb => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.LowInHighOut, EffectMode.ReverbEnd),
             _ => (VolumeMode.Overlap, EqMode.BassCenter, FilterMode.LowIn, EffectMode.None)
         };
 
-        return this with { Preset = preset, Volume = modes.Item1, Eq = modes.Item2,
+        var next = this with { Preset = preset, Volume = modes.Item1, Eq = modes.Item2,
             Filter = modes.Item3, Effect = modes.Item4, LoopBeats = 0 };
+        return preset switch
+        {
+            Preset.Auto => next with { MixSeconds = null, TargetBpm = null },
+            Preset.StartBass => next with { Bars = 8, MixSeconds = null, OverlapLimit = null },
+            Preset.OverlapHighPass => next with { Bars = 4, MixSeconds = null, OverlapLimit = null },
+            Preset.ShortLowPass or Preset.ShortSplitFilter => next with { MixSeconds = 5 },
+            Preset.LoopEcho => next with { Bars = 4, MixSeconds = null, OverlapLimit = null, LoopBeats = 4 },
+            Preset.LoopReverb => next with { Bars = 2, MixSeconds = null, OverlapLimit = null, LoopBeats = 1 },
+            _ => next
+        };
     }
 
     public bool IsValid => Enum.IsDefined(Preset) && Enum.IsDefined(Volume) && Enum.IsDefined(Eq)
         && Enum.IsDefined(Filter) && Enum.IsDefined(Effect)
         && LoopBeats is 0 or 1 or 2 or 4 or 8 or 16 && Bars is 1 or 2 or 4 or 8 or 16
         && (OverlapLimit is null || (double.IsFinite(OverlapLimit.Value) && OverlapLimit.Value > 0))
+        && (MixSeconds is null or >= MinimumSeconds and <= MaximumSeconds)
+        && (TargetBpm is null or >= MinimumTargetBpm and <= MaximumTargetBpm)
         && double.IsFinite(StartA) && double.IsFinite(StartB)
         && VolumeCurve is { IsValid: true } && EqCurve is { IsValid: true } && FilterCurve is { IsValid: true };
 
-    public double Beat(Track? a) => GridBeat(a?.Bpm);
+    public double Beat(Track? a) => BeatAt(a?.Bpm);
+
+    public double MixBpm(Track? a) => 60 / Beat(a);
+
+    private bool CanSync => Sync && Preset != Preset.None;
+
+    private double BeatAt(double? a) => GridBeat(CanSync ? TargetBpm ?? a : a);
 
     public static double GridBeat(double? bpm) => 60 / (GridTempo(bpm) ?? 120);
 
@@ -98,20 +133,25 @@ public sealed record Transition
 
     public double Rate(Track? a, Track? b) => RateFor(a?.Bpm, b?.Bpm);
 
-    private double RateFor(double? a, double? b) => Sync && Preset != Preset.None
-        ? TempoRatio(a, b) ?? 1 : 1;
+    public double RateA(Track? a) => RateAFor(a?.Bpm);
+
+    private double RateAFor(double? a) => CanSync && TargetBpm is double target
+        ? TempoRatio(target, a) ?? 1 : 1;
+
+    private double RateFor(double? a, double? b) => CanSync
+        ? TempoRatio(TargetBpm ?? a, b) ?? 1 : 1;
 
     public double Duration(Track a, Track b)
         => Duration(a.Timing, b.Timing);
 
     private double Duration(TrackTiming a, TrackTiming b) => Preset == Preset.None ? 0
-        : Math.Min(Math.Min(Bars * 4 * GridBeat(a.Bpm), OverlapLimit ?? double.PositiveInfinity),
-            Math.Min(a.Seconds, b.Seconds / RateFor(a.Bpm, b.Bpm)));
+        : Math.Min(MixSeconds ?? Math.Min(Bars * 4 * BeatAt(a.Bpm), OverlapLimit ?? double.PositiveInfinity),
+            Math.Min(a.Seconds / RateAFor(a.Bpm), b.Seconds / RateFor(a.Bpm, b.Bpm)));
 
     public Transition Fit(Track a, Track b)
     {
         var duration = Duration(a, b);
-        var maxA = Math.Max(0, a.Seconds - duration);
+        var maxA = Math.Max(0, a.Seconds - duration * RateA(a));
         var maxB = Math.Max(0, b.Seconds - duration * Rate(a, b));
         return this with { StartA = Math.Clamp(StartA, 0, maxA), StartB = Math.Clamp(StartB, 0, maxB) };
     }
@@ -121,25 +161,28 @@ public sealed record Transition
     public Transition Suggest(TrackTiming a, TrackTiming b)
     {
         var duration = Duration(a, b);
-        var maxA = a.Seconds - duration;
+        var maxA = Math.Max(0, a.Seconds - duration * RateAFor(a.Bpm));
         var maxB = Math.Max(0, b.Seconds - duration * RateFor(a.Bpm, b.Bpm));
         var target = Math.Max(0, maxA - 2);
-        var followBeat = Sync && Preset != Preset.None;
+        var followBeat = CanSync;
         return this with { StartA = followBeat ? SnapToGrid(a, target, maxA) : target, StartB = followBeat ? SnapToGrid(b, 0, maxB) : 0 };
     }
 }
 
 public static class Automation
 {
+    private const double Center = .5;
+    private const double VolumeCutEnd = .995;
+
     public static double Volume(Transition state, bool incoming, double x)
     {
         return state.Volume switch
         {
             VolumeMode.Overlap => 1,
             VolumeMode.FadeInOut => incoming ? Math.Min(1, x * 2) : Math.Min(1, (1 - x) * 2),
-            VolumeMode.CutFadeOut => incoming ? Step(x, .5) : Math.Min(1, (1 - x) * 2),
-            VolumeMode.CutFadeIn => incoming ? Math.Min(1, x * 2) : 1 - Step(x, .995),
-            VolumeMode.CenterCut => incoming ? Step(x, .5) : 1 - Step(x, .5),
+            VolumeMode.CutFadeOut => incoming ? Step(x, Center) : Math.Min(1, (1 - x) * 2),
+            VolumeMode.CutFadeIn => incoming ? Math.Min(1, x * 2) : 1 - Step(x, VolumeCutEnd),
+            VolumeMode.CenterCut => incoming ? Step(x, Center) : 1 - Step(x, Center),
             VolumeMode.Custom => (incoming ? state.VolumeCurve.B : state.VolumeCurve.A).At(x),
             _ => incoming ? Smooth(x) : 1 - Smooth(x)
         };
@@ -147,16 +190,29 @@ public static class Automation
 
     private static double Smooth(double x) => (1 - Math.Cos(Math.PI * x)) * .5;
 
+    public static double? VolumeSwitch(VolumeMode mode, bool incoming) => mode switch
+    {
+        VolumeMode.CenterCut => Center,
+        VolumeMode.CutFadeOut when incoming => Center,
+        VolumeMode.CutFadeIn when !incoming => VolumeCutEnd,
+        _ => null
+    };
+
+    public static double? BassSwitch(EqMode mode) => mode switch
+    {
+        EqMode.BassStart => 0,
+        EqMode.BassCenter or EqMode.ThreeBands => Center,
+        EqMode.BassEnd => .98,
+        _ => null
+    };
+
     public static double Bass(Transition state, bool incoming, double x)
     {
         var split = state.Eq switch
         {
-            EqMode.BassCenter or EqMode.ThreeBands => Step(x, .5),
-            EqMode.BassEnd => Step(x, .98),
-            EqMode.BassStart => 1,
             EqMode.BassFast => Math.Clamp((x - .35) * 5, 0, 1),
             EqMode.BassLong => x,
-            _ => 0
+            _ => BassSwitch(state.Eq) is double change ? Step(x, change) : 0
         };
         return state.Eq switch
         {
@@ -199,16 +255,25 @@ public static class Automation
         };
     }
 
+    public static double? EffectSwitch(EffectMode mode, double duration) => mode switch
+    {
+        EffectMode.ReverbCut or EffectMode.EchoHalfCut or EffectMode.EchoQuarterThreeCut
+            or EffectMode.EchoOneCut or EffectMode.DelayHalfCut or EffectMode.DelayQuarterThreeCut
+            => Math.Max(0, 1 - .18 / duration),
+        _ => null
+    };
+
+    public static double EffectStart(EffectMode mode, double duration) => mode == EffectMode.ReverbMid
+        ? 0 : EffectSwitch(mode, duration) ?? Center;
+
     public static double EffectSend(EffectMode mode, double elapsed, double duration)
     {
-        var center = mode == EffectMode.ReverbMid ? duration * .5 : duration;
+        var x = duration > 0 ? elapsed / duration : 0;
         return mode switch
         {
             EffectMode.None => 0,
-            EffectMode.ReverbCut or EffectMode.EchoHalfCut or EffectMode.EchoQuarterThreeCut
-                or EffectMode.EchoOneCut or EffectMode.DelayHalfCut or EffectMode.DelayQuarterThreeCut
-                => Step(elapsed, Math.Max(0, duration - .18)),
-            _ => Math.Clamp(1 - Math.Abs(elapsed - center) / Math.Max(.08, duration * .5), 0, 1)
+            EffectMode.ReverbMid => Math.Clamp(1 - 2 * Math.Abs(x - Center), 0, 1),
+            _ => EffectSwitch(mode, duration) is double start ? Step(x, start) : Math.Clamp((x - Center) * 2, 0, 1)
         };
     }
 

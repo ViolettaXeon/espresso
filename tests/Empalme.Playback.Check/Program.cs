@@ -56,12 +56,7 @@ if (Math.Abs(matched.Rate(fast, incoming) - 104.0 / 113) > 1e-9 ||
     throw new InvalidOperationException("La cuadrícula de 208 BPM debe usar el pulso de 104 al mezclar.");
 
 var stretchedPreview = MixRenderer.Render(fast, incoming, matched);
-var rising = 0;
-for (var frame = Track.SampleRate; frame < 3 * Track.SampleRate; frame++)
-    if (stretchedPreview.Samples[2 * (frame - 1)] <= 0 && stretchedPreview.Samples[2 * frame] > 0)
-        rising++;
-if (Math.Abs(rising / 2.0 - 660) > 2)
-    throw new InvalidOperationException($"La sincronización debe conservar el tono de entrada. Se midieron {rising / 2.0} Hz.");
+CheckPitch(stretchedPreview, 660);
 
 var mixedPlaylist = PlaylistMix.Render(2, i => i == 0 ? fast : incoming, [matched]).ToArray();
 var previewOverlapSamples = (int)Math.Round(stretchedPreview.Overlap * Track.SampleRate) * 2;
@@ -71,6 +66,35 @@ if (mixedPlaylist.Length != 2 || mixedPlaylist[0].Count != previewOverlapSamples
     throw new InvalidOperationException("La lista y la vista previa deben reutilizar la misma transición sincronizada.");
 
 Console.WriteLine("Curvas independientes, cuadrícula a medio tiempo y sincronización con tono conservado verificadas.");
+
+var roar = new Track("125 BPM", MakeSignal(700, seconds: 7), 125, 0, []);
+var scheisse = new Track("131 BPM", new float[Track.SampleRate * 14], 131, 0, []);
+var fiveSeconds = (matched with { OverlapLimit = 1 }).WithPreset(Preset.ShortSplitFilter) with { TargetBpm = 130 };
+if (!fiveSeconds.IsValid || fiveSeconds.Duration(roar, scheisse) != 5 ||
+    Math.Abs(fiveSeconds.RateA(roar) - 130.0 / 125) > 1e-9 ||
+    Math.Abs(fiveSeconds.Rate(roar, scheisse) - 130.0 / 131) > 1e-9 ||
+    Math.Abs(fiveSeconds.Beat(roar) - 60.0 / 130) > 1e-9 ||
+    (fiveSeconds with { Sync = false }).RateA(roar) != 1 ||
+    (fiveSeconds with { MixSeconds = double.NaN }).IsValid)
+    throw new InvalidOperationException("La duración en segundos y el BPM objetivo deben controlar las dos pistas.");
+
+var warpedA = fiveSeconds with { Volume = VolumeMode.Overlap, Eq = EqMode.None, Filter = FilterMode.None };
+CheckPitch(MixRenderer.Render(roar, scheisse, warpedA), 700);
+var targetMix = PlaylistMix.Render(2, i => i == 0 ? roar : scheisse, [warpedA]).ToArray();
+var usedB = (int)Math.Round(5 * (130.0 / 131) * Track.SampleRate);
+if (targetMix.Length != 2 || targetMix[0].Count != 5 * Track.SampleRate * 2 || targetMix[1].Offset != usedB * 2)
+    throw new InvalidOperationException("La playlist debe continuar B desde el punto que alcanzó al BPM objetivo.");
+
+var loopEcho = matched.WithPreset(Preset.LoopEcho);
+var loopReverb = matched.WithPreset(Preset.LoopReverb);
+if (loopEcho is not { Bars: 4, LoopBeats: 4, Effect: EffectMode.EchoHalfEnd } ||
+    loopReverb is not { Bars: 2, LoopBeats: 1, Effect: EffectMode.ReverbEnd } ||
+    Automation.BassSwitch(EqMode.BassCenter) != .5 ||
+    Automation.EffectSend(loopEcho.Effect, 4, 8) != 0 ||
+    Automation.EffectSend(loopEcho.Effect, 6, 8) != .5)
+    throw new InvalidOperationException("Los perfiles deben conservar bucles y puntos de automatización.");
+
+Console.WriteLine("Duración de cinco segundos, BPM objetivo y perfiles de transición verificados.");
 
 var pulse = Track.SampleRate / 20;
 var source = new Track("Pulso", new float[Track.SampleRate * 10], 120, 0, []);
@@ -153,7 +177,24 @@ var knownTempo = TrackAnalysis.Analyze(trackA.Path, trackA.Stereo, knownBpm: 103
 if (knownTempo.Bpm != 103 || !double.IsFinite(knownTempo.BeatPhase))
     throw new InvalidOperationException("El BPM del catálogo debe alimentar el análisis local de fase.");
 
+var bassWave = TrackAnalysis.Analyze("Graves", MakeSignal(60)).Waveform!.Peaks(.05, .2);
+var midWave = TrackAnalysis.Analyze("Medios", MakeSignal(850)).Waveform!.Peaks(.05, .2);
+var trebleWave = TrackAnalysis.Analyze("Agudos", MakeSignal(6000)).Waveform!.Peaks(.05, .2);
+if (bassWave.Bass <= bassWave.Mid || midWave.Mid <= Math.Max(midWave.Bass, midWave.Treble) ||
+    trebleWave.Treble <= trebleWave.Mid)
+    throw new InvalidOperationException("La forma de onda debe distinguir las tres bandas de frecuencia.");
+
 Console.WriteLine("Consulta Sonovault simulada y BPM del catálogo verificados.");
+
+static void CheckPitch(Preview mix, int expected)
+{
+    var rising = 0;
+    for (var frame = Track.SampleRate; frame < 3 * Track.SampleRate; frame++)
+        if (mix.Samples[2 * (frame - 1)] <= 0 && mix.Samples[2 * frame] > 0)
+            rising++;
+    if (Math.Abs(rising / 2.0 - expected) > 2)
+        throw new InvalidOperationException($"La sincronización debe conservar {expected} Hz. Se midieron {rising / 2.0} Hz.");
+}
 
 static float[] MakeSignal(int frequency, double seconds = .25)
 {

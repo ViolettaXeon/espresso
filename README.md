@@ -20,7 +20,7 @@ La compilación obtiene Windows App SDK y NAudio desde NuGet. Los componentes de
 ## Uso
 
 1. En **Playlist**, escribe un nombre y usa **Agregar canciones** para importar archivos locales. Espresso estima el BPM y el pulso de cada pista y prepara una transición entre canciones consecutivas. Usa las flechas para cambiar el orden.
-2. Pulsa **Reproducir mezcla** para escuchar la lista en orden con sus transiciones. La mezcla automática sincroniza los BPM cuando son cercanos, incluso cuando uno está expresado al doble. Durante el solapamiento cambia la velocidad de la pista entrante y conserva su tono.
+2. Pulsa **Reproducir mezcla** para escuchar la lista en orden con sus transiciones. La mezcla automática sincroniza los BPM cuando son cercanos, incluso cuando uno está expresado al doble. Con **BPM objetivo** puedes sincronizar ambas pistas a un tempo elegido durante el solapamiento. Si dejas el campo vacío, la pista de salida marca el tempo. La sincronización conserva el tono.
 3. Pulsa **Personalizar** junto a una canción para editar la transición hacia la siguiente. Puedes cambiar curvas, puntos de entrada y salida, compases, filtros y efectos, y previsualizar con **Escuchar**. El preset **Auto** vuelve a la propuesta de Espresso.
 4. Usa **Guardar** para crear un proyecto `.latte` con el orden de la playlist, las rutas y los ajustes de las transiciones. Conserva los archivos de audio en sus ubicaciones. Espresso también abre proyectos anteriores `.empalme` y los guarda en el formato nuevo.
 
@@ -29,6 +29,8 @@ La compilación obtiene Windows App SDK y NAudio desde NuGet. Los componentes de
 Los presets combinan curvas y efectos implementados en Espresso. Los archivos compatibles dependen de los códecs disponibles en Windows. El procesamiento de audio es local.
 
 Para una transición como **Cpr → Macarena**, en **Personalizar** elige **8 compases**, **Superposición**, **Intercambio de graves central** y **Filtro de paso bajo en ingreso**. La curva azul mantiene el volumen de ambas pistas durante la mezcla, la amarilla intercambia los graves a mitad de la transición y la rosa abre el filtro de la pista entrante por separado. Arrastra las ondas para elegir qué fragmentos coinciden y pulsa **Escuchar**.
+
+Elige **Segundos** en el menú de compases para escribir una duración exacta. Los presets incluyen fundidos de cinco segundos y bucles con eco o reverberación. Las formas de onda distinguen graves, medios y agudos, y la línea verde muestra el envío al efecto.
 
 ## Código fuente
 
