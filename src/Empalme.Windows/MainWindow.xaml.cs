@@ -36,7 +36,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Espresso.ico"));
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
-        Closed += (_, _) => StopPreview();
+        Closed += (_, _) => { updateCancellation.Cancel(); updateTimer?.Stop(); StopPreview(); };
         playbackTimer.Tick += (_, _) => UpdatePlayhead();
 
         Presets.ItemsSource = Options.Presets;
@@ -59,6 +59,7 @@ public sealed partial class MainWindow : Window
         ShowPlaylist();
         savedProject = SerializeProject();
         Status.Text = "Agrega archivos locales para preparar tu playlist.";
+        _ = CheckUpdateAsync();
     }
 
     private void Refresh()
@@ -553,6 +554,7 @@ public sealed partial class MainWindow : Window
             ShowPlaylist();
             savedProject = SerializeProject();
             Status.Text = "Agrega archivos locales para preparar tu playlist.";
+        _ = CheckUpdateAsync();
         }
         finally
         {

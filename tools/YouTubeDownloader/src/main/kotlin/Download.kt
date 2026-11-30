@@ -7,6 +7,9 @@ import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.StreamResolveException
+import com.metrolist.innertubex.sabr.ExperimentalSabrApi
+import kotlinx.coroutines.CancellationException
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import io.ktor.client.HttpClient
@@ -18,12 +21,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
+@OptIn(ExperimentalSabrApi::class)
 fun main(args: Array<String>) {
     if (args.contentEquals(arrayOf("--version"))) {
         println("Espresso YouTube Downloader 1.0")
@@ -52,44 +55,61 @@ fun main(args: Array<String>) {
                         innerTube = client,
                     )
                     val hints = ContentHints(wantVideo = false)
-                        .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = false)
-                    val stream = extractor.extract(id, hints, audioQuality = AudioQuality.HIGH)
-                        ?: error("No direct audio stream")
-                    check(stream.mediaMetadata?.isLive != true)
-                    val extension = when (stream.mimeType?.substringBefore(';')) {
-                        "audio/mp4" -> "m4a"
-                        "audio/webm" -> "webm"
-                        else -> error("Unsupported audio")
-                    }
-                    val request = Request.Builder().url(stream.audioUrl)
-                    stream.headers.forEach { (key, value) -> request.header(key, value) }
-                    val media = OkHttpClient.Builder().callTimeout(120, TimeUnit.SECONDS)
+                        .withStreamCapabilities(allowHls = false, allowSabr = true, allowBoundedRange = true)
+                    val media = OkHttpClient.Builder().callTimeout(35, TimeUnit.SECONDS)
                         .followRedirects(false).build()
-                    media.newCall(request.build()).execute().use { response ->
-                        check(response.code == 200)
-                        val body = response.body ?: error("Empty audio")
-                        val contentType = body.contentType()
-                        check(contentType == null || contentType.type == "audio" ||
-                            contentType.type == "video" || contentType.toString() == "application/octet-stream")
-                        val file = destination.resolve("audio.$extension")
-                        body.byteStream().use { input -> Files.copy(input, file) }
-                        val size = Files.size(file)
-                        check(size > 0 && (body.contentLength() < 0 || size == body.contentLength()))
-                        check(stream.contentLengthBytes == null || size == stream.contentLengthBytes)
+                    var failedProfile: String? = null
+                    var failure: Exception? = null
+                    repeat(2) { attempt ->
+                        var file: Path? = null
+                        try {
+                            val stream = extractor.extract(id, hints.copy(sabrFirst = attempt > 0),
+                                excludedClients = setOfNotNull(failedProfile), audioQuality = AudioQuality.HIGH)
+                                ?: throw MediaFailure("NO_STREAM")
+                            failedProfile = stream.profileId
+                            if (stream.mediaMetadata?.isLive == true) throw MediaFailure("LIVE")
+                            val mime = stream.sabrBootstrap?.mimeType ?: stream.mimeType
+                            val extension = when (mime?.substringBefore(';')) {
+                                "audio/mp4" -> "m4a"
+                                "audio/webm" -> "webm"
+                                else -> throw MediaFailure("FORMAT")
+                            }
+                            val target = destination.resolve("audio.$extension")
+                            file = target
+                            if (stream.sabrBootstrap != null) saveSabrAudio(http, stream, target)
+                            else saveDirectAudio(media, stream.audioUrl, stream.headers, stream.contentLengthBytes,
+                                stream.rangeChunkSizeBytes, target)
+                            println(buildJsonObject {
+                                put("extension", extension)
+                                put("title", stream.mediaMetadata?.title ?: id)
+                                put("artist", stream.mediaMetadata?.author ?: "")
+                            })
+                            return@runBlocking
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            if (file != null) Files.deleteIfExists(file)
+                            if (error is StreamResolveException && error.reason in setOf(
+                                    StreamResolveException.Reason.AGE_RESTRICTED, StreamResolveException.Reason.UNAVAILABLE))
+                                throw error
+                            failure = error
+                        }
                     }
-                    println(buildJsonObject {
-                        put("extension", extension)
-                        put("title", stream.mediaMetadata?.title ?: id)
-                        put("artist", stream.mediaMetadata?.author ?: "")
-                    })
+                    throw failure ?: MediaFailure("NO_STREAM")
                 } finally {
                     client.close()
                 }
             }
         }
-    } catch (_: Exception) {
-        // Resolver exceptions can contain signed URLs and request headers.
-        System.err.println("No se pudo descargar una pista completa.")
+    } catch (error: Exception) {
+        // Report only stable categories; transport errors may contain signed URLs.
+        val reason = when (error) {
+            is MediaFailure -> error.code
+            is StreamResolveException -> error.reason.name
+            is java.io.IOException -> "NETWORK"
+            else -> "TRANSPORT"
+        }
+        System.err.println("ESPRESSO_MEDIA:$reason")
         exitProcess(1)
     }
 }

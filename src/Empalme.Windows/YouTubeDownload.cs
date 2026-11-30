@@ -107,12 +107,12 @@ internal static partial class YouTubeDownload
             {
                 timing = await Task.Run(() => AudioFiles.Load(downloaded).Timing, cancellationToken);
             }
-            catch (Exception error) when (metadata.Extension == "webm" &&
-                error is not (OperationCanceledException or OutOfMemoryException))
+            catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
             {
                 var wav = Path.Combine(staging.FullName, "audio.wav");
-                await RunAsync("ffmpeg.exe", ["-nostdin", "-v", "error", "-i", downloaded, "-vn", "-c:a", "pcm_s16le", wav],
-                    "YouTube entregó audio WebM. Instala FFmpeg y agrégalo al PATH para convertirlo a WAV.",
+                var ffmpeg = Path.Combine(AppContext.BaseDirectory, "YouTubeDownloader", "ffmpeg", "ffmpeg.exe");
+                await RunAsync(ffmpeg, ["-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", downloaded, "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", wav],
+                    "Falta el decodificador FFmpeg. Extrae el paquete completo de Espresso.",
                     "FFmpeg no pudo convertir el audio descargado.", cancellationToken);
                 downloaded = wav;
                 timing = await Task.Run(() => AudioFiles.Load(downloaded).Timing, cancellationToken);
@@ -196,9 +196,24 @@ internal static partial class YouTubeDownload
             }
             throw;
         }
-        await diagnostics;
+        var diagnosticText = await diagnostics;
         if (active.ExitCode != 0)
-            throw new InvalidOperationException(failed);
+        {
+            var category = diagnosticText.Split('\n').Select(line => line.Trim())
+                .FirstOrDefault(line => line.StartsWith("ESPRESSO_MEDIA:", StringComparison.Ordinal));
+            var detail = category switch
+            {
+                "ESPRESSO_MEDIA:HTTP_403" => "YouTube rechazó el acceso al audio (403).",
+                "ESPRESSO_MEDIA:HTTP_429" => "YouTube limitó las solicitudes. Intenta más tarde.",
+                "ESPRESSO_MEDIA:NETWORK" => "No se pudo completar la conexión de audio con YouTube.",
+                "ESPRESSO_MEDIA:UNAVAILABLE" => "La canción no está disponible para este acceso.",
+                "ESPRESSO_MEDIA:AGE_RESTRICTED" => "La canción tiene una restricción de edad.",
+                "ESPRESSO_MEDIA:INCOMPLETE" or "ESPRESSO_MEDIA:RANGE" => "YouTube entregó audio incompleto. Vuelve a intentarlo.",
+                "ESPRESSO_MEDIA:LIVE" => "Las emisiones en directo no se pueden preparar para mezclar.",
+                _ => failed
+            };
+            throw new InvalidOperationException(detail);
+        }
         return await output;
     }
 

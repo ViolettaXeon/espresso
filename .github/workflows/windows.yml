@@ -31,6 +31,8 @@ jobs:
         run: |
           mvn -B -f tools/YouTubeDownloader/pom.xml package
           if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar el descargador." }
+          java -cp 'tools/YouTubeDownloader/target/espresso-youtube.jar;tools/YouTubeDownloader/target/lib/*' tools/YouTubeDownloader/tests/RangeCheck.java
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de descarga por rangos.' }
           $helper = New-Item -ItemType Directory 'artifacts/Espresso/YouTubeDownloader'
           Copy-Item tools/YouTubeDownloader/target/espresso-youtube.jar $helper
           Copy-Item tools/YouTubeDownloader/target/lib $helper -Recurse
@@ -39,10 +41,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el runtime del descargador." }
           & "$helper/runtime/bin/java.exe" -cp "$helper/espresso-youtube.jar;$helper/lib/*" espresso.youtube.DownloadKt --version
           if ($LASTEXITCODE -ne 0) { throw "No se pudo abrir el descargador." }
+      - name: Empaquetar y comprobar FFmpeg
+        shell: pwsh
+        run: |
+          $url = 'https://repo.maven.apache.org/maven2/org/bytedeco/ffmpeg/8.1.2-1.5.14/ffmpeg-8.1.2-1.5.14-windows-x86_64.jar'
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne '67EBC3E6940ADD83B1B8A9DFD337A5C67556F2B72CB3225EFE91A26874445C8E') { throw 'SHA-256 de FFmpeg incorrecto.' }
+          Expand-Archive ffmpeg.zip ffmpeg-native
+          $native = 'ffmpeg-native/org/bytedeco/ffmpeg/windows-x86_64'
+          $dest = New-Item -ItemType Directory 'artifacts/Espresso/YouTubeDownloader/ffmpeg'
+          Get-ChildItem $native -File | Where-Object { $_.Name -eq 'ffmpeg.exe' -or ($_.Extension -eq '.dll' -and $_.Name -notlike 'jni*') } | Copy-Item -Destination $dest
+          Invoke-WebRequest 'https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.2/COPYING.LGPLv2.1' -OutFile "$dest/COPYING.LGPLv2.1"
+          Invoke-WebRequest 'https://raw.githubusercontent.com/bytedeco/javacpp-presets/1.5.14/LICENSE.txt' -OutFile "$dest/JavaCPP-LICENSE.txt"
+          & "$dest/ffmpeg.exe" -v error -f lavfi -i 'sine=frequency=440:duration=1' -c:a libopus test.webm
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el archivo de prueba Opus.' }
+          & "$dest/ffmpeg.exe" -nostdin -v error -protocol_whitelist file -i test.webm -vn -ac 2 -ar 44100 -c:a pcm_s16le test.wav
+          if ($LASTEXITCODE -ne 0 -or (Get-Item test.wav).Length -lt 176400) { throw 'Falló la conversión WebM a WAV.' }
+      - name: Empaquetar actualizador y manifiesto
+        shell: pwsh
+        run: |
+          dotnet run --project tests/Updater.Check -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas del actualizador.' }
+          dotnet publish tools/Espresso.Updater -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o artifacts/updater
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el actualizador.' }
+          Copy-Item artifacts/updater/Espresso.Updater.exe artifacts/Espresso/
+          $root = (Resolve-Path artifacts/Espresso).Path
+          Get-ChildItem $root -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') } | Sort-Object | Set-Content "$root/Espresso-files.txt" -Encoding utf8
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Espresso.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll', 'YouTubeDownloader/espresso-youtube.jar', 'YouTubeDownloader/runtime/bin/java.exe')
+          $required = @('Espresso.exe', 'Espresso.Updater.exe', 'Espresso-files.txt', 'YouTubeDownloader/ffmpeg/ffmpeg.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll', 'YouTubeDownloader/espresso-youtube.jar', 'YouTubeDownloader/runtime/bin/java.exe')
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath "artifacts/Espresso/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."

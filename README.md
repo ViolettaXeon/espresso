@@ -57,6 +57,14 @@ La autorización se usa para leer el catálogo de la cuenta. Las pistas importad
 
 ## Descargar de YouTube
 
-En la playlist, pulsa **Descargar de YouTube** y pega el enlace de una canción de YouTube o YouTube Music. Espresso guarda el archivo en **Música → Espresso → Descargas**, analiza el BPM y lo añade a la lista. Los archivos M4A se abren directamente. Si el servicio entrega WebM y Windows no puede abrirlo, FFmpeg en el PATH permite convertirlo a WAV.
+En la playlist, pulsa **Descargar de YouTube** y pega el enlace de una canción de YouTube o YouTube Music. Espresso guarda el archivo en **Música → Espresso → Descargas**, analiza el BPM y lo añade a la lista. Los archivos M4A se abren directamente. Si Windows no puede decodificar el audio, el FFmpeg incluido lo convierte a WAV estéreo. La descarga admite respuestas HTTP 200, rangos HTTP 206 y SABR, con un segundo intento mediante otro perfil de resolución.
 
 La descarga funciona con pistas que ofrecen audio directo sin iniciar sesión. Usa la integración no oficial [InnerTubeX](https://github.com/MetrolistGroup/innertubex), por lo que la disponibilidad puede cambiar según la pista y la red. Descarga únicamente contenido que tengas autorización para guardar.
+
+## Actualizaciones automáticas (desde 0.2.8)
+
+Al abrirse, Espresso consulta la última release estable de `ViolettaXeon/espresso`. Descarga el ZIP x64, verifica su tamaño y SHA-256 contra los metadatos de GitHub y espera a que no haya reproducción, operaciones en curso ni cambios sin guardar. Entonces cierra la ventana, reemplaza los archivos del paquete y vuelve a abrirse. Esta primera versión debe descargarse y extraerse manualmente.
+
+El actualizador independiente espera a que termine Espresso y usa `Espresso-files.txt` para reemplazar y retirar solo archivos de la distribución. Conserva proyectos `.latte`, música, descargas y ajustes. Guarda copias de respaldo e intenta restaurarlas si falla la instalación. Requiere una carpeta con permiso de escritura; no solicita elevación. Una instalación fallida no se reintenta automáticamente para la misma versión. Los registros y respaldos permanecen en `%LOCALAPPDATA%/Espresso/Updates`, y los errores de consulta en `%LOCALAPPDATA%/Espresso/update.log`. Si no hay red, la aplicación sigue funcionando. No es una instalación transaccional resistente a cortes de energía.
+
+La adaptación de audio toma como referencia el transporte por rangos/SABR y la decodificación de [Metrolist Desktop 14.0.1](https://github.com/MetrolistGroup/Metrolist/tree/v14.0.1). No incluye su navegador para tokens PO ni garantiza acceso a canciones restringidas por YouTube.

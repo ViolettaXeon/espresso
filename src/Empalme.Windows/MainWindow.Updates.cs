@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+
+namespace Empalme.Windows;
+
+public sealed partial class MainWindow
+{
+    private readonly CancellationTokenSource updateCancellation = new();
+    private DispatcherTimer? updateTimer;
+
+    private async Task CheckUpdateAsync()
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Espresso/" + App.Version);
+            var token = updateCancellation.Token;
+            using var response = await http.GetAsync("https://api.github.com/repos/ViolettaXeon/espresso/releases/latest", token);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            var release = json.RootElement;
+            var tag = release.GetProperty("tag_name").GetString()!;
+            if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
+                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var latest) || latest <= Version.Parse(App.Version)) return;
+            var name = $"Espresso-{tag}-win-x64.zip";
+            var asset = release.GetProperty("assets").EnumerateArray().First(a => a.GetProperty("name").GetString() == name);
+            var url = asset.GetProperty("browser_download_url").GetString();
+            if (url != $"https://github.com/ViolettaXeon/espresso/releases/download/{tag}/{name}") return;
+            var digest = asset.GetProperty("digest").GetString();
+            if (digest is null || !digest.StartsWith("sha256:") || digest.Length != 71 || !digest[7..].All(Uri.IsHexDigit)) return;
+            var expectedSize = asset.GetProperty("size").GetInt64();
+            if (expectedSize is <= 0 or > 1024L * 1024 * 1024) return;
+            var installId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToUpperInvariant())))[..16];
+            var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Espresso", "Updates", installId);
+            Directory.CreateDirectory(cache);
+            var attempt = Path.Combine(cache, "attempt.txt");
+            if (File.Exists(attempt) && File.ReadAllText(attempt) == tag) return;
+            var stage = Path.Combine(cache, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            var zip = Path.Combine(stage, name);
+            using (var download = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token))
+            {
+                download.EnsureSuccessStatusCode();
+                await using var input = await download.Content.ReadAsStreamAsync(token);
+                await using var output = File.Create(zip);
+                var buffer = new byte[81920];
+                long total = 0;
+                int count;
+                while ((count = await input.ReadAsync(buffer, token)) != 0)
+                {
+                    total += count;
+                    if (total > expectedSize) throw new InvalidDataException("Tamaño de actualización incorrecto.");
+                    await output.WriteAsync(buffer.AsMemory(0, count), token);
+                }
+                if (total != expectedSize) throw new InvalidDataException("Actualización incompleta.");
+            }
+            await using (var file = File.OpenRead(zip))
+                if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(digest[7..], StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("SHA-256 de actualización incorrecto.");
+            var helper = Path.Combine(stage, "Espresso.Updater.exe");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Espresso.Updater.exe"), helper);
+            updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            updateTimer.Tick += (_, _) =>
+            {
+                if (busy || player is not null || previewTask is not null || playlistPlayback is not null || SerializeProject() != savedProject) return;
+                updateTimer.Stop();
+                try
+                {
+                    var start = new ProcessStartInfo(helper) { UseShellExecute = false, CreateNoWindow = true };
+                    foreach (var arg in new[] { Environment.ProcessId.ToString(), Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), zip, digest[7..], tag }) start.ArgumentList.Add(arg);
+                    File.WriteAllText(attempt, tag);
+                    using var updater = Process.Start(start) ?? throw new IOException("No se pudo iniciar el actualizador.");
+                    closeAllowed = true;
+                    Close();
+                }
+                catch (Exception error) { App.WriteError("update.log", "Instalar actualización", error); }
+            };
+            updateTimer.Start();
+            if (!busy && player is null) Status.Text = $"Espresso {latest} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); }
+    }
+}
