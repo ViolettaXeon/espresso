@@ -67,6 +67,7 @@ jobs:
           Copy-Item artifacts/updater/Espresso.Updater.exe $env:TEMP/Espresso.Updater.exe
           & $env:TEMP/Espresso.Updater.exe
           if ($LASTEXITCODE -ne 2) { throw 'El actualizador independiente no arranca.' }
+          $global:LASTEXITCODE = 0
           Copy-Item artifacts/updater/Espresso.Updater.exe artifacts/Espresso/
           $root = (Resolve-Path artifacts/Espresso).Path
           Get-ChildItem $root -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/') } | Sort-Object | Set-Content "$root/Espresso-files.txt" -Encoding utf8

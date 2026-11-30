@@ -61,7 +61,7 @@ En la playlist, pulsa **Descargar de YouTube** y pega el enlace de una canción 
 
 La descarga funciona con pistas que ofrecen audio directo sin iniciar sesión. Usa la integración no oficial [InnerTubeX](https://github.com/MetrolistGroup/innertubex), por lo que la disponibilidad puede cambiar según la pista y la red. Descarga únicamente contenido que tengas autorización para guardar.
 
-## Actualizaciones automáticas (desde 0.2.8)
+## Actualizaciones automáticas (desde 0.2.9)
 
 Al abrirse, Espresso consulta la última release estable de `ViolettaXeon/espresso`. Descarga el ZIP x64, verifica su tamaño y SHA-256 contra los metadatos de GitHub y espera a que no haya reproducción, operaciones en curso ni cambios sin guardar. Entonces cierra la ventana, reemplaza los archivos del paquete y vuelve a abrirse. Esta primera versión debe descargarse y extraerse manualmente.
 
