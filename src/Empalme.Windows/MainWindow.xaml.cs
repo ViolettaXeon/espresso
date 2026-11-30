@@ -383,11 +383,12 @@ public sealed partial class MainWindow : Window
                 return;
 
             stage = "Abrir la salida WaveOut";
-            var output = new WaveOutEvent { Volume = (float)(MasterVolume.Value / 100) };
+            var output = new WaveOutEvent();
             player = output;
             NowPlayingTitle.Text = "Vista previa de la transición";
             audition = rendered;
             output.Init(new PreviewSource(rendered.Samples));
+            output.Volume = (float)(MasterVolume.Value / 100);
             output.PlaybackStopped += (_, args) =>
             {
                 DispatcherQueue.TryEnqueue(() =>

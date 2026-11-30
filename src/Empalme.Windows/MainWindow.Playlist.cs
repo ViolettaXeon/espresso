@@ -426,11 +426,12 @@ public sealed partial class MainWindow
             var tempos = entries.Select(CatalogTiming).ToArray();
             var transitions = Enumerable.Range(0, entries.Length - 1)
                 .Select(i => customMixes.GetValueOrDefault((entries[i].Id, entries[i + 1].Id))).ToArray();
-            var output = new WaveOutEvent { Volume = (float)(MasterVolume.Value / 100) };
+            var output = new WaveOutEvent();
             player = output;
             NowPlayingTitle.Text = singleTrack ? entries[0].Name : playlistName;
             output.Init(new PlaylistSource(entries.Length, Load,
                 (i, a, b) => transitions[i] ?? PlaylistMix.Suggest(a.Timing, b.Timing), token));
+            output.Volume = (float)(MasterVolume.Value / 100);
             output.PlaybackStopped += (_, args) => DispatcherQueue.TryEnqueue(() =>
             {
                 if (player != output)
