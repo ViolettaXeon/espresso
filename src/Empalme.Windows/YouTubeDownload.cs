@@ -6,11 +6,15 @@ using System.Text.RegularExpressions;
 
 namespace Empalme.Windows;
 
-internal sealed record YouTubeCatalogEntry(string Id, string Title, string Subtitle, string Kind)
+internal sealed record YouTubeCatalogEntry(string Id, string Title, string Subtitle, string Kind, string Thumbnail = "")
 {
     [JsonIgnore]
     public string Label => $"{Kind switch { "video" => "Video", "artist" => "Artista", "album" => "Álbum", "playlist" => "Playlist", _ => "Canción" }} · {Title}" +
         (string.IsNullOrWhiteSpace(Subtitle) ? "" : $"  ·  {Subtitle}");
+    [JsonIgnore]
+    public string? Artwork => Uri.TryCreate(Thumbnail, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
+        (uri.Host == "i.ytimg.com" || uri.Host.EndsWith(".googleusercontent.com", StringComparison.Ordinal) || uri.Host.EndsWith(".ggpht.com", StringComparison.Ordinal))
+        ? Thumbnail : IsSong ? $"https://i.ytimg.com/vi/{Id}/mqdefault.jpg" : null;
     [JsonIgnore]
     public bool IsSong => Kind is ("song" or "video") && YouTubeDownload.IsVideoId(Id);
 }
@@ -144,7 +148,7 @@ internal static partial class YouTubeDownload
         }
     }
 
-    private static Task<string> RunHelperAsync(string[] arguments, string failure, CancellationToken token)
+    internal static Task<string> RunHelperAsync(string[] arguments, string failure, CancellationToken token, string? input = null)
     {
         var helper = Path.Combine(AppContext.BaseDirectory, "YouTubeDownloader");
         var jar = Path.Combine(helper, "espresso-youtube.jar");
@@ -157,16 +161,17 @@ internal static partial class YouTubeDownload
             java = string.IsNullOrWhiteSpace(javaHome) ? "java.exe" : Path.Combine(javaHome, "bin", "java.exe");
         var classPath = string.Join(Path.PathSeparator, jar, Path.Combine(helper, "lib", "*"));
         return RunAsync(java, ["-Dfile.encoding=UTF-8", "-cp", classPath, "espresso.youtube.DownloadKt", ..arguments],
-            "Instala Java 21 y agrégalo al PATH o configura JAVA_HOME.", failure, token);
+            "Instala Java 21 y agrégalo al PATH o configura JAVA_HOME.", failure, token, input);
     }
 
     private static async Task<string> RunAsync(string executable, string[] arguments,
-        string missing, string failed, CancellationToken cancellationToken)
+        string missing, string failed, CancellationToken cancellationToken, string? input = null)
     {
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = input is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8
@@ -189,6 +194,11 @@ internal static partial class YouTubeDownload
         var diagnostics = active.StandardError.ReadToEndAsync();
         try
         {
+            if (input is not null)
+            {
+                await active.StandardInput.WriteAsync(input.AsMemory(), cancellationToken);
+                active.StandardInput.Close();
+            }
             await active.WaitForExitAsync(cancellationToken);
         }
         catch (OperationCanceledException)

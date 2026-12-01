@@ -78,3 +78,15 @@ El botón Mixear de cada pista abre la transición hacia la siguiente. Cambiar e
 ## Buscar por categoría (0.3.2)
 
 Buscar música permite filtrar por Canciones, Videos, Playlists, Álbumes y Artistas con filtros del catálogo de YouTube Music. Recuerda el texto y la categoría durante la sesión. Canciones y videos admiten selección múltiple; los videos se usan como audio. Al abrir un artista se muestran las canciones y álbumes que devuelve su página pública; desde un álbum se pueden elegir pistas o agregarlo completo. No se garantiza la discografía completa del artista. También admite enlaces `/channel/UC…` y `/browse/UC…`.
+
+## YouTube Music integrado y acceso con Google (0.4.0)
+
+La búsqueda ahora está dentro de la ventana, con acceso por Ctrl+K, filtros por tipo y acciones de escuchar, agregar a la mezcla y descargar. Inicio muestra tarjetas de las playlists sincronizadas; los filtros de ambiente consultan playlists públicas. Descargado y En caché muestran el audio que Espresso ha guardado en el equipo.
+
+El botón de cuenta abre Google/YouTube Music en Microsoft Edge WebView2. Después de iniciar sesión y elegir la cuenta dentro de YouTube Music, pulsa Usar esta cuenta. Espresso consulta la biblioteca autenticada con InnerTubeX, comprueba la sesión y guarda sus datos con DPAPI para el usuario actual de Windows. Los datos de sesión se transfieren al auxiliar por entrada estándar, nunca por argumentos de proceso ni archivos de texto. Cerrar sesión borra el archivo cifrado, la copia de la biblioteca y los datos del perfil WebView2.
+
+No necesitas un proyecto OAuth para este flujo. Se requiere WebView2 Runtime. Google puede rechazar el navegador integrado; no se modifica el agente de usuario ni se oculta WebView2. El acceso real y las cuentas de marca requieren verificación en el equipo del usuario. La sincronización es de YouTube Music hacia Espresso: actualiza las listas al pulsar Sincronizar y consulta su contenido al abrirlas. No modifica playlists remotas ni sobrescribe tus mezclas locales. El acceso anónimo a búsqueda y descargas permanece disponible.
+
+Las descargas utilizan InnerTubeX 0.13.2, rangos/SABR y FFmpeg, ya incluidos en el paquete. La sesión de Google se usa para la biblioteca, no para sortear restricciones de reproducción. El menú Buscar actualizaciones comprueba GitHub; el paquete actualiza también el descargador y FFmpeg.
+
+Esta adaptación incluye el inicio, búsqueda, biblioteca, cuenta, descargas y mezclador. Together, recomendaciones personalizadas y las estadísticas completas de Metrolist no forman parte de esta versión.

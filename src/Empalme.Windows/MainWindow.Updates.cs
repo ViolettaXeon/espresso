@@ -12,8 +12,15 @@ public sealed partial class MainWindow
     private readonly CancellationTokenSource updateCancellation = new();
     private DispatcherTimer? updateTimer;
 
-    private async Task CheckUpdateAsync()
+    private bool checkingUpdate;
+
+    private async void CheckForUpdatesClick(object sender, RoutedEventArgs args) => await CheckUpdateAsync(true);
+
+    private async Task CheckUpdateAsync(bool manual = false)
     {
+        if (checkingUpdate || updateTimer is not null) return;
+        checkingUpdate = true;
+        if (manual) Status.Text = "Buscando actualizaciones en GitHub…";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
@@ -25,7 +32,11 @@ public sealed partial class MainWindow
             var release = json.RootElement;
             var tag = release.GetProperty("tag_name").GetString()!;
             if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
-                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var latest) || latest <= Version.Parse(App.Version)) return;
+                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var latest) || latest <= Version.Parse(App.Version))
+            {
+                if (manual) Status.Text = "Ya tienes la última versión estable de Espresso.";
+                return;
+            }
             var name = $"Espresso-{tag}-win-x64.zip";
             var asset = release.GetProperty("assets").EnumerateArray().First(a => a.GetProperty("name").GetString() == name);
             var url = asset.GetProperty("browser_download_url").GetString();
@@ -85,6 +96,7 @@ public sealed partial class MainWindow
             if (!busy && player is null) Status.Text = $"Espresso {latest} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); }
+        catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); if (manual) Status.Text = "No se pudo comprobar la actualización. Intenta más tarde."; }
+        finally { checkingUpdate = false; }
     }
 }

@@ -17,19 +17,20 @@ private val searchFilters = mapOf(
     "playlist" to "EgWKAQIoAWoKEAkQChAFEAMQBA==",
 )
 
-private data class Result(val id: String, val title: String, val subtitle: String, val kind: String) {
+private data class Result(val id: String, val title: String, val subtitle: String, val kind: String, val thumbnail: String = "") {
     fun json() = buildJsonObject {
         put("id", id)
         put("title", title)
         put("subtitle", subtitle)
         put("kind", kind)
+        put("thumbnail", thumbnail)
     }
 }
 
 private fun JsonElement?.get(key: String): JsonElement? = (this as? JsonObject)?.get(key)
 private fun JsonElement?.text() = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
 private fun JsonElement?.array() = (this as? JsonArray).orEmpty()
-private fun JsonElement?.label() = get("runs").array().joinToString("") { it.get("text").text() }
+private fun JsonElement?.label() = get("runs").array().joinToString("") { it.get("text").text() }.ifEmpty { get("simpleText").text() }
 
 private fun JsonElement?.valuesOf(key: String): Sequence<JsonElement> = sequence {
     when (val node = this@valuesOf) {
@@ -69,7 +70,7 @@ private fun parseRow(row: JsonElement, kind: String): Result? {
         }
             ?.takeIf { when (kind) { "artist" -> artistId.matches(it); "album" -> it.startsWith("MPRE"); else -> it.startsWith("VL") } }
     } ?: return null
-    return Result(id, title, subtitle, kind)
+    return Result(id, title, subtitle, kind, row.valuesOf("thumbnails").firstOrNull().array().lastOrNull().get("url").text())
 }
 
 internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray {
@@ -129,4 +130,42 @@ internal fun parseArtistResponse(body: String): JsonArray {
     val rows = content.valuesOf("musicResponsiveListItemRenderer") + content.valuesOf("musicTwoRowItemRenderer")
     return JsonArray(rows.mapNotNull { parseRow(it, "album") ?: parseRow(it, "song") }
         .distinctBy { it.id }.take(100).map(Result::json).toList())
+}
+
+internal suspend fun privateCatalog(client: InnerTube, args: Array<String>): JsonElement {
+    val bytes = System.`in`.readNBytes(65537)
+    require(bytes.size in 1..65536)
+    val session = Json.parseToJsonElement(bytes.decodeToString())
+    val cookie = session.get("Cookie").text()
+    require(cookie.isNotBlank() && !cookie.contains('\r') && !cookie.contains('\n'))
+    client.cookie = cookie
+    client.visitorData = session.get("VisitorData").text().ifBlank { null }
+    client.dataSyncId = session.get("DataSyncId").text().ifBlank { null }
+    client.authUser = session.get("AuthUser").text().ifBlank { "0" }
+    client.useLoginForBrowse = true
+    val model = YouTubeClient.WEB_REMIX
+    val account = client.accountMenu(model)
+    check(account.status.value == 200)
+    val accountRoot = Json.parseToJsonElement(account.bodyAsText())
+    val header = accountRoot.valuesOf("activeAccountHeaderRenderer").firstOrNull()
+        ?: error("Account not authenticated")
+    if (args[0] == "--private-browse") return catalog(client, arrayOf("--browse", args[1]))
+    val results = mutableListOf<JsonElement>()
+    val seen = mutableSetOf<String>()
+    var continuation: String? = null
+    do {
+        val response = client.browse(model, browseId = if (continuation == null) "FEmusic_liked_playlists" else null,
+            continuation = continuation, setLogin = true)
+        check(response.status.value == 200)
+        val body = response.bodyAsText()
+        val root = Json.parseToJsonElement(body)
+        results.addAll(parseCatalogResponse(body, "playlist").toList())
+        continuation = root.valuesOf("nextContinuationData").firstOrNull().get("continuation").text().ifEmpty {
+            root.valuesOf("continuationCommand").firstOrNull().get("token").text()
+        }.takeIf { it.isNotEmpty() && seen.add(it) }
+    } while (continuation != null && seen.size < 100)
+    return buildJsonObject {
+        put("account", header.get("accountName").label())
+        put("items", JsonArray(results.distinctBy { it.get("id").text() }))
+    }
 }

@@ -1,0 +1,206 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace Empalme.Windows;
+
+public sealed partial class MainWindow
+{
+    private readonly string[] searchKinds = ["song", "video", "playlist", "album", "artist"];
+    private string onlineMode = "search";
+    private bool fillingSearch;
+
+    private void HidePages()
+    {
+        HomeView.Visibility = PlaylistView.Visibility = Workspace.Visibility = OnlineView.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowOnline(string title, string subtitle, bool search)
+    {
+        HidePages();
+        OnlineView.Visibility = Visibility.Visible;
+        OnlineTitle.Text = title;
+        OnlineDescription.Text = subtitle;
+        SearchFilters.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
+        Refresh();
+    }
+
+    private void ShowMusicLibrary()
+    {
+        onlineMode = "library";
+        ShowOnline("Tu biblioteca", musicLibrary is null ? "Conecta tu cuenta de Google para sincronizar playlists y Me gusta." :
+            $"{musicLibrary.Account} · Playlists y Me gusta de YouTube Music", false);
+        FillOnline(musicLibrary?.Items ?? []);
+    }
+
+    private async void GlobalSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => await SearchOnlineAsync();
+
+    private async void SearchFilterChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!fillingSearch && !busy && OnlineView?.Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(GlobalSearch.Text))
+            await SearchOnlineAsync();
+    }
+
+    private async Task SearchOnlineAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(GlobalSearch.Text)) return;
+        busy = true;
+        onlineMode = "search";
+        ShowOnline("Resultados", "Buscando en YouTube Music…", true);
+        OnlineResults.Items.Clear();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var query = GlobalSearch.Text.Trim();
+            if (query.Length > 200) throw new InvalidOperationException("Usa una búsqueda de hasta 200 caracteres.");
+            YouTubeCatalogEntry[] results;
+            if (YouTubeDownload.VideoId(query) is { } video)
+                results = [new(video, "YouTube · " + video, "Enlace de video", "video")];
+            else if (YouTubeDownload.CollectionId(query) is { } id)
+                results = await YouTubeDownload.CatalogAsync(id, "song", true, timeout.Token);
+            else
+                results = await YouTubeDownload.CatalogAsync(query, searchKinds[Math.Clamp(SearchFilters.SelectedIndex, 0, 4)], false, timeout.Token);
+            FillOnline(results);
+            OnlineDescription.Text = results.Length == 0 ? "No se encontraron resultados para esta búsqueda." : $"{results.Length} resultados · {query}";
+        }
+        catch (Exception error) { OnlineDescription.Text = error is OperationCanceledException ? "La búsqueda tardó demasiado. Vuelve a intentarlo." : error.Message; }
+        finally { busy = false; Refresh(); }
+    }
+
+    private void FillOnline(IEnumerable<YouTubeCatalogEntry> entries)
+    {
+        OnlineResults.Items.Clear();
+        foreach (var item in entries)
+        {
+            var row = new Grid { Padding = new Thickness(8), ColumnSpacing = 14 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(Cover(item, 56));
+            var text = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = item.Subtitle.Length > 0 ? item.Subtitle : item.Kind switch { "album" => "Álbum", "artist" => "Artista", "video" => "Video", "song" => "Canción", _ => "Playlist" }, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .7 });
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            var open = new Button { Content = item.IsSong ? "Escuchar" : "Abrir", Tag = item };
+            open.Click += OpenOnlineClick;
+            actions.Children.Add(open);
+            if (item.IsSong)
+            {
+                var more = new Button { Content = new SymbolIcon(Symbol.More) };
+                var menu = new MenuFlyout();
+                var add = new MenuFlyoutItem { Text = "Agregar a la mezcla", Tag = item };
+                add.Click += (_, _) => AddOnline(item);
+                var download = new MenuFlyoutItem { Text = "Descargar audio", Tag = item };
+                download.Click += async (_, _) => await DownloadOnlineAsync(item);
+                menu.Items.Add(add); menu.Items.Add(download); more.Flyout = menu;
+                actions.Children.Add(more);
+            }
+            Grid.SetColumn(actions, 2); row.Children.Add(actions);
+            OnlineResults.Items.Add(row);
+        }
+    }
+
+    private static Border Cover(YouTubeCatalogEntry item, double size)
+    {
+        var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 79, 52, 65)), Child = new SymbolIcon(Symbol.Audio) };
+        if (item.Artwork is { } url)
+        {
+            var image = new Image { Stretch = Stretch.UniformToFill };
+            image.ImageFailed += (_, _) => border.Child = new SymbolIcon(Symbol.Audio);
+            image.Source = new BitmapImage(new Uri(url));
+            border.Child = image;
+        }
+        return border;
+    }
+
+    private async void OpenOnlineClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: YouTubeCatalogEntry item }) await OpenOnlineAsync(item);
+    }
+
+    private async Task OpenOnlineAsync(YouTubeCatalogEntry item)
+    {
+        if (busy) return;
+        if (item.IsSong)
+        {
+            if (playlistPlayback is not null) StopPreview();
+            AddOnline(item);
+            StartPlaylistPlayback(true);
+            return;
+        }
+        busy = true;
+        ShowOnline(item.Title, "Cargando canciones…", false);
+        OnlineResults.Items.Clear();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var results = item.Kind == "accountPlaylist" ? await YouTubeSession.TracksAsync(item.Id, timeout.Token) :
+                await YouTubeDownload.CatalogAsync(item.Id, "song", true, timeout.Token);
+            onlineMode = "collection";
+            FillOnline(results);
+            OnlineDescription.Text = results.Length == 0 ? "No hay contenido disponible." : $"{results.Length} resultados · Añade las canciones que quieras a tu mezcla.";
+        }
+        catch (Exception error) { OnlineDescription.Text = error is OperationCanceledException ? "La consulta tardó demasiado." : error.Message; }
+        finally { busy = false; Refresh(); }
+    }
+
+    private void AddOnline(YouTubeCatalogEntry item)
+    {
+        if (busy || playlistPlayback is not null || !item.IsSong) return;
+        AddPlaylistTracks([new PlaylistItem(Guid.NewGuid(), "", default, item)], true);
+        Status.Text = $"{item.Title} agregada a la mezcla.";
+    }
+
+    private async Task DownloadOnlineAsync(YouTubeCatalogEntry item)
+    {
+        if (busy || !item.IsSong) return;
+        busy = true; Refresh();
+        try
+        {
+            Status.Text = $"Descargando {item.Title}…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            var imported = await YouTubeDownload.ImportAsync(item.Id, timeout.Token);
+            Status.Text = $"Descarga terminada · {Path.GetFileName(imported.Path)}. Disponible en Descargado.";
+        }
+        catch (Exception error) { Status.Text = error is OperationCanceledException ? "La descarga tardó demasiado." : error.Message; }
+        finally { busy = false; Refresh(); }
+    }
+
+    private void RenderHomeCards()
+    {
+        if (HomeCards is null) return;
+        HomeCards.Items.Clear();
+        foreach (var entry in musicLibrary?.Items ?? []) AddHomeCard(entry);
+        HomeEmpty.Visibility = HomeCards.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void AddHomeCard(YouTubeCatalogEntry entry)
+    {
+        var stack = new StackPanel { Spacing = 8, Width = 164 };
+        stack.Children.Add(Cover(entry, 164));
+        stack.Children.Add(new TextBlock { Text = entry.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var card = new Button { Content = stack, Tag = entry, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+        card.Click += OpenOnlineClick;
+        HomeCards.Items.Add(card);
+    }
+
+    private async void MoodClick(object sender, RoutedEventArgs args)
+    {
+        if (busy || sender is not Button { Tag: string query }) return;
+        fillingSearch = true;
+        GlobalSearch.Text = query;
+        SearchFilters.SelectedIndex = 2;
+        fillingSearch = false;
+        await SearchOnlineAsync();
+    }
+
+    private void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        GlobalSearch.Focus(FocusState.Programmatic); args.Handled = true;
+    }
+}

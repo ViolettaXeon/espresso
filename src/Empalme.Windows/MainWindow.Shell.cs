@@ -13,7 +13,10 @@ public sealed partial class MainWindow
         switch (item.Tag as string)
         {
             case "home": ShowHome(); break;
-            case "library": ShowPlaylist(); break;
+            case "library": ShowMusicLibrary(); break;
+            case "account": AccountClick(sender, new RoutedEventArgs()); break;
+            case "downloads": ShowLocalLibrary(false); break;
+            case "cache": ShowLocalLibrary(true); break;
             case "mix":
                 if (playlistPlayback is not null) { Status.Text = "Detén la reproducción para editar una transición."; break; }
                 if (playlist.Count >= 2)
@@ -33,7 +36,7 @@ public sealed partial class MainWindow
 
     private void ShowHome()
     {
-        Workspace.Visibility = PlaylistView.Visibility = Visibility.Collapsed;
+        HidePages();
         HomeView.Visibility = Visibility.Visible;
         Refresh();
     }
@@ -42,8 +45,10 @@ public sealed partial class MainWindow
     {
         if (Shell is null || HomePlaylistTitle is null || TransportPlay is null) return;
         Shell.SelectedItem = HomeView.Visibility == Visibility.Visible ? HomeNav :
-            Workspace.Visibility == Visibility.Visible ? MixNav : LibraryNav;
+            Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav : LibraryNav;
         Shell.IsEnabled = !busy;
+        GlobalSearch.IsEnabled = !busy;
+        UndoButton.Visibility = RedoButton.Visibility = Workspace.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         HomePlaylistTitle.Text = playlistName;
         HomePlaylistInfo.Text = playlist.Count == 0 ? "Prepara tu primera mezcla con canciones locales o de YouTube Music." :
             $"{playlist.Count} canciones · {Math.Max(0, playlist.Count - 1)} transiciones";

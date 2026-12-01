@@ -102,7 +102,7 @@ public sealed partial class MainWindow
 
     private void ShowEditor()
     {
-        HomeView.Visibility = Visibility.Collapsed;
+        HidePages();
         PlaylistView.Visibility = Visibility.Collapsed;
         Workspace.Visibility = Visibility.Visible;
         Workspace.ChangeView(null, 0, null, true);
@@ -111,7 +111,7 @@ public sealed partial class MainWindow
 
     private void ShowPlaylist()
     {
-        HomeView.Visibility = Visibility.Collapsed;
+        HidePages();
         Workspace.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Visible;
         PlaylistName.Text = playlistName;

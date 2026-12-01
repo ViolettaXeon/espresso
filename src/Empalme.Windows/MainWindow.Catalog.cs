@@ -8,8 +8,6 @@ namespace Empalme.Windows;
 public sealed partial class MainWindow
 {
     private readonly YouTubeAccount youtubeAccount = new();
-    private string lastSearchQuery = "";
-    private int lastSearchCategory;
 
     private static async Task<PlaylistItem> ResolveTrackAsync(PlaylistItem item, CancellationToken token)
     {
@@ -19,107 +17,11 @@ public sealed partial class MainWindow
         return item with { Path = resolved.Path, Timing = resolved.Timing };
     }
 
-    private async void OpenCatalogClick(object sender, RoutedEventArgs e)
+    private void OpenCatalogClick(object sender, RoutedEventArgs e)
     {
-        if (busy || playlistPlayback is not null)
-            return;
-
-        busy = true;
-        Refresh();
-        try
-        {
-            var query = new TextBox
-            {
-                Header = "Busca por nombre o pega un enlace",
-                PlaceholderText = "Canción, video, playlist, álbum o artista",
-                Text = lastSearchQuery,
-                MaxLength = 200
-            };
-            var categories = new ComboBox
-            {
-                Header = "Tipo de resultado",
-                ItemsSource = new[] { "Canciones", "Videos", "Playlists", "Álbumes", "Artistas" },
-                SelectedIndex = lastSearchCategory
-            };
-            var content = new StackPanel { Spacing = 12 };
-            content.Children.Add(query);
-            content.Children.Add(categories);
-            content.Children.Add(new TextBlock
-            {
-                Text = "Filtra los resultados por tipo. Los videos se agregan como audio para escuchar y mezclar.",
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12
-            });
-            var dialog = new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot,
-                Title = "YouTube Music",
-                Content = content,
-                PrimaryButtonText = "Buscar o abrir enlace",
-                SecondaryButtonText = "Biblioteca privada",
-                CloseButtonText = "Cerrar",
-                IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(query.Text)
-            };
-            query.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(query.Text);
-            var action = await dialog.ShowAsync();
-            if (action == ContentDialogResult.Secondary)
-            {
-                await OpenAccountLibraryAsync();
-                return;
-            }
-            if (action != ContentDialogResult.Primary)
-                return;
-
-            var input = query.Text.Trim();
-            lastSearchQuery = input;
-            lastSearchCategory = categories.SelectedIndex;
-            var kind = categories.SelectedIndex switch { 1 => "video", 2 => "playlist", 3 => "album", 4 => "artist", _ => "song" };
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            YouTubeCatalogEntry[] selected;
-            if (YouTubeDownload.VideoId(input) is { } video)
-            {
-                selected = [new YouTubeCatalogEntry(video, $"YouTube · {video}", "", "song")];
-            }
-            else if (YouTubeDownload.CollectionId(input) is { } collection)
-            {
-                selected = await SelectCollectionAsync(collection, "Canciones de la colección", timeout.Token);
-            }
-            else
-            {
-                Status.Text = "Buscando en YouTube Music…";
-                var results = await YouTubeDownload.CatalogAsync(input, kind, browse: false, timeout.Token);
-                if (results.Length == 0)
-                {
-                    Status.Text = "YouTube Music no devolvió resultados para esta búsqueda.";
-                    return;
-                }
-
-                selected = await SelectCatalogEntriesAsync(results, "Resultados de YouTube Music", kind is "song" or "video");
-                if (selected.FirstOrDefault() is { IsSong: false } group)
-                {
-                    using var browseTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-                    selected = await SelectCollectionAsync(group.Id, group.Title, browseTimeout.Token);
-                }
-            }
-
-            if (selected.Length == 0)
-                return;
-            AddPlaylistTracks(selected.Select(row => new PlaylistItem(Guid.NewGuid(), "", default, row)), selectFirst: true);
-            Status.Text = $"Canciones añadidas desde YouTube Music: {selected.Length}.";
-        }
-        catch (OperationCanceledException)
-        {
-            Status.Text = "La consulta de YouTube Music tardó demasiado.";
-        }
-        catch (Exception error)
-        {
-            Status.Text = $"No se pudo abrir YouTube Music. {error.Message}";
-        }
-        finally
-        {
-            busy = false;
-            Refresh();
-        }
+        if (busy) return;
+        ShowOnline("Buscar música", "Canciones, videos, playlists, álbumes y artistas de YouTube Music.", true);
+        GlobalSearch.Focus(FocusState.Programmatic);
     }
 
     private async Task OpenAccountLibraryAsync()

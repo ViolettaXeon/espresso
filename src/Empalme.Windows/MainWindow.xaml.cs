@@ -56,6 +56,17 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "━ Ecualizador    ", Foreground = TimelineDrawing.Bass });
         Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
         Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
+        fillingSearch = true;
+        SearchFilters.ItemsSource = new[] { "Canciones", "Videos", "Playlists", "Álbumes", "Artistas" };
+        SearchFilters.SelectedIndex = 0;
+        fillingSearch = false;
+        foreach (var mood in new[] { "Relax", "Dormir", "Triste", "Amor", "Energía", "Sentirse bien", "Fiesta", "Entrenamiento", "Concentración" })
+        {
+            var chip = new Button { Content = mood, Tag = mood, CornerRadius = new CornerRadius(18) };
+            chip.Click += MoodClick;
+            MoodFilters.Children.Add(chip);
+        }
+        LoadMusicLibrary();
         ShowPlaylist();
         ShowHome();
         savedProject = SerializeProject();
@@ -558,7 +569,6 @@ public sealed partial class MainWindow : Window
             ShowPlaylist();
             savedProject = SerializeProject();
             Status.Text = "Agrega archivos locales para preparar tu playlist.";
-        _ = CheckUpdateAsync();
         }
         finally
         {

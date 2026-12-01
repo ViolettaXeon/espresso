@@ -5,7 +5,13 @@
     <Window.SystemBackdrop>
         <DesktopAcrylicBackdrop />
     </Window.SystemBackdrop>
-    <Grid x:Name="Root" RequestedTheme="Dark" Background="Transparent" RowSpacing="0">
+    <Grid x:Name="Root" RequestedTheme="Dark" Background="#E621171B" RowSpacing="0">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#F0B5CF" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#DDA3BC" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#C892AA" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#301B25" />
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -15,14 +21,17 @@
         <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
             <Grid Padding="24,12" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Image Source="Assets/Espresso.ico" Width="36" Height="36" />
-                    <TextBlock Text="Espresso" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Click="AccountClick" AutomationProperties.Name="Cuenta de Google" ToolTipService.ToolTip="Cuenta de Google"><SymbolIcon Symbol="Contact" /></Button>
+                    <Button Click="RefreshLibraryClick" AutomationProperties.Name="Sincronizar biblioteca" ToolTipService.ToolTip="Sincronizar biblioteca"><SymbolIcon Symbol="Refresh" /></Button>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <AutoSuggestBox x:Name="GlobalSearch" Grid.Column="1" PlaceholderText="Buscar música…" QueryIcon="Find"
+                                QuerySubmitted="GlobalSearchSubmitted" MaxWidth="440" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="20">
+                    <AutoSuggestBox.KeyboardAccelerators><KeyboardAccelerator Key="K" Modifiers="Control" Invoked="FocusSearch" /></AutoSuggestBox.KeyboardAccelerators>
+                </AutoSuggestBox>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PlaylistNav" Content="Playlist" Click="PlaylistClick" />
                     <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
                     <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
@@ -35,6 +44,7 @@
                                 <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
                                 <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Buscar actualizaciones" Click="CheckForUpdatesClick" />
                                 <MenuFlyoutItem Text="Configurar Sonovault…" Click="ConfigureSonovaultClick" />
                                 <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
                             </MenuFlyout>
@@ -44,12 +54,14 @@
             </Grid>
         </Border>
 
-        <NavigationView x:Name="Shell" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="200" CompactPaneLength="56"
+        <NavigationView x:Name="Shell" Grid.Row="1" PaneDisplayMode="LeftCompact" IsPaneOpen="False" OpenPaneLength="190" CompactPaneLength="72"
                         IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneToggleButtonVisible="True"
                         PaneTitle="Tu música" ItemInvoked="ShellItemInvoked">
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="HomeNav" Content="Inicio" Tag="home" Icon="Home" />
                 <NavigationViewItem x:Name="LibraryNav" Content="Biblioteca" Tag="library" Icon="Library" />
+                <NavigationViewItem Content="Descargado" Tag="downloads" Icon="Download" />
+                <NavigationViewItem Content="En caché" Tag="cache" Icon="Folder" />
                 <NavigationViewItem x:Name="MixNav" Content="Mezclador" Tag="mix" Icon="Edit" />
                 <NavigationViewItemSeparator />
                 <NavigationViewItem Content="Buscar en YouTube" Tag="search" Icon="Find" SelectsOnInvoked="False" />
@@ -57,47 +69,45 @@
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Abrir .latte" Tag="open" Icon="OpenFile" SelectsOnInvoked="False" />
+                <NavigationViewItem Content="Cuenta de Google" Tag="account" Icon="Contact" SelectsOnInvoked="False" />
                 <NavigationViewItem Content="Sonovault" Tag="settings" Icon="Setting" SelectsOnInvoked="False" />
             </NavigationView.FooterMenuItems>
             <Grid>
-                <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Padding="28,24" Spacing="24">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Tu música, a tu manera" FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Text="Escucha, organiza y encuentra la próxima transición." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Border CornerRadius="20" Padding="28">
-                            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#593C50" Offset="0" /><GradientStop Color="#263D49" Offset="1" />
-                            </LinearGradientBrush></Border.Background>
-                            <Grid ColumnSpacing="24">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /></Grid.ColumnDefinitions>
-                                <StackPanel Spacing="12" VerticalAlignment="Center">
-                                    <TextBlock Text="HECHO POR TI" CharacterSpacing="140" FontSize="12" />
-                                    <TextBlock x:Name="HomePlaylistTitle" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <TextBlock x:Name="HomePlaylistInfo" TextWrapping="Wrap" />
-                                    <Button Content="Abrir playlist" Click="LibraryHomeClick" Style="{StaticResource AccentButtonStyle}" />
+                <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="#140E11">
+                    <StackPanel Padding="24" Spacing="20">
+                        <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="MoodFilters" Orientation="Horizontal" Spacing="8" />
+                        </ScrollViewer>
+                        <TextBlock Text="Accesos rápidos" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                        <TextBlock x:Name="HomeEmpty" Text="Conecta tu cuenta para ver tus playlists aquí, o explora música usando los filtros de arriba." TextWrapping="Wrap" Opacity="0.7" />
+                        <GridView x:Name="HomeCards" SelectionMode="None" IsItemClickEnabled="False" HorizontalAlignment="Stretch">
+                            <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" /></ItemsPanelTemplate></GridView.ItemsPanel>
+                        </GridView>
+                        <Border Padding="20" CornerRadius="18" Background="#302128">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Tu mezcla en Espresso" FontSize="20" FontWeight="SemiBold" />
+                                <TextBlock x:Name="HomePlaylistTitle" FontSize="18" />
+                                <TextBlock x:Name="HomePlaylistInfo" TextWrapping="Wrap" Opacity="0.7" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Button Content="Abrir mezcla" Click="LibraryHomeClick" Style="{StaticResource AccentButtonStyle}" />
+                                    <Button Content="Agregar archivos" Click="AddSongsClick" />
+                                    <Button Content="Conectar Google" Click="AccountClick" />
                                 </StackPanel>
-                                <Image Grid.Column="1" Source="Assets/Espresso.ico" Width="120" Height="120" />
-                            </Grid>
+                            </StackPanel>
                         </Border>
-                        <TextBlock Text="Empieza a escuchar" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <Button Click="OpenCatalogClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
-                                <StackPanel Spacing="12"><SymbolIcon Symbol="Find" HorizontalAlignment="Left" /><TextBlock Text="Buscar música" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="YouTube Music" FontSize="12" /></StackPanel>
-                            </Button>
-                            <Button Grid.Column="1" Click="AddSongsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
-                                <StackPanel Spacing="12"><SymbolIcon Symbol="Folder" HorizontalAlignment="Left" /><TextBlock Text="Archivos locales" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="Agregar a tu playlist" FontSize="12" TextWrapping="Wrap" /></StackPanel>
-                            </Button>
-                            <Button Grid.Column="2" Click="OpenClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="20" CornerRadius="16">
-                                <StackPanel Spacing="12"><SymbolIcon Symbol="OpenFile" HorizontalAlignment="Left" /><TextBlock Text="Tus proyectos" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="Abrir archivo .latte" FontSize="12" TextWrapping="Wrap" /></StackPanel>
-                            </Button>
-                        </Grid>
-                        <TextBlock Text="De la playlist al mix" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <TextBlock Text="Agrega dos canciones y pulsa Mixear junto a una pista para ajustar su transición hacia la siguiente. Espresso analiza el ritmo y prepara una mezcla que puedes personalizar." TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </ScrollViewer>
+                <Grid x:Name="OnlineView" Visibility="Collapsed" Padding="24" RowSpacing="16" Background="#140E11">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <RadioButtons x:Name="SearchFilters" MaxColumns="5" SelectionChanged="SearchFilterChanged" />
+                    <StackPanel Grid.Row="1" Spacing="6">
+                        <TextBlock x:Name="OnlineTitle" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                        <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />
+                    </StackPanel>
+                    <ListView x:Name="OnlineResults" Grid.Row="2" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
+                        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
+                    </ListView>
+                </Grid>
         <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -112,7 +122,7 @@
                     </LinearGradientBrush>
                 </Border.Background>
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Tu biblioteca" FontSize="26" FontWeight="SemiBold" />
+                    <TextBlock Text="Tu mezcla" FontSize="26" FontWeight="SemiBold" />
                     <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
                              TextChanged="PlaylistNameChanged" HorizontalAlignment="Left" MinWidth="220" MaxLength="100" />
                     <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
