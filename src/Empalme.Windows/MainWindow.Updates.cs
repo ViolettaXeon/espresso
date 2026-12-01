@@ -18,7 +18,11 @@ public sealed partial class MainWindow
 
     private async Task CheckUpdateAsync(bool manual = false)
     {
-        if (checkingUpdate || updateTimer is not null) return;
+        if (checkingUpdate || updateTimer is not null)
+        {
+            if (manual) Status.Text = updateTimer is not null ? "Hay una actualización preparada. Guarda los cambios y detén la reproducción para instalarla." : "Ya se está comprobando o descargando una actualización.";
+            return;
+        }
         checkingUpdate = true;
         if (manual) Status.Text = "Buscando actualizaciones en GitHub…";
         try
@@ -49,7 +53,7 @@ public sealed partial class MainWindow
             var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Espresso", "Updates", installId);
             Directory.CreateDirectory(cache);
             var attempt = Path.Combine(cache, "attempt.txt");
-            if (File.Exists(attempt) && File.ReadAllText(attempt) == tag) return;
+            if (!manual && File.Exists(attempt) && File.ReadAllText(attempt) == tag) return;
             var stage = Path.Combine(cache, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             var zip = Path.Combine(stage, name);

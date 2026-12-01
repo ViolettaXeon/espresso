@@ -9,7 +9,7 @@ internal sealed class SessionVault(string location)
     internal void Save(string value)
     {
         var plain = Encoding.UTF8.GetBytes(value);
-        var temporary = location + ".tmp";
+        var temporary = location + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(location)!);
