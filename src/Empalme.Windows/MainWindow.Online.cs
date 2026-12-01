@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         onlineMode = "search";
         ShowOnline("Resultados", "Buscando en YouTube Music…", true);
         OnlineResults.Items.Clear();
+        onlineEntries = [];
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -104,6 +105,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(actions, 2); row.Children.Add(actions);
             OnlineResults.Items.Add(row);
         }
+        SyncShell();
     }
 
     private static Border Cover(YouTubeCatalogEntry item, double size)
@@ -138,6 +140,7 @@ public sealed partial class MainWindow
         busy = true;
         ShowOnline(item.Title, "Cargando canciones…", false);
         OnlineResults.Items.Clear();
+        onlineEntries = [];
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));

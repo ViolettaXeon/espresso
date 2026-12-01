@@ -20,6 +20,8 @@ public sealed partial class MainWindow
     private void OpenCatalogClick(object sender, RoutedEventArgs e)
     {
         if (busy) return;
+        onlineMode = "search";
+        FillOnline([]);
         ShowOnline("Buscar música", "Canciones, videos, playlists, álbumes y artistas de YouTube Music.", true);
         GlobalSearch.Focus(FocusState.Programmatic);
     }
