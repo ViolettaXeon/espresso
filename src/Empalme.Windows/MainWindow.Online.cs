@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     private readonly string[] searchKinds = ["song", "video", "playlist", "album", "artist"];
     private string onlineMode = "search";
     private bool fillingSearch;
+    private YouTubeCatalogEntry[] onlineEntries = [];
 
     private void HidePages()
     {
@@ -71,8 +72,9 @@ public sealed partial class MainWindow
 
     private void FillOnline(IEnumerable<YouTubeCatalogEntry> entries)
     {
+        onlineEntries = entries.ToArray();
         OnlineResults.Items.Clear();
-        foreach (var item in entries)
+        foreach (var item in onlineEntries)
         {
             var row = new Grid { Padding = new Thickness(8), ColumnSpacing = 14 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
@@ -152,8 +154,26 @@ public sealed partial class MainWindow
     private void AddOnline(YouTubeCatalogEntry item)
     {
         if (busy || playlistPlayback is not null || !item.IsSong) return;
+        var stay = OnlineView.Visibility == Visibility.Visible;
+        var title = OnlineTitle.Text;
+        var description = OnlineDescription.Text;
+        var search = SearchFilters.Visibility == Visibility.Visible;
         AddPlaylistTracks([new PlaylistItem(Guid.NewGuid(), "", default, item)], true);
+        if (stay) ShowOnline(title, description, search);
         Status.Text = $"{item.Title} agregada a la mezcla.";
+    }
+
+    private void AddAllOnlineClick(object sender, RoutedEventArgs args)
+    {
+        if (busy || playlistPlayback is not null) return;
+        var tracks = onlineEntries.Where(x => x.IsSong).ToArray();
+        if (tracks.Length == 0) return;
+        var title = OnlineTitle.Text;
+        var description = OnlineDescription.Text;
+        var search = SearchFilters.Visibility == Visibility.Visible;
+        AddPlaylistTracks(tracks.Select(x => new PlaylistItem(Guid.NewGuid(), "", default, x)), true);
+        ShowOnline(title, description, search);
+        Status.Text = $"{tracks.Length} canciones agregadas a la mezcla.";
     }
 
     private async Task DownloadOnlineAsync(YouTubeCatalogEntry item)

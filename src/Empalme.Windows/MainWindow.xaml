@@ -64,7 +64,7 @@
                 <NavigationViewItem Content="En caché" Tag="cache" Icon="Folder" />
                 <NavigationViewItem x:Name="MixNav" Content="Mezclador" Tag="mix" Icon="Edit" />
                 <NavigationViewItemSeparator />
-                <NavigationViewItem Content="Buscar en YouTube" Tag="search" Icon="Find" SelectsOnInvoked="False" />
+                <NavigationViewItem x:Name="SearchNav" Content="Buscar en YouTube" Tag="search" Icon="Find" />
                 <NavigationViewItem Content="Descargar canción" Tag="download" Icon="Download" SelectsOnInvoked="False" />
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
@@ -103,6 +103,7 @@
                     <StackPanel Grid.Row="1" Spacing="6">
                         <TextBlock x:Name="OnlineTitle" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
                         <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />
+                        <Button x:Name="OnlineAddAll" Content="Agregar canciones a la mezcla" Click="AddAllOnlineClick" HorizontalAlignment="Left" />
                     </StackPanel>
                     <ListView x:Name="OnlineResults" Grid.Row="2" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>

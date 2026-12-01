@@ -44,10 +44,12 @@ public sealed partial class MainWindow
     private void SyncShell()
     {
         if (Shell is null || HomePlaylistTitle is null || TransportPlay is null) return;
-        Shell.SelectedItem = HomeView.Visibility == Visibility.Visible ? HomeNav :
+        Shell.SelectedItem = OnlineView.Visibility == Visibility.Visible && onlineMode == "search" ? SearchNav : HomeView.Visibility == Visibility.Visible ? HomeNav :
             Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav : LibraryNav;
         Shell.IsEnabled = !busy;
         GlobalSearch.IsEnabled = !busy;
+        OnlineAddAll.Visibility = onlineMode is "search" or "collection" && onlineEntries.Any(x => x.IsSong) ? Visibility.Visible : Visibility.Collapsed;
+        OnlineAddAll.IsEnabled = !busy && playlistPlayback is null;
         UndoButton.Visibility = RedoButton.Visibility = Workspace.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         HomePlaylistTitle.Text = playlistName;
         HomePlaylistInfo.Text = playlist.Count == 0 ? "Prepara tu primera mezcla con canciones locales o de YouTube Music." :
