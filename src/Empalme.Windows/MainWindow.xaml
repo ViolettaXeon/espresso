@@ -11,6 +11,15 @@
             <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#DDA3BC" />
             <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#C892AA" />
             <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#301B25" />
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="#F0B5CF" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#DDA3BC" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#C892AA" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="#301B25" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#301B25" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#301B25" />
+            <SolidColorBrush x:Key="SliderTrackValueFill" Color="#F0B5CF" />
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="#F0B5CF" />
+            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#F0B5CF" />
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

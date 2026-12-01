@@ -36,13 +36,14 @@ public sealed partial class MainWindow
                     YouTubeSession.Disconnect();
                     musicLibrary = null;
                     File.Delete(LibraryCachePath);
-                    var web = new WebView2();
+                    var web = new WebView2 { Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false };
+                    Root.Children.Add(web);
                     try
                     {
                         await web.EnsureCoreWebView2Async(await LoginEnvironmentAsync());
                         await web.CoreWebView2.Profile.ClearBrowsingDataAsync();
                     }
-                    finally { web.Close(); }
+                    finally { web.Close(); Root.Children.Remove(web); }
                     RenderHomeCards();
                     ShowHome();
                     Status.Text = "Sesión desconectada y datos de acceso borrados de este equipo.";

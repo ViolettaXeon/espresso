@@ -45,15 +45,13 @@ El BPM elegido se usa para la vista previa y la reproducción durante esa sesió
 
 ## YouTube Music
 
-En la playlist, abre **YouTube Music** para buscar canciones, álbumes y playlists públicas o pegar un enlace. Selecciona canciones de los resultados y agrégalas a la cola. **Escuchar pista** reproduce la canción seleccionada. **Reproducir mezcla** combina las pistas locales y las de YouTube Music con sus transiciones. **Personalizar** prepara las dos pistas de la transición para mostrar el BPM y las ondas.
+Usa la barra **Buscar música** (Ctrl+K) para encontrar canciones, videos, playlists, álbumes y artistas o pegar un enlace. Escucha desde el resultado, agrega canciones a tu mezcla o descarga audio desde su menú. En **Playlist**, **Reproducir mezcla** combina pistas locales y de YouTube con sus transiciones; **Mixear** abre el editor de la transición.
 
 Espresso guarda los enlaces por ID en el proyecto `.latte`. Prepara las pistas a medida que las necesita y conserva copias en `%LOCALAPPDATA%\Espresso\YouTubeCache`. Puedes borrar esa carpeta con Espresso cerrado. Volver a reproducir una pista cuyo audio ya no esté en la caché requiere conexión. Los proyectos existentes con archivos locales conservan su formato.
 
 ### Biblioteca privada
 
-Abre **YouTube Music → Biblioteca privada** y selecciona el JSON de un cliente OAuth **Aplicación de escritorio** de un proyecto de Google Cloud con YouTube Data API v3 habilitada. Si el proyecto OAuth está en modo de prueba, tu cuenta debe figurar entre los usuarios de prueba. Google te pide en tu navegador permiso de solo lectura para tus playlists y los videos marcados con **Me gusta**. La sesión queda en memoria hasta que cierres Espresso, te desconectes o venza el token. No subas el JSON a GitHub.
-
-La autorización se usa para leer el catálogo de la cuenta. Las pistas importadas se reproducen mediante el mismo resolvedor anónimo que usa la búsqueda pública; los videos cuyo audio requiere una sesión no están disponibles para el mezclador. [YouTube Data API](https://developers.google.com/youtube/v3/docs) · [OAuth para aplicaciones de escritorio](https://developers.google.com/identity/protocols/oauth2/native-app)
+Pulsa el icono de cuenta e inicia sesión en YouTube Music mediante WebView2. Consulta la sección **YouTube Music integrado y acceso con Google (0.4.0)** para el guardado de sesión y la sincronización. Este flujo no necesita un JSON OAuth. Las pistas importadas se reproducen mediante el resolvedor anónimo; el audio que requiera autenticación no está disponible en esta versión.
 
 ## Descargar de YouTube
 
@@ -73,7 +71,7 @@ La adaptación de audio toma como referencia el transporte por rangos/SABR y la 
 
 La organización visual toma como referencia Metrolist Desktop 14.0.1 y se adapta a WinUI 3 con Acrylic: navegación lateral adaptable, inicio con accesos a música y proyectos, biblioteca con miniaturas de YouTube y reproductor persistente con pausa, detención y volumen de salida. La barra de acciones de la biblioteca usa el desbordamiento nativo de CommandBar para ventanas estrechas. Los archivos locales muestran un icono musical cuando no hay portada.
 
-El botón Mixear de cada pista abre la transición hacia la siguiente. Cambiar entre Inicio y Biblioteca conserva la reproducción. El buscador público y la importación de YouTube mantienen sus diálogos nativos; no se incluyen recomendaciones personalizadas ni todas las funciones de Metrolist.
+El botón Mixear de cada pista abre la transición hacia la siguiente. Cambiar entre Inicio y Biblioteca conserva la reproducción. Desde 0.4.0 el buscador vive dentro de la ventana. No se incluyen recomendaciones personalizadas ni todas las funciones de Metrolist.
 
 ## Buscar por categoría (0.3.2)
 
