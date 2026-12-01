@@ -7,9 +7,12 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.*
 
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
+private val artistId = Regex("UC[A-Za-z0-9_-]{22}")
 private val collectionId = Regex("(VL[A-Za-z0-9_-]{2,128}|MPRE[A-Za-z0-9_-]{2,128})")
 private val searchFilters = mapOf(
     "song" to "EgWKAQIIAWoKEAkQChAFEAMQBA==",
+    "video" to "EgWKAQIQAWoKEAkQChAFEAMQBA==",
+    "artist" to "EgWKAQIgAWoKEAkQChAFEAMQBA==",
     "album" to "EgWKAQIYAWoKEAkQChAFEAMQBA==",
     "playlist" to "EgWKAQIoAWoKEAkQChAFEAMQBA==",
 )
@@ -52,7 +55,7 @@ private fun parseRow(row: JsonElement, kind: String): Result? {
         row.get("overlay").get("musicItemThumbnailOverlayRenderer").get("content")
             .get("musicPlayButtonRenderer").get("playNavigationEndpoint"),
     )
-    val id = if (kind == "song") {
+    val id = if (kind in setOf("song", "video")) {
         row.get("playlistItemData").get("videoId").text().ifEmpty {
             endpoints.firstNotNullOfOrNull { endpoint ->
                 endpoint.get("watchEndpoint").get("videoId").text().takeIf(videoId::matches)
@@ -60,9 +63,11 @@ private fun parseRow(row: JsonElement, kind: String): Result? {
         }.takeIf(videoId::matches)
     } else {
         endpoints.firstNotNullOfOrNull { endpoint ->
-            endpoint.get("browseEndpoint").get("browseId").text().takeIf(collectionId::matches)
+            endpoint.get("browseEndpoint").get("browseId").text().takeIf {
+                if (kind == "artist") artistId.matches(it) else collectionId.matches(it)
+            }
         }
-            ?.takeIf { if (kind == "album") it.startsWith("MPRE") else it.startsWith("VL") }
+            ?.takeIf { when (kind) { "artist" -> artistId.matches(it); "album" -> it.startsWith("MPRE"); else -> it.startsWith("VL") } }
     } ?: return null
     return Result(id, title, subtitle, kind)
 }
@@ -75,10 +80,14 @@ internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray 
             ?: error("Invalid search")
         val response = client.search(model, query = query, params = filter, setLogin = false)
         check(response.status.value == 200)
-        val root = Json.parseToJsonElement(response.bodyAsText())
-        check(root.get("error") == null)
-        val rows = root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
-        return JsonArray(rows.mapNotNull { parseRow(it, args[1]) }.distinctBy { it.id }.take(100).map(Result::json).toList())
+        return parseCatalogResponse(response.bodyAsText(), args[1])
+    }
+
+    if (args.firstOrNull() == "--artist") {
+        val id = args.getOrNull(1)?.takeIf(artistId::matches) ?: error("Invalid artist")
+        val response = client.browse(model, browseId = id, setLogin = false)
+        check(response.status.value == 200)
+        return parseArtistResponse(response.bodyAsText())
     }
 
     val id = args.getOrNull(1)?.takeIf(collectionId::matches) ?: error("Invalid collection")
@@ -103,4 +112,21 @@ internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray 
         }.takeIf { it.isNotEmpty() && seen.add(it) }
     } while (continuation != null)
     return JsonArray(tracks.map(Result::json))
+}
+
+internal fun parseCatalogResponse(body: String, kind: String): JsonArray {
+    require(kind in searchFilters)
+    val root = Json.parseToJsonElement(body)
+    check(root.get("error") == null)
+    val rows = root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
+    return JsonArray(rows.mapNotNull { parseRow(it, kind) }.distinctBy { it.id }.take(100).map(Result::json).toList())
+}
+
+internal fun parseArtistResponse(body: String): JsonArray {
+    val root = Json.parseToJsonElement(body)
+    check(root.get("error") == null)
+    val content = root.get("contents") ?: return JsonArray(emptyList())
+    val rows = content.valuesOf("musicResponsiveListItemRenderer") + content.valuesOf("musicTwoRowItemRenderer")
+    return JsonArray(rows.mapNotNull { parseRow(it, "album") ?: parseRow(it, "song") }
+        .distinctBy { it.id }.take(100).map(Result::json).toList())
 }

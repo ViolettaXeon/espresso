@@ -33,6 +33,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar el descargador." }
           java -cp 'tools/YouTubeDownloader/target/espresso-youtube.jar;tools/YouTubeDownloader/target/lib/*' tools/YouTubeDownloader/tests/RangeCheck.java
           if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de descarga por rangos.' }
+          java -cp 'tools/YouTubeDownloader/target/espresso-youtube.jar;tools/YouTubeDownloader/target/lib/*' tools/YouTubeDownloader/tests/CatalogCheck.java
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de categorías del catálogo.' }
           $helper = New-Item -ItemType Directory 'artifacts/Espresso/YouTubeDownloader'
           Copy-Item tools/YouTubeDownloader/target/espresso-youtube.jar $helper
           Copy-Item tools/YouTubeDownloader/target/lib $helper -Recurse

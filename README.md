@@ -74,3 +74,7 @@ La adaptación de audio toma como referencia el transporte por rangos/SABR y la 
 La organización visual toma como referencia Metrolist Desktop 14.0.1 y se adapta a WinUI 3 con Acrylic: navegación lateral adaptable, inicio con accesos a música y proyectos, biblioteca con miniaturas de YouTube y reproductor persistente con pausa, detención y volumen de salida. La barra de acciones de la biblioteca usa el desbordamiento nativo de CommandBar para ventanas estrechas. Los archivos locales muestran un icono musical cuando no hay portada.
 
 El botón Mixear de cada pista abre la transición hacia la siguiente. Cambiar entre Inicio y Biblioteca conserva la reproducción. El buscador público y la importación de YouTube mantienen sus diálogos nativos; no se incluyen recomendaciones personalizadas ni todas las funciones de Metrolist.
+
+## Buscar por categoría (0.3.2)
+
+Buscar música permite filtrar por Canciones, Videos, Playlists, Álbumes y Artistas con filtros del catálogo de YouTube Music. Recuerda el texto y la categoría durante la sesión. Canciones y videos admiten selección múltiple; los videos se usan como audio. Al abrir un artista se muestran las canciones y álbumes que devuelve su página pública; desde un álbum se pueden elegir pistas o agregarlo completo. No se garantiza la discografía completa del artista. También admite enlaces `/channel/UC…` y `/browse/UC…`.

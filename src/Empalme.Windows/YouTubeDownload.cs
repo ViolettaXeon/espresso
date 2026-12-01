@@ -9,9 +9,10 @@ namespace Empalme.Windows;
 internal sealed record YouTubeCatalogEntry(string Id, string Title, string Subtitle, string Kind)
 {
     [JsonIgnore]
-    public string Label => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}  ·  {Subtitle}";
+    public string Label => $"{Kind switch { "video" => "Video", "artist" => "Artista", "album" => "Álbum", "playlist" => "Playlist", _ => "Canción" }} · {Title}" +
+        (string.IsNullOrWhiteSpace(Subtitle) ? "" : $"  ·  {Subtitle}");
     [JsonIgnore]
-    public bool IsSong => Kind == "song" && YouTubeDownload.IsVideoId(Id);
+    public bool IsSong => Kind is ("song" or "video") && YouTubeDownload.IsVideoId(Id);
 }
 
 internal static partial class YouTubeDownload
@@ -29,8 +30,9 @@ internal static partial class YouTubeDownload
             return null;
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var id = parts is ["browse", var browse] ? browse :
+            parts is ["channel", var channel] ? channel :
             parts is ["playlist"] ? Parameter(uri, "list") is { } list ? "VL" + list : null : null;
-        return id is not null && CollectionPattern().IsMatch(id) ? id : null;
+        return id is not null && (CollectionPattern().IsMatch(id) || ArtistPattern().IsMatch(id)) ? id : null;
     }
 
     private static string? Parameter(Uri uri, string key) =>
@@ -39,11 +41,13 @@ internal static partial class YouTubeDownload
     public static async Task<YouTubeCatalogEntry[]> CatalogAsync(
         string request, string kind, bool browse, CancellationToken token)
     {
-        var output = await RunHelperAsync(browse ? ["--browse", request] : ["--search", kind, request],
+        var output = await RunHelperAsync(browse ? [ArtistPattern().IsMatch(request) ? "--artist" : "--browse", request] : ["--search", kind, request],
             "No se pudo consultar el catálogo público de YouTube Music.", token);
         return (JsonSerializer.Deserialize<YouTubeCatalogEntry[]>(output, JsonOptions) ?? [])
             .Where(row => row is not null && !string.IsNullOrWhiteSpace(row.Title) &&
-                (row.IsSong || row.Id is not null && row.Kind is ("album" or "playlist") && CollectionPattern().IsMatch(row.Id)))
+                (row.IsSong || row.Id is not null &&
+                    (row.Kind is ("album" or "playlist") && CollectionPattern().IsMatch(row.Id) ||
+                     row.Kind == "artist" && ArtistPattern().IsMatch(row.Id))))
             .ToArray();
     }
 
@@ -219,6 +223,9 @@ internal static partial class YouTubeDownload
 
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{11}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
+
+    [GeneratedRegex(@"\AUC[A-Za-z0-9_-]{22}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ArtistPattern();
 
     [GeneratedRegex(@"\A(?:VL|MPRE)[A-Za-z0-9_-]{2,128}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CollectionPattern();

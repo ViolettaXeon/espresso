@@ -8,6 +8,8 @@ namespace Empalme.Windows;
 public sealed partial class MainWindow
 {
     private readonly YouTubeAccount youtubeAccount = new();
+    private string lastSearchQuery = "";
+    private int lastSearchCategory;
 
     private static async Task<PlaylistItem> ResolveTrackAsync(PlaylistItem item, CancellationToken token)
     {
@@ -29,18 +31,25 @@ public sealed partial class MainWindow
             var query = new TextBox
             {
                 Header = "Busca por nombre o pega un enlace",
-                PlaceholderText = "Canción, álbum o playlist",
-                MaxLength = 500
+                PlaceholderText = "Canción, video, playlist, álbum o artista",
+                Text = lastSearchQuery,
+                MaxLength = 200
             };
             var categories = new ComboBox
             {
                 Header = "Tipo de resultado",
-                ItemsSource = new[] { "Canciones", "Álbumes", "Playlists" },
-                SelectedIndex = 0
+                ItemsSource = new[] { "Canciones", "Videos", "Playlists", "Álbumes", "Artistas" },
+                SelectedIndex = lastSearchCategory
             };
             var content = new StackPanel { Spacing = 12 };
             content.Children.Add(query);
             content.Children.Add(categories);
+            content.Children.Add(new TextBlock
+            {
+                Text = "Filtra los resultados por tipo. Los videos se agregan como audio para escuchar y mezclar.",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12
+            });
             var dialog = new ContentDialog
             {
                 XamlRoot = Root.XamlRoot,
@@ -49,7 +58,7 @@ public sealed partial class MainWindow
                 PrimaryButtonText = "Buscar o abrir enlace",
                 SecondaryButtonText = "Biblioteca privada",
                 CloseButtonText = "Cerrar",
-                IsPrimaryButtonEnabled = false
+                IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(query.Text)
             };
             query.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(query.Text);
             var action = await dialog.ShowAsync();
@@ -62,7 +71,9 @@ public sealed partial class MainWindow
                 return;
 
             var input = query.Text.Trim();
-            var kind = categories.SelectedIndex switch { 1 => "album", 2 => "playlist", _ => "song" };
+            lastSearchQuery = input;
+            lastSearchCategory = categories.SelectedIndex;
+            var kind = categories.SelectedIndex switch { 1 => "video", 2 => "playlist", 3 => "album", 4 => "artist", _ => "song" };
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             YouTubeCatalogEntry[] selected;
             if (YouTubeDownload.VideoId(input) is { } video)
@@ -83,7 +94,7 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                selected = await SelectCatalogEntriesAsync(results, "Resultados de YouTube Music", kind == "song");
+                selected = await SelectCatalogEntriesAsync(results, "Resultados de YouTube Music", kind is "song" or "video");
                 if (selected.FirstOrDefault() is { IsSong: false } group)
                 {
                     using var browseTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -179,6 +190,14 @@ public sealed partial class MainWindow
             Status.Text = "La colección está vacía o sus canciones no están disponibles.";
             return [];
         }
+        if (browseId.StartsWith("UC", StringComparison.Ordinal))
+        {
+            var choice = await SelectCatalogEntriesAsync(tracks, title + " · Canciones y álbumes", songs: false);
+            if (choice.FirstOrDefault() is not { } item) return [];
+            if (item.IsSong) return choice;
+            using var albumTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            return await SelectCollectionAsync(item.Id, item.Title, albumTimeout.Token);
+        }
         return await SelectCatalogEntriesAsync(tracks, title, songs: true, allowAll: true);
     }
 
@@ -198,7 +217,7 @@ public sealed partial class MainWindow
             XamlRoot = Root.XamlRoot,
             Title = title,
             Content = list,
-            PrimaryButtonText = songs ? "Agregar selección" : "Abrir colección",
+            PrimaryButtonText = songs ? "Agregar selección" : "Abrir resultado",
             SecondaryButtonText = allowAll ? "Agregar todo" : "",
             CloseButtonText = "Cancelar",
             IsPrimaryButtonEnabled = false
