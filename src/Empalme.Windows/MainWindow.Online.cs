@@ -197,24 +197,6 @@ public sealed partial class MainWindow
         finally { busy = false; Refresh(); }
     }
 
-    private void RenderHomeCards()
-    {
-        if (HomeCards is null) return;
-        HomeCards.Items.Clear();
-        foreach (var entry in musicLibrary?.Items ?? []) AddHomeCard(entry);
-        HomeEmpty.Visibility = HomeCards.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void AddHomeCard(YouTubeCatalogEntry entry)
-    {
-        var stack = new StackPanel { Spacing = 8, Width = 164 };
-        stack.Children.Add(Cover(entry, 164));
-        stack.Children.Add(new TextBlock { Text = entry.Title, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var card = new Button { Content = stack, Tag = entry, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
-        card.Click += OpenOnlineClick;
-        HomeCards.Items.Add(card);
-    }
-
     private async void MoodClick(object sender, RoutedEventArgs args)
     {
         if (busy || sender is not Button { Tag: string query }) return;

@@ -192,29 +192,8 @@
                         <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="MoodFilters" Orientation="Horizontal" Spacing="8" />
                         </ScrollViewer>
-                        <TextBlock Text="Accesos rápidos" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
-                        <TextBlock x:Name="HomeEmpty" Text="Conecta tu cuenta para ver tus playlists aquí, o explora música usando los filtros de arriba." TextWrapping="Wrap" Opacity="0.7" />
-                        <GridView x:Name="HomeCards" SelectionMode="None" IsItemClickEnabled="False" HorizontalAlignment="Stretch">
-                            <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" /></ItemsPanelTemplate></GridView.ItemsPanel>
-                        </GridView>
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="Tendencias" FontSize="24" FontWeight="SemiBold" Foreground="#F0B5CF" />
-                            <Button x:Name="LoadDiscoveryButton" Content="Actualizar tendencias" Click="LoadDiscoveryClick" CornerRadius="18" />
-                            <TextBlock x:Name="DiscoveryStatus" TextWrapping="Wrap" Opacity="0.7" />
-                            <StackPanel x:Name="DiscoveryShelves" Spacing="18" />
-                        </StackPanel>
-                        <Border Padding="20" CornerRadius="18" Background="#302128">
-                            <StackPanel Spacing="10">
-                                <TextBlock Text="Tu mezcla en Espresso" FontSize="20" FontWeight="SemiBold" />
-                                <TextBlock x:Name="HomePlaylistTitle" FontSize="18" />
-                                <TextBlock x:Name="HomePlaylistInfo" TextWrapping="Wrap" Opacity="0.7" />
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <Button Content="Abrir mezcla" Click="LibraryHomeClick" Style="{StaticResource AccentButtonStyle}" />
-                                    <Button Content="Agregar archivos" Click="AddSongsClick" />
-                                    <Button Content="Conectar Google" Click="AccountClick" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock x:Name="DiscoveryStatus" TextWrapping="Wrap" Opacity="0.7" />
+                        <StackPanel x:Name="DiscoveryShelves" Spacing="24" />
                     </StackPanel>
                 </ScrollViewer>
                 <Grid x:Name="OnlineView" Visibility="Collapsed" Padding="24" RowSpacing="16" Background="#140E11">

@@ -5,70 +5,105 @@ namespace Empalme.Windows;
 
 public sealed partial class MainWindow
 {
-    private bool loadingCharts;
-    private bool chartsLoaded;
+    private DispatcherTimer? discoveryTimer;
+    private bool loadingDiscovery;
+    private YouTubeCatalogEntry[] trendingTracks = [];
 
-    private async void LoadDiscoveryClick(object sender, RoutedEventArgs args) => await LoadChartsAsync();
-
-    private async Task LoadChartsAsync()
+    private void StartDiscovery()
     {
-        if (loadingCharts) return;
-        loadingCharts = true;
-        LoadDiscoveryButton.IsEnabled = false;
-        DiscoveryStatus.Text = "Cargando tendencias de YouTube Music…";
+        discoveryTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(2) };
+        discoveryTimer.Tick += (_, _) => _ = LoadDiscoveryAsync();
+        discoveryTimer.Start();
+        Closed += (_, _) => discoveryTimer.Stop();
+        _ = LoadDiscoveryAsync();
+    }
+
+    private async Task LoadDiscoveryAsync()
+    {
+        if (loadingDiscovery) return;
+        loadingDiscovery = true;
+        if (DiscoveryShelves.Children.Count == 0) DiscoveryStatus.Text = "Cargando música…";
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            var items = await YouTubeDownload.ChartsAsync(timeout.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(90));
+            var feed = await YouTubeDownload.DiscoveryAsync(timeout.Token);
             if (updateCancellation.IsCancellationRequested) return;
 
-            var charts = items.Where(item => item.Kind == "playlist").ToArray();
-            var tracks = items.Where(item => item.IsSong).ToArray();
-            if (items.Length > 0)
+            if (feed.Quick.Length + feed.Mixes.Length + feed.Community.Length + feed.Trending.Length + feed.NewVideos.Length == 0)
             {
-                DiscoveryShelves.Children.Clear();
-                if (charts.Length > 0) DiscoveryShelves.Children.Add(BuildDiscoveryShelf("Listas de popularidad", charts));
-                if (tracks.Length > 0) DiscoveryShelves.Children.Add(BuildDiscoveryShelf("Música en tendencia", tracks));
-                chartsLoaded = true;
+                DiscoveryStatus.Text = "YouTube Music no devolvió contenido. Se volverá a consultar automáticamente.";
+                return;
             }
-            DiscoveryStatus.Text = items.Length == 0 ? "YouTube Music no devolvió tendencias disponibles." : "";
+
+            trendingTracks = feed.Trending.Where(item => item.IsSong).DistinctBy(item => item.Id).ToArray();
+            DiscoveryShelves.Children.Clear();
+            AddDiscoveryShelf("Accesos rápidos", feed.Quick, dice: true);
+            AddDiscoveryShelf("Mixes de canciones", feed.Mixes, compact: true);
+            AddDiscoveryShelf("Listas de reproducción de la comunidad populares", feed.Community);
+            AddDiscoveryShelf("Tendencias mundiales", trendingTracks, compact: true);
+            AddDiscoveryShelf("Videos musicales nuevos", feed.NewVideos, wide: true);
+            DiscoveryStatus.Text = "";
         }
         catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            DiscoveryStatus.Text = "No se pudieron cargar las tendencias. Puedes volver a intentarlo.";
+            DiscoveryStatus.Text = "No se pudo actualizar Inicio. Se volverá a intentar automáticamente.";
         }
-        finally
-        {
-            loadingCharts = false;
-            if (!updateCancellation.IsCancellationRequested) LoadDiscoveryButton.IsEnabled = true;
-        }
+        finally { loadingDiscovery = false; }
     }
 
-    private StackPanel BuildDiscoveryShelf(string title, IEnumerable<YouTubeCatalogEntry> items)
+    private void AddDiscoveryShelf(string title, YouTubeCatalogEntry[] items, bool compact = false, bool dice = false, bool wide = false)
     {
+        if (items.Length == 0 && !dice) return;
         var shelf = new StackPanel { Spacing = 10 };
-        shelf.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        foreach (var item in items)
+        shelf.Children.Add(new TextBlock { Text = title, FontSize = 23, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+            global::Windows.UI.Color.FromArgb(255, 240, 181, 207)), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        if (dice)
         {
-            var content = new StackPanel { Width = 144, Spacing = 6 };
-            content.Children.Add(Cover(item, 144));
-            content.Children.Add(new TextBlock { Text = item.Title, TextTrimming = TextTrimming.CharacterEllipsis });
-            var card = new Button { Content = content, Tag = item, Padding = new Thickness(4), CornerRadius = new CornerRadius(12) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card, item.Title);
-            card.Click += OpenOnlineClick;
-            row.Children.Add(card);
+            var random = new Button
+            {
+                Content = "⚄", FontSize = 52, Width = 144, Height = 144, CornerRadius = new CornerRadius(14),
+                IsEnabled = trendingTracks.Length > 0
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(random, "Reproducir una canción en tendencia al azar");
+            random.Click += async (_, _) =>
+            {
+                if (trendingTracks.Length > 0)
+                    await OpenOnlineAsync(trendingTracks[Random.Shared.Next(trendingTracks.Length)]);
+            };
+            row.Children.Add(random);
         }
-        shelf.Children.Add(new ScrollViewer
+
+        foreach (var group in items.Chunk(compact ? 4 : dice ? 3 : 1))
         {
-            Content = row,
-            HorizontalScrollMode = ScrollMode.Enabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-        });
-        return shelf;
+            var column = new StackPanel { Spacing = 4 };
+            foreach (var item in group)
+            {
+                var width = compact ? 300 : wide ? 256 : 144;
+                var content = new StackPanel { Width = width, Spacing = 8,
+                    Orientation = compact ? Orientation.Horizontal : Orientation.Vertical };
+                var artwork = Cover(item, compact ? 44 : 144);
+                if (wide) artwork.Width = width;
+                content.Children.Add(artwork);
+                var details = new StackPanel { MaxWidth = compact ? 238 : width, VerticalAlignment = VerticalAlignment.Center };
+                details.Children.Add(new TextBlock { Text = item.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                if (compact && !string.IsNullOrWhiteSpace(item.Subtitle))
+                    details.Children.Add(new TextBlock { Text = item.Subtitle, FontSize = 12, Opacity = .75, TextTrimming = TextTrimming.CharacterEllipsis });
+                content.Children.Add(details);
+                var card = new Button { Content = content, Tag = item, Padding = new Thickness(4),
+                    CornerRadius = new CornerRadius(12), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card, item.Title);
+                card.Click += OpenOnlineClick;
+                column.Children.Add(card);
+            }
+            row.Children.Add(column);
+        }
+        shelf.Children.Add(new ScrollViewer { Content = row, HorizontalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        DiscoveryShelves.Children.Add(shelf);
     }
 }

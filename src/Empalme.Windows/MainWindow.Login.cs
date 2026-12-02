@@ -44,7 +44,6 @@ public sealed partial class MainWindow
                         await web.CoreWebView2.Profile.ClearBrowsingDataAsync();
                     }
                     finally { web.Close(); Root.Children.Remove(web); }
-                    RenderHomeCards();
                     ShowHome();
                     Status.Text = "Sesión desconectada y datos de acceso borrados de este equipo.";
                 }
@@ -133,7 +132,6 @@ public sealed partial class MainWindow
         File.WriteAllText(pending, JsonSerializer.Serialize(library));
         File.Move(pending, LibraryCachePath, true);
         musicLibrary = library;
-        RenderHomeCards();
     }
 
     private async Task SyncMusicLibraryAsync()
@@ -165,6 +163,5 @@ public sealed partial class MainWindow
                 musicLibrary = JsonSerializer.Deserialize<MusicLibrary>(File.ReadAllText(LibraryCachePath));
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
-        RenderHomeCards();
     }
 }

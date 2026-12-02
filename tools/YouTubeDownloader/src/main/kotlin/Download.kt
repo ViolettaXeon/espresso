@@ -32,7 +32,7 @@ fun main(args: Array<String>) {
         println("Espresso YouTube Downloader 1.0")
         return
     }
-    val catalogRequest = args.firstOrNull() in setOf("--search", "--browse", "--artist", "--library", "--private-browse", "--charts")
+    val catalogRequest = args.firstOrNull() in setOf("--search", "--browse", "--artist", "--library", "--private-browse", "--home")
     if (!catalogRequest && (args.size != 2 || !Regex("[A-Za-z0-9_-]{11}").matches(args[0]))) exitProcess(2)
     try {
         runBlocking {
@@ -42,7 +42,7 @@ fun main(args: Array<String>) {
                 val client = InnerTube(httpClient = http)
                 try {
                     if (catalogRequest) {
-                        println(if (args[0] in setOf("--library", "--private-browse")) privateCatalog(client, args) else catalog(client, args))
+                        println(if (args[0] in setOf("--library", "--private-browse")) privateCatalog(client, args) else catalog(client, args, http))
                         return@runBlocking
                     }
                     val id = args[0]

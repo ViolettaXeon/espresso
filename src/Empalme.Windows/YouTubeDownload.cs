@@ -55,13 +55,13 @@ internal static partial class YouTubeDownload
             .ToArray();
     }
 
-    internal static async Task<YouTubeCatalogEntry[]> ChartsAsync(CancellationToken token)
+    internal sealed record Discovery(YouTubeCatalogEntry[] Quick, YouTubeCatalogEntry[] Mixes,
+        YouTubeCatalogEntry[] Community, YouTubeCatalogEntry[] Trending, YouTubeCatalogEntry[] NewVideos);
+
+    internal static async Task<Discovery> DiscoveryAsync(CancellationToken token)
     {
-        var output = await RunHelperAsync(["--charts"], "No se pudieron consultar las tendencias públicas.", token);
-        return (JsonSerializer.Deserialize<YouTubeCatalogEntry[]>(output, JsonOptions) ?? [])
-            .Where(row => row is not null && !string.IsNullOrWhiteSpace(row.Title) &&
-                (row.IsSong || row.Kind == "playlist" && row.Id is not null && CollectionPattern().IsMatch(row.Id)))
-            .ToArray();
+        var output = await RunHelperAsync(["--home"], "No se pudo cargar el inicio público.", token);
+        return JsonSerializer.Deserialize<Discovery>(output, JsonOptions) ?? throw new InvalidDataException("Inicio vacío.");
     }
 
     public static string? VideoId(string input)

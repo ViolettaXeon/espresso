@@ -3,7 +3,11 @@ package espresso.youtube
 
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeClient
+import io.ktor.client.HttpClient
+import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
@@ -73,17 +77,10 @@ private fun parseRow(row: JsonElement, kind: String): Result? {
     return Result(id, title, subtitle, kind, row.valuesOf("thumbnails").firstOrNull().array().lastOrNull().get("url").text())
 }
 
-internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray {
+internal suspend fun catalog(client: InnerTube, args: Array<String>, http: HttpClient? = null): JsonElement {
     val model = YouTubeClient.WEB_REMIX
-    if (args.firstOrNull() == "--charts") {
-        val response = client.browse(model, browseId = "FEmusic_charts", setLogin = false)
-        check(response.status.value == 200)
-        val root = Json.parseToJsonElement(response.bodyAsText())
-        check(root.get("error") == null)
-        val rows = root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
-        return JsonArray(rows.mapNotNull { parseRow(it, "playlist") ?: parseRow(it, "video") }
-            .distinctBy { it.id }.take(30).map(Result::json).toList())
-    }
+    if (args.firstOrNull() == "--home")
+        return publicHome(client, requireNotNull(http))
     if (args.firstOrNull() == "--search") {
         val kind = args.getOrNull(1) ?: error("Missing search kind")
         val filter = if (kind == "all") null else searchFilters[kind] ?: error("Invalid search kind")
@@ -183,5 +180,76 @@ internal suspend fun privateCatalog(client: InnerTube, args: Array<String>): Jso
     return buildJsonObject {
         put("account", header.get("accountName").label())
         put("items", JsonArray(results.distinctBy { it.get("id").text() }))
+    }
+}
+
+private fun musicRows(root: JsonElement?) =
+    root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
+
+private suspend fun publicHome(client: InnerTube, http: HttpClient): JsonObject = supervisorScope {
+    val model = YouTubeClient.WEB_REMIX
+    suspend fun browse(id: String, globalCharts: Boolean = false): JsonElement {
+        // BrowseBody in InnerTubeX does not expose the charts country selector.
+        val response = http.post("https://music.youtube.com/youtubei/v1/browse") {
+            contentType(ContentType.Application.Json)
+            header("Origin", "https://music.youtube.com")
+            header("X-YouTube-Client-Name", model.clientId)
+            header("X-YouTube-Client-Version", model.clientVersion)
+            setBody(buildJsonObject {
+                put("browseId", id)
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", model.clientName)
+                        put("clientVersion", model.clientVersion)
+                        put("hl", "en")
+                        put("gl", "ZZ")
+                    }
+                }
+                if (globalCharts) putJsonObject("formData") {
+                    putJsonArray("selectedValues") { add("ZZ") }
+                }
+            })
+        }
+        check(response.status.value == 200)
+        return Json.parseToJsonElement(response.bodyAsText()).also { check(it.get("error") == null) }
+    }
+
+    suspend fun <T> optional(load: suspend () -> T): T? =
+        try { load() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    fun encode(items: Sequence<Result>) = JsonArray(items.distinctBy { it.id }.map(Result::json).toList())
+
+    val home = async { optional { browse("FEmusic_home") } }
+    val newest = async { optional { browse("FEmusic_new_releases_videos") } }
+    val charts = async {
+        val root = optional { browse("FEmusic_charts", globalCharts = true) }
+        val direct = musicRows(root).mapNotNull { parseRow(it, "video") }.toList()
+        val playlists = musicRows(root).mapNotNull { parseRow(it, "playlist") }.distinctBy { it.id }.take(4).toList()
+        val entries = playlists.map { playlist ->
+            async {
+                optional {
+                    val result = client.browse(model, browseId = playlist.id, setLogin = false)
+                    check(result.status.value == 200)
+                    val list = Json.parseToJsonElement(result.bodyAsText())
+                    val shelf = list.valuesOf("musicPlaylistShelfRenderer").firstOrNull()
+                        ?: list.valuesOf("musicShelfRenderer").firstOrNull()
+                    musicRows(shelf).mapNotNull { parseRow(it, "video") }.toList()
+                }.orEmpty()
+            }
+        }.awaitAll()
+        direct + entries.flatten()
+    }
+    val root = home.await()
+    val rows = musicRows(root)
+    val communityRows = root.valuesOf("musicCarouselShelfRenderer").filter { shelf ->
+        shelf.get("header").valuesOf("title").any { it.label().contains("community", ignoreCase = true) }
+    }.flatMap(::musicRows)
+    val trending = charts.await()
+    buildJsonObject {
+        put("quick", encode(rows.mapNotNull { parseRow(it, "playlist") ?: parseRow(it, "song") }.take(24)))
+        put("mixes", encode(rows.mapNotNull { parseRow(it, "song") }.take(24)))
+        put("community", encode(communityRows.mapNotNull { parseRow(it, "playlist") }.take(30)))
+        put("trending", encode(trending.asSequence()))
+        put("newVideos", encode(musicRows(newest.await()).mapNotNull { parseRow(it, "video") }.take(30)))
     }
 }

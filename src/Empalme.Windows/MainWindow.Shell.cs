@@ -32,12 +32,12 @@ public sealed partial class MainWindow
         HidePages();
         HomeView.Visibility = Visibility.Visible;
         Refresh();
-        if (!chartsLoaded) _ = LoadChartsAsync();
+        if (discoveryTimer is null) StartDiscovery();
     }
 
     private void SyncShell()
     {
-        if (Shell is null || HomePlaylistTitle is null || TransportPlay is null) return;
+        if (Shell is null || TransportPlay is null) return;
         var active = HomeView.Visibility == Visibility.Visible ? HomeNav :
             Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav :
             SettingsView.Visibility == Visibility.Visible || (OnlineView.Visibility == Visibility.Visible && onlineMode == "search")
@@ -50,9 +50,7 @@ public sealed partial class MainWindow
         OnlineAddAll.Visibility = onlineMode is "search" or "collection" && onlineEntries.Any(x => x.IsSong) ? Visibility.Visible : Visibility.Collapsed;
         OnlineAddAll.IsEnabled = !busy && playlistPlayback is null;
         UndoButton.Visibility = RedoButton.Visibility = Workspace.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-        HomePlaylistTitle.Text = playlistName;
-        HomePlaylistInfo.Text = playlist.Count == 0 ? "Prepara tu primera mezcla con canciones locales o de YouTube Music." :
-            $"{playlist.Count} canciones · {Math.Max(0, playlist.Count - 1)} transiciones";
+
         TransportIcon.Symbol = player?.PlaybackState == PlaybackState.Playing ? Symbol.Pause : Symbol.Play;
         TransportLabel.Text = player?.PlaybackState == PlaybackState.Playing ? "Pausar" : "Reproducir";
         TransportPlay.IsEnabled = !busy && previewTask is null && (player is not null || playlist.Count > 0 || (trackA is not null && trackB is not null));
