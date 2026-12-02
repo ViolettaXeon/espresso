@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         .SingleOrDefault(attribute => attribute.Key == "MidnightlyBuild") is { } metadata ? $"midnightly-{metadata.Value}" : null;
 
     private bool checkingUpdate;
+    private DateTimeOffset? lastUpdateCheck;
 
     private async void CheckForUpdatesClick(object sender, RoutedEventArgs args) => await CheckUpdateAsync(true);
 
@@ -28,6 +29,8 @@ public sealed partial class MainWindow
             return;
         }
         checkingUpdate = true;
+        UpdateChannelSetting.IsEnabled = false;
+        UpdateCheckState.Text = "Buscando actualizaciones…";
         if (manual) Status.Text = "Buscando actualizaciones en GitHub…";
         try
         {
@@ -35,32 +38,38 @@ public sealed partial class MainWindow
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Espresso/" + App.Version);
             var token = updateCancellation.Token;
             var build = UpdateBuild is { } channel ? channel["midnightly-".Length..] : null;
-            var midnightly = build is not null;
-            if (midnightly && !int.TryParse(build, out _))
+            var midnightly = UpdateChannelSetting.IsOn;
+            if (build is not null && !int.TryParse(build, out _))
                 throw new InvalidDataException("Identificador midnightly inválido.");
 
             var endpoint = midnightly ? "releases?per_page=100" : "releases/latest";
             using var response = await http.GetAsync("https://api.github.com/repos/ViolettaXeon/espresso/" + endpoint, token);
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            lastUpdateCheck = DateTimeOffset.Now;
+            UpdateLastCheck.Text = lastUpdateCheck.Value.ToLocalTime().ToString("g");
+            SaveWindowSettings();
             var release = midnightly
                 ? json.RootElement.EnumerateArray()
                     .Where(candidate => !candidate.GetProperty("draft").GetBoolean() && candidate.GetProperty("prerelease").GetBoolean())
-                    .Where(candidate => MidnightlyNumber(candidate) > int.Parse(build!))
+                    .Where(candidate => MidnightlyNumber(candidate) > (build is null ? 0 : int.Parse(build)))
                     .OrderByDescending(MidnightlyNumber).FirstOrDefault()
                 : json.RootElement;
             if (release.ValueKind == JsonValueKind.Undefined)
             {
+                UpdateCheckState.Text = "Espresso está actualizado";
                 if (manual) Status.Text = "Ya tienes la última compilación midnightly disponible.";
                 return;
             }
             var tag = release.GetProperty("tag_name").GetString()!;
             if (!midnightly && (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
-                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var stable) || stable <= Version.Parse(App.Version)))
+                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var stable) || (build is null && stable <= Version.Parse(App.Version))))
             {
+                UpdateCheckState.Text = "Espresso está actualizado";
                 if (manual) Status.Text = "Ya tienes la última versión estable de Espresso.";
                 return;
             }
+            UpdateCheckState.Text = $"Descargando {tag}…";
             var name = $"Espresso-{tag}-win-x64.zip";
             var asset = release.GetProperty("assets").EnumerateArray().First(a => a.GetProperty("name").GetString() == name);
             var url = asset.GetProperty("browser_download_url").GetString();
@@ -117,11 +126,18 @@ public sealed partial class MainWindow
                 catch (Exception error) { App.WriteError("update.log", "Instalar actualización", error); }
             };
             updateTimer.Start();
+            UpdateCheckState.Text = $"Listo para instalar {tag}";
             if (!busy && player is null) Status.Text = $"Espresso {tag} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); if (manual) Status.Text = "No se pudo comprobar la actualización. Intenta más tarde."; }
-        finally { checkingUpdate = false; }
+        finally
+        {
+            checkingUpdate = false;
+            UpdateChannelSetting.IsEnabled = true;
+            if (updateTimer is null && UpdateCheckState.Text != "Espresso está actualizado")
+                UpdateCheckState.Text = "Buscar actualizaciones";
+        }
     }
 
     private static int MidnightlyNumber(JsonElement release)

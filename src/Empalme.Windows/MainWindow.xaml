@@ -242,15 +242,51 @@
                             <TextBlock Text="Configuración" FontSize="22" FontWeight="SemiBold" />
                             <TextBox x:Name="SettingsSearch" PlaceholderText="Buscar ajustes" TextChanged="SettingsSearchChanged" />
                             <ListBox x:Name="SettingsSections" Background="Transparent" BorderThickness="0" SelectionChanged="SettingsSectionChanged">
-                                <ListBoxItem Content="Apariencia" Tag="appearance" />
-                                <ListBoxItem Content="Contenido" IsEnabled="False" />
-                                <ListBoxItem Content="Reproductor y sonido" IsEnabled="False" />
-                                <ListBoxItem Content="Letras" IsEnabled="False" />
-                                <ListBoxItem Content="Privacidad" IsEnabled="False" />
-                                <ListBoxItem Content="Almacenamiento" IsEnabled="False" />
-                                <ListBoxItem Content="Copia de seguridad" IsEnabled="False" />
-                                <ListBoxItem Content="Actualizaciones" Tag="updates" />
-                                <ListBoxItem Content="Acerca de" IsEnabled="False" />
+                                <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Interfaz" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
+                                <ListBoxItem Tag="appearance" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Apariencia" /><TextBlock Text="Ventana y navegación" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Contenido" /><TextBlock Text="Idioma y descubrimiento" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Reproducción" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Reproductor y sonido" /><TextBlock Text="Audio, transiciones y cola" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Letras" /><TextBlock Text="Obtención y traducción" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Privacidad y seguridad" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Privacidad" /><TextBlock Text="Historial y datos de escucha" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Almacenamiento y datos" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Almacenamiento" /><TextBlock Text="Descargas y caché" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Copia de seguridad" /><TextBlock Text="Importación y respaldo" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
+                                <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Aplicación" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
+                                <ListBoxItem Tag="updates" Padding="0,2" HorizontalContentAlignment="Stretch">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                        <StackPanel Spacing="3"><TextBlock Text="Actualizaciones" /><TextBlock Text="Canal, versión y comprobación" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                </ListBoxItem>
                             </ListBox>
                         </StackPanel>
                     </ScrollViewer>
@@ -272,17 +308,26 @@
                                     </Border>
                                 </StackPanel>
                                 <StackPanel x:Name="UpdateSettings" Spacing="8" Visibility="Collapsed">
-                                    <TextBlock Text="General" FontWeight="SemiBold" />
+                                    <Button Click="CheckForUpdatesClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="14" Background="#382B37">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock x:Name="UpdateCheckState" Text="Buscar actualizaciones" FontWeight="SemiBold" />
+                                            <TextBlock Text="Consulta GitHub para ver si hay una versión más reciente." FontSize="12" Opacity=".75" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Border Background="#644054" CornerRadius="12" Padding="16">
+                                        <StackPanel Spacing="4"><TextBlock Text="Versión instalada" /><TextBlock x:Name="SettingsBuild" FontWeight="SemiBold" TextWrapping="Wrap" /></StackPanel>
+                                    </Border>
+                                    <Border Background="#3B2B3A" CornerRadius="12" Padding="16">
+                                        <StackPanel Spacing="4"><TextBlock Text="Última búsqueda completada" /><TextBlock x:Name="UpdateLastCheck" Text="Todavía no se ha comprobado" FontWeight="SemiBold" /></StackPanel>
+                                    </Border>
+                                    <TextBlock Text="General" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,8,0,0" />
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
                                         <ToggleSwitch x:Name="AutoUpdateSetting" Header="Buscar actualizaciones al iniciar" Toggled="AppearanceSettingChanged" />
                                     </Border>
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
-                                        <StackPanel Spacing="8">
-                                            <TextBlock x:Name="SettingsBuild" TextWrapping="Wrap" />
-                                            <Button Content="Buscar actualizaciones" Click="CheckForUpdatesClick" />
-                                            <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
-                                        </StackPanel>
+                                        <ToggleSwitch x:Name="UpdateChannelSetting" Header="Canal de actualización" OffContent="Stable" OnContent="Midnightly" Toggled="UpdateChannelChanged" />
                                     </Border>
+                                    <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>

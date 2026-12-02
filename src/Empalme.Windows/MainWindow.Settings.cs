@@ -29,14 +29,14 @@ public sealed partial class MainWindow
     {
         HidePages();
         SettingsView.Visibility = Visibility.Visible;
-        if (SettingsSections.SelectedItem is null) SettingsSections.SelectedIndex = 0;
+        if (SettingsSections.SelectedItem is null) SettingsSections.SelectedIndex = 1;
         Refresh();
     }
 
     private void LibraryBackClick(object sender, RoutedEventArgs args) => ShowMusicLibrary();
 
 
-    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true);
+    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null);
     private bool settingsReady;
     private static string WindowSettingsPath => Path.Combine(YouTubeSession.DataFolder, "window-settings.json");
 
@@ -55,10 +55,13 @@ public sealed partial class MainWindow
         AcrylicSetting.IsOn = preferences.Acrylic;
         CompactSetting.IsOn = preferences.Compact;
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
+        UpdateChannelSetting.IsOn = preferences.Midnightly ?? UpdateBuild is not null;
+        lastUpdateCheck = preferences.LastCheck;
+        if (lastUpdateCheck is { } date) UpdateLastCheck.Text = date.ToLocalTime().ToString("g");
         Shell.Width = preferences.Compact ? 100 : 150;
         ApplyAcrylic();
         SettingsBuild.Text = $"Espresso {App.Version} · Canal {UpdateBuild ?? "estable"}";
-        SettingsSections.SelectedIndex = 0;
+        SettingsSections.SelectedIndex = 1;
         settingsReady = true;
     }
 
@@ -67,13 +70,18 @@ public sealed partial class MainWindow
     private void AppearanceSettingChanged(object sender, RoutedEventArgs args)
     {
         if (!settingsReady) return;
-        ApplyAcrylic();
+        if (sender == AcrylicSetting) ApplyAcrylic();
+        SaveWindowSettings();
+    }
+
+    private void SaveWindowSettings()
+    {
         try
         {
             Directory.CreateDirectory(YouTubeSession.DataFolder);
             var temporary = WindowSettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
-                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn)));
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.IsOn, lastUpdateCheck)));
             File.Move(temporary, WindowSettingsPath, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -88,8 +96,15 @@ public sealed partial class MainWindow
         if (SettingsSections is null) return;
         var query = SettingsSearch.Text.Trim();
         foreach (var item in SettingsSections.Items.OfType<ListBoxItem>())
-            item.Visibility = ((string)item.Content).Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        {
+            var title = item.Content switch
+            {
+                Border { Child: StackPanel panel } => ((TextBlock)panel.Children[0]).Text,
+                _ => ""
+            };
+            item.Visibility = query.Length == 0 || title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void SettingsSectionChanged(object sender, SelectionChangedEventArgs args)
@@ -110,5 +125,14 @@ public sealed partial class MainWindow
     {
         AccountFlyout.Hide();
         ConfigureSonovaultClick(sender, args);
+    }
+
+    private async void UpdateChannelChanged(object sender, RoutedEventArgs args)
+    {
+        if (!settingsReady) return;
+        updateTimer?.Stop();
+        updateTimer = null;
+        SaveWindowSettings();
+        await CheckUpdateAsync(true);
     }
 }
