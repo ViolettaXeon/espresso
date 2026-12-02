@@ -51,13 +51,16 @@
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters><Setter Target="Pill.Background" Value="#513648" /></VisualState.Setters>
                                         </VisualState>
-                                    </VisualStateGroup>
-                                    <VisualStateGroup x:Name="SelectionStates">
-                                        <VisualState x:Name="Unselected" />
                                         <VisualState x:Name="Selected">
                                             <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="SelectedUnfocused">
+                                            <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedPointerOver">
+                                            <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedPressed">
                                             <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
                                         </VisualState>
                                     </VisualStateGroup>
