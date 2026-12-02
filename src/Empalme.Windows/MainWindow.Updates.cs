@@ -127,7 +127,7 @@ public sealed partial class MainWindow
             };
             updateTimer.Start();
             UpdateCheckState.Text = $"Listo para instalar {tag}";
-            if (!busy && player is null) Status.Text = $"Espresso {tag} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
+            if ((manual || UpdateNoticeSetting.IsOn) && !busy && player is null) Status.Text = $"Espresso {tag} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); if (manual) Status.Text = "No se pudo comprobar la actualización. Intenta más tarde."; }

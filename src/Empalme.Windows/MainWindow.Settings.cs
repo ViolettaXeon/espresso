@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private void LibraryBackClick(object sender, RoutedEventArgs args) => ShowMusicLibrary();
 
 
-    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null);
+    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true);
     private bool settingsReady;
     private static string WindowSettingsPath => Path.Combine(YouTubeSession.DataFolder, "window-settings.json");
 
@@ -55,6 +55,7 @@ public sealed partial class MainWindow
         AcrylicSetting.IsOn = preferences.Acrylic;
         CompactSetting.IsOn = preferences.Compact;
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
+        UpdateNoticeSetting.IsOn = preferences.UpdateNotices;
         UpdateChannelSetting.IsOn = preferences.Midnightly ?? UpdateBuild is not null;
         lastUpdateCheck = preferences.LastCheck;
         if (lastUpdateCheck is { } date) UpdateLastCheck.Text = date.ToLocalTime().ToString("g");
@@ -81,7 +82,7 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(YouTubeSession.DataFolder);
             var temporary = WindowSettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
-                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.IsOn, lastUpdateCheck)));
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.IsOn, lastUpdateCheck, UpdateNoticeSetting.IsOn)));
             File.Move(temporary, WindowSettingsPath, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

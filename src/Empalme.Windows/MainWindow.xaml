@@ -325,6 +325,9 @@
                                         <ToggleSwitch x:Name="AutoUpdateSetting" Header="Buscar actualizaciones al iniciar" Toggled="AppearanceSettingChanged" />
                                     </Border>
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <ToggleSwitch x:Name="UpdateNoticeSetting" Header="Avisos de actualización en la app" Toggled="AppearanceSettingChanged" />
+                                    </Border>
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
                                         <ToggleSwitch x:Name="UpdateChannelSetting" Header="Canal de actualización" OffContent="Stable" OnContent="Midnightly" Toggled="UpdateChannelChanged" />
                                     </Border>
                                     <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
