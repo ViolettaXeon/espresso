@@ -20,6 +20,58 @@
             <SolidColorBrush x:Key="SliderTrackValueFill" Color="#F0B5CF" />
             <SolidColorBrush x:Key="SliderThumbBackground" Color="#F0B5CF" />
             <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#F0B5CF" />
+            <SolidColorBrush x:Key="FilterIdle" Color="#261C24" />
+            <SolidColorBrush x:Key="FilterActive" Color="#71465F" />
+            <Style x:Key="FilterPillButton" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource FilterIdle}" />
+                <Setter Property="Foreground" Value="#F6E5EF" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="Padding" Value="12,5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="FilterPillItem" TargetType="ListBoxItem">
+                <Setter Property="Background" Value="{StaticResource FilterIdle}" />
+                <Setter Property="Foreground" Value="#F6E5EF" />
+                <Setter Property="Padding" Value="12,5" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Pill" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters><Setter Target="Pill.Background" Value="#392A36" /></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters><Setter Target="Pill.Background" Value="#513648" /></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="SelectionStates">
+                                        <VisualState x:Name="Unselected" />
+                                        <VisualState x:Name="Selected">
+                                            <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="SelectedUnfocused">
+                                            <VisualState.Setters><Setter Target="SelectionPill.Opacity" Value="1" /></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Grid>
+                                    <Border x:Name="SelectionPill" Background="{StaticResource FilterActive}" CornerRadius="{TemplateBinding CornerRadius}" Opacity="0" />
+                                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -164,20 +216,13 @@
                 </ScrollViewer>
                 <Grid x:Name="OnlineView" Visibility="Collapsed" Padding="24" RowSpacing="16" Background="#140E11">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <ListBox x:Name="SearchFilters" SelectionMode="Single" SelectionChanged="SearchFilterChanged"
+                    <ListBox x:Name="SearchFilters" ItemContainerStyle="{StaticResource FilterPillItem}" SelectionMode="Single" SelectionChanged="SearchFilterChanged"
                              Background="Transparent" BorderThickness="0" AutomationProperties.Name="Tipo de resultado"
                              ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="14,7" />
-                                <Setter Property="MinHeight" Value="32" />
-                                <Setter Property="CornerRadius" Value="16" />
-                            </Style>
-                        </ListBox.ItemContainerStyle>
                     </ListBox>
                     <StackPanel Grid.Row="1" Spacing="6">
                         <Button x:Name="LibraryBack" Content="Volver a Biblioteca" Click="LibraryBackClick" Visibility="Collapsed" />

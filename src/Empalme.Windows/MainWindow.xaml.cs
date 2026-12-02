@@ -71,7 +71,7 @@ public sealed partial class MainWindow : Window
         fillingSearch = false;
         foreach (var mood in new[] { "Relax", "Dormir", "Triste", "Amor", "Energía", "Sentirse bien", "Fiesta", "Entrenamiento", "Concentración" })
         {
-            var chip = new Button { Content = mood, Tag = mood, CornerRadius = new CornerRadius(18) };
+            var chip = new Button { Content = mood, Tag = mood, Style = (Style)Root.Resources["FilterPillButton"] };
             chip.Click += MoodClick;
             MoodFilters.Children.Add(chip);
         }
