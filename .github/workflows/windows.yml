@@ -27,7 +27,9 @@ jobs:
       - name: Probar almacenamiento cifrado de sesión
         run: dotnet run --project tests/Session.Check -c Release
       - name: Compilar y empaquetar WinUI 3
-        run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 --self-contained true -o artifacts/Espresso
+        env:
+          MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.run_number || '' }}
+        run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
       - name: Empaquetar el descargador de YouTube
         shell: pwsh
         run: |
@@ -132,7 +134,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
     needs: winui
     runs-on: ubuntu-latest
     permissions:
@@ -144,7 +146,7 @@ jobs:
           path: Espresso-win-x64
       - name: Crear ZIP para Releases
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && format('midnightly-{0}', github.run_number) || github.ref_name }}
         run: |
           mv Espresso-win-x64 "Espresso-$RELEASE_TAG-win-x64"
           zip -qr "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-win-x64"
@@ -152,6 +154,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && format('midnightly-{0}', github.run_number) || github.ref_name }}
         run: |
+          if [[ "$RELEASE_TAG" == midnightly-* ]]; then
+            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --target "$GITHUB_SHA" --prerelease --latest=false --title "Espresso $RELEASE_TAG" --notes "Compilación de prueba de main para Windows x64. Extrae el ZIP completo y abre Espresso.exe."
+            exit
+          fi
           gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Espresso $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Espresso.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."

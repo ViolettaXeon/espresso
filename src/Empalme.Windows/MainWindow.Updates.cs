@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -30,13 +31,30 @@ public sealed partial class MainWindow
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Espresso/" + App.Version);
             var token = updateCancellation.Token;
-            using var response = await http.GetAsync("https://api.github.com/repos/ViolettaXeon/espresso/releases/latest", token);
+            var build = typeof(App).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .SingleOrDefault(attribute => attribute.Key == "MidnightlyBuild")?.Value;
+            var midnightly = build is not null;
+            if (midnightly && !int.TryParse(build, out _))
+                throw new InvalidDataException("Identificador midnightly inválido.");
+
+            var endpoint = midnightly ? "releases?per_page=100" : "releases/latest";
+            using var response = await http.GetAsync("https://api.github.com/repos/ViolettaXeon/espresso/" + endpoint, token);
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
-            var release = json.RootElement;
+            var release = midnightly
+                ? json.RootElement.EnumerateArray()
+                    .Where(candidate => !candidate.GetProperty("draft").GetBoolean() && candidate.GetProperty("prerelease").GetBoolean())
+                    .Where(candidate => MidnightlyNumber(candidate) > int.Parse(build!))
+                    .OrderByDescending(MidnightlyNumber).FirstOrDefault()
+                : json.RootElement;
+            if (release.ValueKind == JsonValueKind.Undefined)
+            {
+                if (manual) Status.Text = "Ya tienes la última compilación midnightly disponible.";
+                return;
+            }
             var tag = release.GetProperty("tag_name").GetString()!;
-            if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
-                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var latest) || latest <= Version.Parse(App.Version))
+            if (!midnightly && (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
+                !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var stable) || stable <= Version.Parse(App.Version)))
             {
                 if (manual) Status.Text = "Ya tienes la última versión estable de Espresso.";
                 return;
@@ -97,10 +115,21 @@ public sealed partial class MainWindow
                 catch (Exception error) { App.WriteError("update.log", "Instalar actualización", error); }
             };
             updateTimer.Start();
-            if (!busy && player is null) Status.Text = $"Espresso {latest} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
+            if (!busy && player is null) Status.Text = $"Espresso {tag} está listo. Se actualizará al estar en reposo y sin cambios pendientes de guardar.";
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); if (manual) Status.Text = "No se pudo comprobar la actualización. Intenta más tarde."; }
         finally { checkingUpdate = false; }
+    }
+
+    private static int MidnightlyNumber(JsonElement release)
+    {
+        var tag = release.GetProperty("tag_name").GetString();
+        const string prefix = "midnightly-";
+        if (tag is null || !tag.StartsWith(prefix, StringComparison.Ordinal) ||
+            !int.TryParse(tag.AsSpan(prefix.Length), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var number))
+            return 0;
+        return tag == prefix + number.ToString(System.Globalization.CultureInfo.InvariantCulture) ? number : 0;
     }
 }
