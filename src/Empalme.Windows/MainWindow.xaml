@@ -37,10 +37,10 @@
                         <SymbolIcon Symbol="Contact" />
                         <Button.Flyout>
                             <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedLeft" Opening="AccountFlyoutOpening">
-                                <StackPanel Width="290" Spacing="10">
+                                <StackPanel Width="320" Spacing="10">
                                     <Button Click="AccountPanelLoginClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="14" Background="#35252E">
                                         <StackPanel Orientation="Horizontal" Spacing="14">
-                                            <Border Background="#704453" CornerRadius="20" Width="40" Height="40">
+                                            <Border Background="#704453" CornerRadius="20" Width="52" Height="52">
                                                 <SymbolIcon Symbol="Contact" />
                                             </Border>
                                             <StackPanel VerticalAlignment="Center" Spacing="4">
@@ -49,9 +49,14 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Button>
+                                    <Button Click="AccountIntegrationsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12" Background="#30232D">
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <SymbolIcon Symbol="Link" /><TextBlock Text="Integraciones" />
+                                        </StackPanel>
+                                    </Button>
                                     <Button Click="OpenSettingsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12">
                                         <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <SymbolIcon Symbol="Setting" /><TextBlock Text="Configuración" />
+                                            <SymbolIcon Symbol="Setting" /><TextBlock Text="Ajustes" />
                                         </StackPanel>
                                     </Button>
                                     <TextBlock x:Name="AccountPanelVersion" HorizontalAlignment="Center" FontSize="12" Opacity="0.7" />
@@ -87,19 +92,40 @@
             </Grid>
         </Border>
 
-        <NavigationView x:Name="Shell" Grid.Row="1" PaneDisplayMode="LeftCompact" IsPaneOpen="False" OpenPaneLength="190" CompactPaneLength="72"
-                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneToggleButtonVisible="True"
-                        PaneTitle="Tu música" ItemInvoked="ShellItemInvoked">
-            <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="HomeNav" Content="Inicio" Tag="home" Icon="Home" />
-                <NavigationViewItem x:Name="LibraryNav" Content="Biblioteca" Tag="library" Icon="Library" />
-                <NavigationViewItem x:Name="MixNav" Content="Mezclador" Tag="mix" Icon="Edit" />
-            </NavigationView.MenuItems>
-            <NavigationView.FooterMenuItems>
-                <NavigationViewItem Content="Abrir .latte" Tag="open" Icon="OpenFile" SelectsOnInvoked="False" />
-                <NavigationViewItem x:Name="SettingsNav" Content="Configuración" Tag="settings" Icon="Setting" />
-            </NavigationView.FooterMenuItems>
-            <Grid>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <ScrollViewer x:Name="Shell" Width="100" Background="#21171F" VerticalScrollBarVisibility="Auto">
+                <StackPanel Padding="8,12" Spacing="6">
+                    <Button HorizontalAlignment="Center" Click="ToggleRailClick" AutomationProperties.Name="Cambiar ancho de navegación" Margin="0,0,0,20">
+                        <FontIcon Glyph="&#xE700;" />
+                    </Button>
+                    <Button x:Name="HomeNav" Tag="home" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Inicio">
+                        <StackPanel Spacing="4"><SymbolIcon Symbol="Home" /><TextBlock Text="Inicio" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                    <Button x:Name="LibraryNav" Tag="library" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Biblioteca">
+                        <StackPanel Spacing="4"><SymbolIcon Symbol="Library" /><TextBlock Text="Biblioteca" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Historial">
+                        <StackPanel Spacing="4"><FontIcon Glyph="&#xE81C;" /><TextBlock Text="Historial" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Estadísticas">
+                        <StackPanel Spacing="4"><FontIcon Glyph="&#xE9D9;" /><TextBlock Text="Estadísticas" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Together">
+                        <StackPanel Spacing="4"><SymbolIcon Symbol="Contact" /><TextBlock Text="Together" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                    <Button x:Name="MixNav" Tag="mix" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Mezclador">
+                        <StackPanel Spacing="4"><SymbolIcon Symbol="Edit" /><TextBlock Text="Mezclador" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                    </Button>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Column="1" Margin="4,0,8,0">
                 <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="#140E11">
                     <StackPanel Padding="24" Spacing="20">
                         <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
@@ -444,7 +470,7 @@
         </ScrollViewer>
 
             </Grid>
-        </NavigationView>
+        </Grid>
         <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <Grid Padding="24,14" ColumnSpacing="20">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

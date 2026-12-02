@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         AcrylicSetting.IsOn = preferences.Acrylic;
         CompactSetting.IsOn = preferences.Compact;
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
-        Shell.IsPaneOpen = !preferences.Compact;
+        Shell.Width = preferences.Compact ? 100 : 150;
         ApplyAcrylic();
         SettingsBuild.Text = $"Espresso {App.Version} · Canal {UpdateBuild ?? "estable"}";
         SettingsSections.SelectedIndex = 0;
@@ -103,4 +103,12 @@ public sealed partial class MainWindow
     }
 
     private void CloseSettingsClick(object sender, RoutedEventArgs args) => ShowHome();
+
+    private void ToggleRailClick(object sender, RoutedEventArgs args) => Shell.Width = Shell.Width == 100 ? 150 : 100;
+
+    private void AccountIntegrationsClick(object sender, RoutedEventArgs args)
+    {
+        AccountFlyout.Hide();
+        ConfigureSonovaultClick(sender, args);
+    }
 }

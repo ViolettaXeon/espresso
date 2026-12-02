@@ -7,9 +7,9 @@ namespace Empalme.Windows;
 
 public sealed partial class MainWindow
 {
-    private void ShellItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    private void ShellItemClick(object sender, RoutedEventArgs args)
     {
-        if (busy || args.InvokedItemContainer is not NavigationViewItem item) return;
+        if (busy || sender is not Button item) return;
         switch (item.Tag as string)
         {
             case "home": ShowHome(); break;
@@ -21,8 +21,6 @@ public sealed partial class MainWindow
                 else if (playlist.Count == 0) ShowEditor();
                 else Status.Text = "Agrega otra canción para preparar una transición.";
                 break;
-            case "open": OpenClick(sender, new RoutedEventArgs()); break;
-            case "settings": ShowSettings(); break;
         }
         SyncShell();
     }
@@ -40,8 +38,13 @@ public sealed partial class MainWindow
     private void SyncShell()
     {
         if (Shell is null || HomePlaylistTitle is null || TransportPlay is null) return;
-        Shell.SelectedItem = SettingsView.Visibility == Visibility.Visible ? SettingsNav : OnlineView.Visibility == Visibility.Visible && onlineMode == "search" ? null : HomeView.Visibility == Visibility.Visible ? HomeNav :
-            Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav : LibraryNav;
+        var active = HomeView.Visibility == Visibility.Visible ? HomeNav :
+            Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav :
+            SettingsView.Visibility == Visibility.Visible || (OnlineView.Visibility == Visibility.Visible && onlineMode == "search")
+                ? null : LibraryNav;
+        foreach (var button in new[] { HomeNav, LibraryNav, MixNav })
+            button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(button == active
+                ? global::Windows.UI.Color.FromArgb(255, 83, 55, 74) : Microsoft.UI.Colors.Transparent);
         Shell.IsEnabled = !busy;
         GlobalSearch.IsEnabled = !busy;
         OnlineAddAll.Visibility = onlineMode is "search" or "collection" && onlineEntries.Any(x => x.IsSong) ? Visibility.Visible : Visibility.Collapsed;
