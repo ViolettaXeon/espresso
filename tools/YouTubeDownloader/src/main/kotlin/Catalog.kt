@@ -85,12 +85,13 @@ internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray 
             .distinctBy { it.id }.take(30).map(Result::json).toList())
     }
     if (args.firstOrNull() == "--search") {
-        val filter = searchFilters[args.getOrNull(1)] ?: error("Invalid search kind")
+        val kind = args.getOrNull(1) ?: error("Missing search kind")
+        val filter = if (kind == "all") null else searchFilters[kind] ?: error("Invalid search kind")
         val query = args.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 }
             ?: error("Invalid search")
         val response = client.search(model, query = query, params = filter, setLogin = false)
         check(response.status.value == 200)
-        return parseCatalogResponse(response.bodyAsText(), args[1])
+        return parseCatalogResponse(response.bodyAsText(), kind)
     }
 
     if (args.firstOrNull() == "--artist") {
@@ -125,11 +126,17 @@ internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray 
 }
 
 internal fun parseCatalogResponse(body: String, kind: String): JsonArray {
-    require(kind in searchFilters)
+    require(kind == "all" || kind in searchFilters)
     val root = Json.parseToJsonElement(body)
     check(root.get("error") == null)
     val rows = root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
-    return JsonArray(rows.mapNotNull { parseRow(it, kind) }.distinctBy { it.id }.take(100).map(Result::json).toList())
+    return JsonArray(rows.mapNotNull { row ->
+        if (kind != "all") parseRow(row, kind) else {
+            val mediaType = row.valuesOf("musicVideoType").firstOrNull().text()
+            val audioKind = if (mediaType in setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC")) "video" else "song"
+            parseRow(row, "artist") ?: parseRow(row, "album") ?: parseRow(row, "playlist") ?: parseRow(row, audioKind)
+        }
+    }.distinctBy { it.id }.take(100).map(Result::json).toList())
 }
 
 internal fun parseArtistResponse(body: String): JsonArray {

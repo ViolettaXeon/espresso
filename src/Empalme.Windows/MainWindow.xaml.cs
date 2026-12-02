@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
         Legend.Inlines.Add(new Run { Text = "━ Filtro    ", Foreground = TimelineDrawing.Filter });
         Legend.Inlines.Add(new Run { Text = "━ Efecto", Foreground = TimelineDrawing.Effect });
         fillingSearch = true;
-        SearchFilters.ItemsSource = new[] { "Canciones", "Videos", "Playlists", "Álbumes", "Artistas" };
+        SearchFilters.ItemsSource = new[] { "Todo", "Canciones", "Videos", "Playlists", "Álbumes", "Artistas" };
         SearchFilters.SelectedIndex = 0;
         fillingSearch = false;
         foreach (var mood in new[] { "Relax", "Dormir", "Triste", "Amor", "Energía", "Sentirse bien", "Fiesta", "Entrenamiento", "Concentración" })

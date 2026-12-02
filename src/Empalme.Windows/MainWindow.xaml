@@ -114,7 +114,21 @@
                 </ScrollViewer>
                 <Grid x:Name="OnlineView" Visibility="Collapsed" Padding="24" RowSpacing="16" Background="#140E11">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                    <RadioButtons x:Name="SearchFilters" MaxColumns="5" SelectionChanged="SearchFilterChanged" />
+                    <ListBox x:Name="SearchFilters" SelectionMode="Single" SelectionChanged="SearchFilterChanged"
+                             Background="Transparent" BorderThickness="0" AutomationProperties.Name="Tipo de resultado"
+                             ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="14,7" />
+                                <Setter Property="MinHeight" Value="32" />
+                                <Setter Property="CornerRadius" Value="16" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
                     <StackPanel Grid.Row="1" Spacing="6">
                         <TextBlock x:Name="OnlineTitle" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
                         <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />

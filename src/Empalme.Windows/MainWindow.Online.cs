@@ -8,7 +8,7 @@ namespace Empalme.Windows;
 
 public sealed partial class MainWindow
 {
-    private readonly string[] searchKinds = ["song", "video", "playlist", "album", "artist"];
+    private readonly string[] searchKinds = ["all", "song", "video", "playlist", "album", "artist"];
     private string onlineMode = "search";
     private bool fillingSearch;
     private YouTubeCatalogEntry[] onlineEntries = [];
@@ -63,8 +63,9 @@ public sealed partial class MainWindow
             else if (YouTubeDownload.CollectionId(query) is { } id)
                 results = await YouTubeDownload.CatalogAsync(id, "song", true, timeout.Token);
             else
-                results = await YouTubeDownload.CatalogAsync(query, searchKinds[Math.Clamp(SearchFilters.SelectedIndex, 0, 4)], false, timeout.Token);
+                results = await YouTubeDownload.CatalogAsync(query, searchKinds[Math.Clamp(SearchFilters.SelectedIndex, 0, searchKinds.Length - 1)], false, timeout.Token);
             FillOnline(results);
+            if (results.Length > 0 && SearchFilters.SelectedIndex == 0) OnlineTitle.Text = "Mejores resultados";
             OnlineDescription.Text = results.Length == 0 ? "No se encontraron resultados para esta búsqueda." : $"{results.Length} resultados · {query}";
         }
         catch (Exception error) { OnlineDescription.Text = error is OperationCanceledException ? "La búsqueda tardó demasiado. Vuelve a intentarlo." : error.Message; }
@@ -217,7 +218,7 @@ public sealed partial class MainWindow
         if (busy || sender is not Button { Tag: string query }) return;
         fillingSearch = true;
         GlobalSearch.Text = query;
-        SearchFilters.SelectedIndex = 2;
+        SearchFilters.SelectedIndex = Array.IndexOf(searchKinds, "playlist");
         fillingSearch = false;
         await SearchOnlineAsync();
     }
