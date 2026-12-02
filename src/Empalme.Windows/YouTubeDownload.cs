@@ -55,6 +55,15 @@ internal static partial class YouTubeDownload
             .ToArray();
     }
 
+    internal static async Task<YouTubeCatalogEntry[]> ChartsAsync(CancellationToken token)
+    {
+        var output = await RunHelperAsync(["--charts"], "No se pudieron consultar las tendencias públicas.", token);
+        return (JsonSerializer.Deserialize<YouTubeCatalogEntry[]>(output, JsonOptions) ?? [])
+            .Where(row => row is not null && !string.IsNullOrWhiteSpace(row.Title) &&
+                (row.IsSong || row.Kind == "playlist" && row.Id is not null && CollectionPattern().IsMatch(row.Id)))
+            .ToArray();
+    }
+
     public static string? VideoId(string input)
     {
         if (!Uri.TryCreate(input.Trim(), UriKind.Absolute, out var uri) ||

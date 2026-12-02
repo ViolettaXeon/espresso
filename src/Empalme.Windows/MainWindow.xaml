@@ -93,8 +93,8 @@
                             <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" /></ItemsPanelTemplate></GridView.ItemsPanel>
                         </GridView>
                         <StackPanel Spacing="10">
-                            <TextBlock Text="Descubrir música" FontSize="24" FontWeight="SemiBold" Foreground="#F0B5CF" />
-                            <Button x:Name="LoadDiscoveryButton" Content="Explorar playlists y videos" Click="LoadDiscoveryClick" CornerRadius="18" />
+                            <TextBlock Text="Tendencias" FontSize="24" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                            <Button x:Name="LoadDiscoveryButton" Content="Actualizar tendencias" Click="LoadDiscoveryClick" CornerRadius="18" />
                             <TextBlock x:Name="DiscoveryStatus" TextWrapping="Wrap" Opacity="0.7" />
                             <StackPanel x:Name="DiscoveryShelves" Spacing="18" />
                         </StackPanel>

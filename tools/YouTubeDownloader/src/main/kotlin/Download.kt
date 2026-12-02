@@ -32,8 +32,7 @@ fun main(args: Array<String>) {
         println("Espresso YouTube Downloader 1.0")
         return
     }
-    val catalogRequest = args.firstOrNull() in setOf("--search", "--browse", "--artist", "--library", "--private-browse")
-    if (!catalogRequest && (args.size != 2 || !Regex("[A-Za-z0-9_-]{11}").matches(args[0]))) exitProcess(2)
+    val catalogRequest = args.firstOrNull() in setOf("--search", "--browse", "--artist", "--library", "--private-browse", "--charts")
     try {
         runBlocking {
             HttpClient(OkHttp) {

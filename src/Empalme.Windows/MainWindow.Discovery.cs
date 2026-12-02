@@ -5,49 +5,44 @@ namespace Empalme.Windows;
 
 public sealed partial class MainWindow
 {
-    private async void LoadDiscoveryClick(object sender, RoutedEventArgs args)
+    private bool loadingCharts;
+    private bool chartsLoaded;
+
+    private async void LoadDiscoveryClick(object sender, RoutedEventArgs args) => await LoadChartsAsync();
+
+    private async Task LoadChartsAsync()
     {
+        if (loadingCharts) return;
+        loadingCharts = true;
         LoadDiscoveryButton.IsEnabled = false;
-        DiscoveryStatus.Text = "Cargando música de YouTube Music…";
+        DiscoveryStatus.Text = "Cargando tendencias de YouTube Music…";
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            var sections = await Task.WhenAll(
-                DiscoverAsync("Mezclas y playlists", "mix musical", "playlist", timeout.Token),
-                DiscoverAsync("Videos musicales", "videos musicales", "video", timeout.Token),
-                DiscoverAsync("Ánimo y géneros", "playlist música energía relax", "playlist", timeout.Token));
-
+            var items = await YouTubeDownload.ChartsAsync(timeout.Token);
             if (updateCancellation.IsCancellationRequested) return;
-            var available = sections.Where(section => section.Items.Length > 0).ToArray();
-            if (available.Length > 0)
+
+            var charts = items.Where(item => item.Kind == "playlist").ToArray();
+            var tracks = items.Where(item => item.IsSong).ToArray();
+            if (items.Length > 0)
             {
                 DiscoveryShelves.Children.Clear();
-                foreach (var section in available)
-                    DiscoveryShelves.Children.Add(BuildDiscoveryShelf(section.Title, section.Items));
-                LoadDiscoveryButton.Content = "Actualizar descubrimiento";
+                if (charts.Length > 0) DiscoveryShelves.Children.Add(BuildDiscoveryShelf("Listas de popularidad", charts));
+                if (tracks.Length > 0) DiscoveryShelves.Children.Add(BuildDiscoveryShelf("Música en tendencia", tracks));
+                chartsLoaded = true;
             }
-            DiscoveryStatus.Text = available.Length == 0
-                ? "No se pudo cargar música. Comprueba tu conexión y vuelve a intentarlo."
-                : available.Length < sections.Length ? "Algunas secciones no están disponibles." : "";
+            DiscoveryStatus.Text = items.Length == 0 ? "YouTube Music no devolvió tendencias disponibles." : "";
+        }
+        catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            DiscoveryStatus.Text = "No se pudieron cargar las tendencias. Puedes volver a intentarlo.";
         }
         finally
         {
+            loadingCharts = false;
             if (!updateCancellation.IsCancellationRequested) LoadDiscoveryButton.IsEnabled = true;
-        }
-    }
-
-    private static async Task<(string Title, YouTubeCatalogEntry[] Items)> DiscoverAsync(
-        string title, string query, string kind, CancellationToken token)
-    {
-        try
-        {
-            var items = await YouTubeDownload.CatalogAsync(query, kind, false, token);
-            return (title, items.Take(10).ToArray());
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            return (title, []);
         }
     }
 

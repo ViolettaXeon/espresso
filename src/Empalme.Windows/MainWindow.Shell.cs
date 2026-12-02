@@ -39,6 +39,7 @@ public sealed partial class MainWindow
         HidePages();
         HomeView.Visibility = Visibility.Visible;
         Refresh();
+        if (!chartsLoaded) _ = LoadChartsAsync();
     }
 
     private void SyncShell()

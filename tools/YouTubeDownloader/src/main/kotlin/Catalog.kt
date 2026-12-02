@@ -75,6 +75,15 @@ private fun parseRow(row: JsonElement, kind: String): Result? {
 
 internal suspend fun catalog(client: InnerTube, args: Array<String>): JsonArray {
     val model = YouTubeClient.WEB_REMIX
+    if (args.firstOrNull() == "--charts") {
+        val response = client.browse(model, browseId = "FEmusic_charts", setLogin = false)
+        check(response.status.value == 200)
+        val root = Json.parseToJsonElement(response.bodyAsText())
+        check(root.get("error") == null)
+        val rows = root.valuesOf("musicResponsiveListItemRenderer") + root.valuesOf("musicTwoRowItemRenderer")
+        return JsonArray(rows.mapNotNull { parseRow(it, "playlist") ?: parseRow(it, "video") }
+            .distinctBy { it.id }.take(30).map(Result::json).toList())
+    }
     if (args.firstOrNull() == "--search") {
         val filter = searchFilters[args.getOrNull(1)] ?: error("Invalid search kind")
         val query = args.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 }
