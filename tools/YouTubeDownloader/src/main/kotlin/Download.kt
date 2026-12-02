@@ -33,6 +33,7 @@ fun main(args: Array<String>) {
         return
     }
     val catalogRequest = args.firstOrNull() in setOf("--search", "--browse", "--artist", "--library", "--private-browse", "--charts")
+    if (!catalogRequest && (args.size != 2 || !Regex("[A-Za-z0-9_-]{11}").matches(args[0]))) exitProcess(2)
     try {
         runBlocking {
             HttpClient(OkHttp) {
