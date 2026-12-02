@@ -92,6 +92,12 @@
                         <GridView x:Name="HomeCards" SelectionMode="None" IsItemClickEnabled="False" HorizontalAlignment="Stretch">
                             <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" /></ItemsPanelTemplate></GridView.ItemsPanel>
                         </GridView>
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Descubrir música" FontSize="24" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                            <Button x:Name="LoadDiscoveryButton" Content="Explorar playlists y videos" Click="LoadDiscoveryClick" CornerRadius="18" />
+                            <TextBlock x:Name="DiscoveryStatus" TextWrapping="Wrap" Opacity="0.7" />
+                            <StackPanel x:Name="DiscoveryShelves" Spacing="18" />
+                        </StackPanel>
                         <Border Padding="20" CornerRadius="18" Background="#302128">
                             <StackPanel Spacing="10">
                                 <TextBlock Text="Tu mezcla en Espresso" FontSize="20" FontWeight="SemiBold" />
@@ -336,18 +342,21 @@
         </NavigationView>
         <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <Grid Padding="24,14" ColumnSpacing="20">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="150" /></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                     <TextBlock x:Name="NowPlayingTitle" Text="Espresso" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     <TextBlock x:Name="NowPlayingDetail" Text="Elige una canción para empezar" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Button x:Name="TransportPlay" Click="TransportPlayClick" CornerRadius="24" Width="48" Height="48" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="Reproducir o pausar">
-                        <SymbolIcon x:Name="TransportIcon" Symbol="Play" />
+                    <Button x:Name="TransportPlay" Click="TransportPlayClick" CornerRadius="24" MinWidth="128" Height="42" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="Reproducir o pausar">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <SymbolIcon x:Name="TransportIcon" Symbol="Play" />
+                            <TextBlock x:Name="TransportLabel" Text="Reproducir" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button x:Name="PlaylistStopButton" Click="StopClick" AutomationProperties.Name="Detener reproducción"><SymbolIcon Symbol="Stop" /></Button>
                 </StackPanel>
-                <Slider x:Name="MasterVolume" Grid.Column="2" Minimum="0" Maximum="100" Value="80" ValueChanged="MasterVolumeChanged" VerticalAlignment="Center" Header="Volumen" AutomationProperties.Name="Volumen de salida" />
+                <Slider x:Name="MasterVolume" Grid.Column="2" Width="140" HorizontalAlignment="Right" Minimum="0" Maximum="100" Value="80" ValueChanged="MasterVolumeChanged" VerticalAlignment="Center" Header="Volumen" AutomationProperties.Name="Volumen de salida" />
             </Grid>
         </Border>
         <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">

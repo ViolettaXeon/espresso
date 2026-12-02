@@ -55,6 +55,7 @@ public sealed partial class MainWindow
         HomePlaylistInfo.Text = playlist.Count == 0 ? "Prepara tu primera mezcla con canciones locales o de YouTube Music." :
             $"{playlist.Count} canciones · {Math.Max(0, playlist.Count - 1)} transiciones";
         TransportIcon.Symbol = player?.PlaybackState == PlaybackState.Playing ? Symbol.Pause : Symbol.Play;
+        TransportLabel.Text = player?.PlaybackState == PlaybackState.Playing ? "Pausar" : "Reproducir";
         TransportPlay.IsEnabled = !busy && previewTask is null && (player is not null || playlist.Count > 0 || (trackA is not null && trackB is not null));
         PlaylistStopButton.IsEnabled = player is not null || previewTask is not null;
         if (player is null)
