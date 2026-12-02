@@ -27,13 +27,11 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-            <Grid Padding="24,12" ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <StackPanel>
+            <TitleBar x:Name="EspressoTitleBar" MinHeight="48" Background="#21171B">
+                <TitleBar.LeftHeader>
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button AutomationProperties.Name="Cuenta y configuración" ToolTipService.ToolTip="Cuenta y configuración">
+                    <Button Background="Transparent" BorderThickness="0" AutomationProperties.Name="Cuenta y configuración" ToolTipService.ToolTip="Cuenta y configuración">
                         <SymbolIcon Symbol="Contact" />
                         <Button.Flyout>
                             <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedLeft" Opening="AccountFlyoutOpening">
@@ -64,13 +62,22 @@
                             </Flyout>
                         </Button.Flyout>
                     </Button>
-                    <Button Click="RefreshLibraryClick" AutomationProperties.Name="Sincronizar biblioteca" ToolTipService.ToolTip="Sincronizar biblioteca"><SymbolIcon Symbol="Refresh" /></Button>
+                    <Button Background="Transparent" BorderThickness="0" Click="RefreshLibraryClick" AutomationProperties.Name="Sincronizar biblioteca" ToolTipService.ToolTip="Sincronizar biblioteca"><SymbolIcon Symbol="Refresh" /></Button>
                 </StackPanel>
-                <AutoSuggestBox x:Name="GlobalSearch" Grid.Column="1" PlaceholderText="Buscar música…" QueryIcon="Find"
-                                QuerySubmitted="GlobalSearchSubmitted" MaxWidth="440" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="20">
+                </TitleBar.LeftHeader>
+                <TitleBar.Content>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                <AutoSuggestBox x:Name="GlobalSearch" PlaceholderText="Buscar música…" QueryIcon="Find"
+                                QuerySubmitted="GlobalSearchSubmitted" Width="340" MaxWidth="340" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="20">
                     <AutoSuggestBox.KeyboardAccelerators><KeyboardAccelerator Key="K" Modifiers="Control" Invoked="FocusSearch" /></AutoSuggestBox.KeyboardAccelerators>
                 </AutoSuggestBox>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                        <Border Background="#362932" CornerRadius="8" Padding="7,3" VerticalAlignment="Center">
+                            <TextBlock Text="Ctrl+K" FontSize="11" Opacity="0.8" />
+                        </Border>
+                    </StackPanel>
+                </TitleBar.Content>
+            </TitleBar>
+                <StackPanel HorizontalAlignment="Right" Margin="0,4,12,4" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PlaylistNav" Content="Playlist" Click="PlaylistClick" />
                     <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
                     <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
@@ -89,8 +96,7 @@
                         </Button.Flyout>
                     </Button>
                 </StackPanel>
-            </Grid>
-        </Border>
+        </StackPanel>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

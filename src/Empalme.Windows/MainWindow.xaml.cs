@@ -33,6 +33,15 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = $"Espresso {App.Version}";
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(EspressoTitleBar);
+            AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+            AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+            AppWindow.TitleBar.ButtonForegroundColor = Microsoft.UI.Colors.White;
+            AppWindow.TitleBar.ButtonInactiveForegroundColor = Microsoft.UI.Colors.LightGray;
+        }
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Espresso.ico"));
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
