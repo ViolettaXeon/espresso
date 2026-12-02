@@ -71,7 +71,8 @@ public sealed partial class MainWindow : Window
         ShowHome();
         savedProject = SerializeProject();
         Status.Text = "Agrega archivos locales para preparar tu playlist.";
-        _ = CheckUpdateAsync();
+        LoadWindowSettings();
+        if (AutoUpdateSetting.IsOn) _ = CheckUpdateAsync();
     }
 
     private void Refresh()

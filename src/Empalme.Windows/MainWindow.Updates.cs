@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     private readonly CancellationTokenSource updateCancellation = new();
     private DispatcherTimer? updateTimer;
 
+    private static string? UpdateBuild { get; } = typeof(App).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .SingleOrDefault(attribute => attribute.Key == "MidnightlyBuild") is { } metadata ? $"midnightly-{metadata.Value}" : null;
+
     private bool checkingUpdate;
 
     private async void CheckForUpdatesClick(object sender, RoutedEventArgs args) => await CheckUpdateAsync(true);
@@ -31,8 +34,7 @@ public sealed partial class MainWindow
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Espresso/" + App.Version);
             var token = updateCancellation.Token;
-            var build = typeof(App).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .SingleOrDefault(attribute => attribute.Key == "MidnightlyBuild")?.Value;
+            var build = UpdateBuild is { } channel ? channel["midnightly-".Length..] : null;
             var midnightly = build is not null;
             if (midnightly && !int.TryParse(build, out _))
                 throw new InvalidDataException("Identificador midnightly inválido.");

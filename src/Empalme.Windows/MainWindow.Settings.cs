@@ -1,4 +1,7 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using System.Text.Json;
 
 namespace Empalme.Windows;
 
@@ -26,9 +29,78 @@ public sealed partial class MainWindow
     {
         HidePages();
         SettingsView.Visibility = Visibility.Visible;
+        if (SettingsSections.SelectedItem is null) SettingsSections.SelectedIndex = 0;
         Refresh();
     }
 
     private void LibraryBackClick(object sender, RoutedEventArgs args) => ShowMusicLibrary();
 
+
+    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true);
+    private bool settingsReady;
+    private static string WindowSettingsPath => Path.Combine(YouTubeSession.DataFolder, "window-settings.json");
+
+    private void LoadWindowSettings()
+    {
+        var preferences = new WindowSettings();
+        try
+        {
+            if (File.Exists(WindowSettingsPath))
+                preferences = JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(WindowSettingsPath)) ?? preferences;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            App.WriteError("settings.log", "Cargar configuración", error);
+        }
+        AcrylicSetting.IsOn = preferences.Acrylic;
+        CompactSetting.IsOn = preferences.Compact;
+        AutoUpdateSetting.IsOn = preferences.AutoUpdate;
+        Shell.IsPaneOpen = !preferences.Compact;
+        ApplyAcrylic();
+        SettingsBuild.Text = $"Espresso {App.Version} · Canal {UpdateBuild ?? "estable"}";
+        SettingsSections.SelectedIndex = 0;
+        settingsReady = true;
+    }
+
+    private void ApplyAcrylic() => SystemBackdrop = AcrylicSetting.IsOn ? new DesktopAcrylicBackdrop() : null;
+
+    private void AppearanceSettingChanged(object sender, RoutedEventArgs args)
+    {
+        if (!settingsReady) return;
+        ApplyAcrylic();
+        try
+        {
+            Directory.CreateDirectory(YouTubeSession.DataFolder);
+            var temporary = WindowSettingsPath + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn)));
+            File.Move(temporary, WindowSettingsPath, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            App.WriteError("settings.log", "Guardar configuración", error);
+            Status.Text = "No se pudo guardar la configuración.";
+        }
+    }
+
+    private void SettingsSearchChanged(object sender, TextChangedEventArgs args)
+    {
+        if (SettingsSections is null) return;
+        var query = SettingsSearch.Text.Trim();
+        foreach (var item in SettingsSections.Items.OfType<ListBoxItem>())
+            item.Visibility = ((string)item.Content).Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SettingsSectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (AppearanceSettings is null || UpdateSettings is null ||
+            SettingsSections.SelectedItem is not ListBoxItem item) return;
+        var updates = item.Tag as string == "updates";
+        SettingsTitle.Text = updates ? "Actualizaciones" : "Apariencia";
+        AppearanceSettings.Visibility = updates ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSettings.Visibility = updates ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CloseSettingsClick(object sender, RoutedEventArgs args) => ShowHome();
 }

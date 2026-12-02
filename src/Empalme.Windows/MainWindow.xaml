@@ -78,6 +78,7 @@
                                 <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
                                 <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Configurar Sonovault…" Click="ConfigureSonovaultClick" />
                                 <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
                             </MenuFlyout>
                         </Button.Flyout>
@@ -175,17 +176,59 @@
                     </ScrollViewer>
                     <Button Grid.Row="2" HorizontalAlignment="Right" CornerRadius="20" Padding="18,10" Content="+ Nueva lista de reproducción" Click="NewClick" Style="{StaticResource AccentButtonStyle}" />
                 </Grid>
-                <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" Background="#140E11">
-                    <StackPanel MaxWidth="720" HorizontalAlignment="Left" Padding="24" Spacing="16">
-                        <TextBlock Text="Configuración" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
-                        <TextBlock Text="Integraciones" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <Button Click="ConfigureSonovaultClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12">
-                            <StackPanel Spacing="4"><TextBlock Text="Sonovault" FontWeight="SemiBold" /><TextBlock Text="Configurar la consulta de BPM" /></StackPanel>
-                        </Button>
-                        <TextBlock Text="Aplicación" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <Button Content="Buscar actualizaciones" Click="CheckForUpdatesClick" Padding="16" CornerRadius="12" />
-                    </StackPanel>
-                </ScrollViewer>
+                <Grid x:Name="SettingsView" Visibility="Collapsed" Margin="12" Padding="18" Background="#19131B" CornerRadius="18" ColumnSpacing="20">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="220" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <ScrollViewer>
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="Configuración" FontSize="22" FontWeight="SemiBold" />
+                            <TextBox x:Name="SettingsSearch" PlaceholderText="Buscar ajustes" TextChanged="SettingsSearchChanged" />
+                            <ListBox x:Name="SettingsSections" Background="Transparent" BorderThickness="0" SelectionChanged="SettingsSectionChanged">
+                                <ListBoxItem Content="Apariencia" Tag="appearance" />
+                                <ListBoxItem Content="Contenido" IsEnabled="False" />
+                                <ListBoxItem Content="Reproductor y sonido" IsEnabled="False" />
+                                <ListBoxItem Content="Letras" IsEnabled="False" />
+                                <ListBoxItem Content="Privacidad" IsEnabled="False" />
+                                <ListBoxItem Content="Almacenamiento" IsEnabled="False" />
+                                <ListBoxItem Content="Copia de seguridad" IsEnabled="False" />
+                                <ListBoxItem Content="Actualizaciones" Tag="updates" />
+                                <ListBoxItem Content="Acerca de" IsEnabled="False" />
+                            </ListBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1" RowSpacing="16">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <Grid>
+                            <TextBlock x:Name="SettingsTitle" Text="Apariencia" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                            <Button HorizontalAlignment="Right" Click="CloseSettingsClick" AutomationProperties.Name="Cerrar configuración"><SymbolIcon Symbol="Cancel" /></Button>
+                        </Grid>
+                        <ScrollViewer Grid.Row="1">
+                            <StackPanel Spacing="10">
+                                <StackPanel x:Name="AppearanceSettings" Spacing="8">
+                                    <TextBlock Text="Ventana y navegación" FontWeight="SemiBold" />
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <ToggleSwitch x:Name="AcrylicSetting" Header="Fondo Acrylic" Toggled="AppearanceSettingChanged" />
+                                    </Border>
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <ToggleSwitch x:Name="CompactSetting" Header="Barra lateral compacta al iniciar" Toggled="AppearanceSettingChanged" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel x:Name="UpdateSettings" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock Text="General" FontWeight="SemiBold" />
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <ToggleSwitch x:Name="AutoUpdateSetting" Header="Buscar actualizaciones al iniciar" Toggled="AppearanceSettingChanged" />
+                                    </Border>
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <StackPanel Spacing="8">
+                                            <TextBlock x:Name="SettingsBuild" TextWrapping="Wrap" />
+                                            <Button Content="Buscar actualizaciones" Click="CheckForUpdatesClick" />
+                                            <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
         <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
