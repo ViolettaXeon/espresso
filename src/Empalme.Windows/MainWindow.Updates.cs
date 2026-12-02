@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Empalme.Windows;
 
@@ -28,6 +29,7 @@ public sealed partial class MainWindow
             if (manual) Status.Text = updateTimer is not null ? "Hay una actualización preparada. Guarda los cambios y detén la reproducción para instalarla." : "Ya se está comprobando o descargando una actualización.";
             return;
         }
+        Window? downloadWindow = null;
         checkingUpdate = true;
         UpdateChannelSetting.IsEnabled = false;
         UpdateCheckState.Text = "Buscando actualizaciones…";
@@ -86,6 +88,20 @@ public sealed partial class MainWindow
             var stage = Path.Combine(cache, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             var zip = Path.Combine(stage, name);
+            var details = new TextBlock { Text = "Conectando con GitHub…", TextWrapping = TextWrapping.Wrap };
+            var progress = new ProgressBar { Maximum = 100, IsIndeterminate = true };
+            if (manual || UpdateNoticeSetting.IsOn)
+            {
+                var content = new StackPanel { Padding = new Thickness(22), Spacing = 14 };
+                content.Children.Add(new TextBlock { Text = $"Descargando Espresso {tag}", FontSize = 20 });
+                content.Children.Add(details);
+                content.Children.Add(progress);
+                downloadWindow = new Window { Title = "Actualización de Espresso", Content = content };
+                downloadWindow.AppWindow.Resize(new global::Windows.Graphics.SizeInt32(520, 210));
+                downloadWindow.Closed += (_, _) => downloadWindow = null;
+                downloadWindow.Activate();
+            }
+            var lastReport = Stopwatch.StartNew();
             using (var download = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token))
             {
                 download.EnsureSuccessStatusCode();
@@ -99,9 +115,17 @@ public sealed partial class MainWindow
                     total += count;
                     if (total > expectedSize) throw new InvalidDataException("Tamaño de actualización incorrecto.");
                     await output.WriteAsync(buffer.AsMemory(0, count), token);
+                    if (downloadWindow is not null && (lastReport.ElapsedMilliseconds >= 125 || total == expectedSize))
+                    {
+                        progress.IsIndeterminate = false;
+                        progress.Value = 100.0 * total / expectedSize;
+                        details.Text = $"{progress.Value:0}% · {total / 1048576.0:0.0} de {expectedSize / 1048576.0:0.0} MiB";
+                        lastReport.Restart();
+                    }
                 }
                 if (total != expectedSize) throw new InvalidDataException("Actualización incompleta.");
             }
+            if (downloadWindow is not null) { progress.IsIndeterminate = true; details.Text = "Verificando SHA-256…"; }
             await using (var file = File.OpenRead(zip))
                 if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(digest[7..], StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("SHA-256 de actualización incorrecto.");
@@ -133,6 +157,7 @@ public sealed partial class MainWindow
         catch (Exception error) { App.WriteError("update.log", "Comprobar actualización", error); if (manual) Status.Text = "No se pudo comprobar la actualización. Intenta más tarde."; }
         finally
         {
+            downloadWindow?.Close();
             checkingUpdate = false;
             UpdateChannelSetting.IsEnabled = true;
             if (updateTimer is null && UpdateCheckState.Text != "Espresso está actualizado")

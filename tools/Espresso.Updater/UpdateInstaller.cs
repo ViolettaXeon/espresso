@@ -2,12 +2,13 @@ using System.IO.Compression;
 
 public static class UpdateInstaller
 {
-    public static void Apply(string root, string zip, string tag)
+    public static void Apply(string root, string zip, string tag, Action<string, int, int>? progress = null)
     {
         var stage = Path.GetDirectoryName(zip)!;
         var changed = new List<(string Target, string? Backup)>();
         try
         {
+            progress?.Invoke("Extrayendo el paquete…", 0, 0);
             var unpack = Path.Combine(stage, "unpacked");
             ZipFile.ExtractToDirectory(zip, unpack);
             var source = Path.Combine(unpack, "Espresso-" + tag + "-win-x64");
@@ -22,6 +23,7 @@ public static class UpdateInstaller
             var files = incoming.Concat(previous).Append("Espresso-files.txt").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var file in files) { SafePath(root, file); SafePath(source, file); }
             using var installLock = new FileStream(Path.Combine(root, ".espresso-update.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            var completed = 0;
             foreach (var relative in files)
             {
                 var target = SafePath(root, relative);
@@ -40,10 +42,12 @@ public static class UpdateInstaller
                     File.Copy(from, target, true);
                 }
                 else File.Delete(target);
+                progress?.Invoke($"{(File.Exists(from) ? "Instalado" : "Retirado")}: {relative}", ++completed, files.Length);
             }
         }
         catch (Exception error)
         {
+            progress?.Invoke("Restaurando los archivos anteriores…", 0, 0);
             var errors = new List<string> { error.ToString() };
             foreach (var (target, backup) in changed.AsEnumerable().Reverse())
                 try { if (backup is null) File.Delete(target); else File.Copy(backup, target, true); }
