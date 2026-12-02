@@ -156,6 +156,25 @@
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
                     </ListView>
                 </Grid>
+                <Grid x:Name="LibraryView" Visibility="Collapsed" Background="#160F15" CornerRadius="16" Margin="8" Padding="18" RowSpacing="14">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ComboBox x:Name="LibraryOrder" SelectedIndex="0" SelectionChanged="LibraryOrderChanged" AutomationProperties.Name="Orden de biblioteca">
+                            <ComboBoxItem Content="Colecciones primero" /><ComboBoxItem Content="Nombre (A–Z)" />
+                        </ComboBox>
+                        <TextBox x:Name="LibrarySearch" Grid.Column="1" PlaceholderText="Buscar en biblioteca" TextChanged="LibrarySearchChanged" />
+                        <ToggleButton x:Name="LibraryGridMode" Grid.Column="2" Content="Cuadrícula" Click="LibraryGridChanged" />
+                    </Grid>
+                    <ScrollViewer Grid.Row="1">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="LibraryEmpty" Text="No hay colecciones que coincidan." Visibility="Collapsed" />
+                            <StackPanel x:Name="LibraryRows" Spacing="4" />
+                            <GridView x:Name="LibraryTiles" SelectionMode="None" Visibility="Collapsed" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Button Grid.Row="2" HorizontalAlignment="Right" CornerRadius="20" Padding="18,10" Content="+ Nueva lista de reproducción" Click="NewClick" Style="{StaticResource AccentButtonStyle}" />
+                </Grid>
                 <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" Background="#140E11">
                     <StackPanel MaxWidth="720" HorizontalAlignment="Left" Padding="24" Spacing="16">
                         <TextBlock Text="Configuración" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
