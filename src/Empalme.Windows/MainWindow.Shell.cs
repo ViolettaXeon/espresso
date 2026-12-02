@@ -14,9 +14,6 @@ public sealed partial class MainWindow
         {
             case "home": ShowHome(); break;
             case "library": ShowMusicLibrary(); break;
-            case "account": AccountClick(sender, new RoutedEventArgs()); break;
-            case "downloads": ShowLocalLibrary(false); break;
-            case "cache": ShowLocalLibrary(true); break;
             case "mix":
                 if (playlistPlayback is not null) { Status.Text = "Detén la reproducción para editar una transición."; break; }
                 if (playlist.Count >= 2)
@@ -24,10 +21,8 @@ public sealed partial class MainWindow
                 else if (playlist.Count == 0) ShowEditor();
                 else Status.Text = "Agrega otra canción para preparar una transición.";
                 break;
-            case "search": OpenCatalogClick(sender, new RoutedEventArgs()); break;
-            case "download": DownloadSongClick(sender, new RoutedEventArgs()); break;
             case "open": OpenClick(sender, new RoutedEventArgs()); break;
-            case "settings": ConfigureSonovaultClick(sender, new RoutedEventArgs()); break;
+            case "settings": ShowSettings(); break;
         }
         SyncShell();
     }
@@ -45,7 +40,7 @@ public sealed partial class MainWindow
     private void SyncShell()
     {
         if (Shell is null || HomePlaylistTitle is null || TransportPlay is null) return;
-        Shell.SelectedItem = OnlineView.Visibility == Visibility.Visible && onlineMode == "search" ? SearchNav : HomeView.Visibility == Visibility.Visible ? HomeNav :
+        Shell.SelectedItem = SettingsView.Visibility == Visibility.Visible ? SettingsNav : OnlineView.Visibility == Visibility.Visible && onlineMode == "search" ? null : HomeView.Visibility == Visibility.Visible ? HomeNav :
             Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav : LibraryNav;
         Shell.IsEnabled = !busy;
         GlobalSearch.IsEnabled = !busy;

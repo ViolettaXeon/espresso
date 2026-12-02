@@ -39,7 +39,7 @@ Elige **Segundos** en el menú de compases para escribir una duración exacta. L
 
 ## Consultar BPM con Sonovault
 
-En **… → Configurar Sonovault**, pega una clave de tu cuenta. Espresso la protege localmente para el usuario de Windows. En una fila de la playlist, abre **Consultar BPM**, escribe título y artista, selecciona la grabación y elige **Usar BPM de Sonovault**. Solo se envían el título y el artista de la búsqueda, junto con la clave de autenticación.
+En **Configuración → Integraciones → Sonovault**, pega una clave de tu cuenta. Espresso la protege localmente para el usuario de Windows. En una fila de la playlist, abre **Consultar BPM**, escribe título y artista, selecciona la grabación y elige **Usar BPM de Sonovault**. Solo se envían el título y el artista de la búsqueda, junto con la clave de autenticación.
 
 El BPM elegido se usa para la vista previa y la reproducción durante esa sesión. Espresso sigue estimando dónde caen los pulsos a partir de tu archivo de audio. Los resultados de Sonovault y la clave quedan fuera de los proyectos `.latte`. Puedes recuperar el análisis local desde el mismo diálogo.
 

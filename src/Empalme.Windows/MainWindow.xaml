@@ -33,7 +33,32 @@
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Click="AccountClick" AutomationProperties.Name="Cuenta de Google" ToolTipService.ToolTip="Cuenta de Google"><SymbolIcon Symbol="Contact" /></Button>
+                    <Button AutomationProperties.Name="Cuenta y configuración" ToolTipService.ToolTip="Cuenta y configuración">
+                        <SymbolIcon Symbol="Contact" />
+                        <Button.Flyout>
+                            <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedLeft" Opening="AccountFlyoutOpening">
+                                <StackPanel Width="290" Spacing="10">
+                                    <Button Click="AccountPanelLoginClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="14" Background="#35252E">
+                                        <StackPanel Orientation="Horizontal" Spacing="14">
+                                            <Border Background="#704453" CornerRadius="20" Width="40" Height="40">
+                                                <SymbolIcon Symbol="Contact" />
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center" Spacing="4">
+                                                <TextBlock x:Name="AccountPanelTitle" FontSize="18" FontWeight="SemiBold" />
+                                                <TextBlock Text="YouTube Music" FontSize="12" Opacity="0.75" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Click="OpenSettingsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12">
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <SymbolIcon Symbol="Setting" /><TextBlock Text="Configuración" />
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="AccountPanelVersion" HorizontalAlignment="Center" FontSize="12" Opacity="0.7" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button Click="RefreshLibraryClick" AutomationProperties.Name="Sincronizar biblioteca" ToolTipService.ToolTip="Sincronizar biblioteca"><SymbolIcon Symbol="Refresh" /></Button>
                 </StackPanel>
                 <AutoSuggestBox x:Name="GlobalSearch" Grid.Column="1" PlaceholderText="Buscar música…" QueryIcon="Find"
@@ -53,8 +78,6 @@
                                 <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
                                 <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
                                 <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Text="Buscar actualizaciones" Click="CheckForUpdatesClick" />
-                                <MenuFlyoutItem Text="Configurar Sonovault…" Click="ConfigureSonovaultClick" />
                                 <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
                             </MenuFlyout>
                         </Button.Flyout>
@@ -69,17 +92,11 @@
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="HomeNav" Content="Inicio" Tag="home" Icon="Home" />
                 <NavigationViewItem x:Name="LibraryNav" Content="Biblioteca" Tag="library" Icon="Library" />
-                <NavigationViewItem Content="Descargado" Tag="downloads" Icon="Download" />
-                <NavigationViewItem Content="En caché" Tag="cache" Icon="Folder" />
                 <NavigationViewItem x:Name="MixNav" Content="Mezclador" Tag="mix" Icon="Edit" />
-                <NavigationViewItemSeparator />
-                <NavigationViewItem x:Name="SearchNav" Content="Buscar en YouTube" Tag="search" Icon="Find" />
-                <NavigationViewItem Content="Descargar canción" Tag="download" Icon="Download" SelectsOnInvoked="False" />
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Abrir .latte" Tag="open" Icon="OpenFile" SelectsOnInvoked="False" />
-                <NavigationViewItem Content="Cuenta de Google" Tag="account" Icon="Contact" SelectsOnInvoked="False" />
-                <NavigationViewItem Content="Sonovault" Tag="settings" Icon="Setting" SelectsOnInvoked="False" />
+                <NavigationViewItem x:Name="SettingsNav" Content="Configuración" Tag="settings" Icon="Setting" />
             </NavigationView.FooterMenuItems>
             <Grid>
                 <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="#140E11">
@@ -130,6 +147,7 @@
                         </ListBox.ItemContainerStyle>
                     </ListBox>
                     <StackPanel Grid.Row="1" Spacing="6">
+                        <Button x:Name="LibraryBack" Content="Volver a Biblioteca" Click="LibraryBackClick" Visibility="Collapsed" />
                         <TextBlock x:Name="OnlineTitle" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
                         <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />
                         <Button x:Name="OnlineAddAll" Content="Agregar canciones a la mezcla" Click="AddAllOnlineClick" HorizontalAlignment="Left" />
@@ -138,6 +156,17 @@
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
                     </ListView>
                 </Grid>
+                <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" Background="#140E11">
+                    <StackPanel MaxWidth="720" HorizontalAlignment="Left" Padding="24" Spacing="16">
+                        <TextBlock Text="Configuración" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
+                        <TextBlock Text="Integraciones" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <Button Click="ConfigureSonovaultClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12">
+                            <StackPanel Spacing="4"><TextBlock Text="Sonovault" FontWeight="SemiBold" /><TextBlock Text="Configurar la consulta de BPM" /></StackPanel>
+                        </Button>
+                        <TextBlock Text="Aplicación" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <Button Content="Buscar actualizaciones" Click="CheckForUpdatesClick" Padding="16" CornerRadius="12" />
+                    </StackPanel>
+                </ScrollViewer>
         <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="14">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />

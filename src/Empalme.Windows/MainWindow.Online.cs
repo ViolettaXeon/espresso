@@ -15,13 +15,14 @@ public sealed partial class MainWindow
 
     private void HidePages()
     {
-        HomeView.Visibility = PlaylistView.Visibility = Workspace.Visibility = OnlineView.Visibility = Visibility.Collapsed;
+        HomeView.Visibility = PlaylistView.Visibility = Workspace.Visibility = OnlineView.Visibility = SettingsView.Visibility = Visibility.Collapsed;
     }
 
     private void ShowOnline(string title, string subtitle, bool search)
     {
         HidePages();
         OnlineView.Visibility = Visibility.Visible;
+        LibraryBack.Visibility = onlineMode == "local" ? Visibility.Visible : Visibility.Collapsed;
         OnlineTitle.Text = title;
         OnlineDescription.Text = subtitle;
         SearchFilters.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
@@ -34,6 +35,8 @@ public sealed partial class MainWindow
         ShowOnline("Tu biblioteca", musicLibrary is null ? "Conecta tu cuenta de Google para sincronizar playlists y Me gusta." :
             $"{musicLibrary.Account} · Playlists y Me gusta de YouTube Music", false);
         FillOnline(musicLibrary?.Items ?? []);
+        OnlineResults.Items.Insert(0, LibrarySection("En caché", "Audio preparado para escuchar o mezclar", Symbol.Folder, true));
+        OnlineResults.Items.Insert(0, LibrarySection("Descargado", "Canciones disponibles sin conexión", Symbol.Download, false));
     }
 
     private async void GlobalSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => await SearchOnlineAsync();
