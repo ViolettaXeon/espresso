@@ -137,7 +137,11 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <ScrollViewer x:Name="Shell" Width="100" Background="#21171F" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="RailItems" Padding="8,12" Spacing="6">
-                    <Button HorizontalAlignment="Center" Click="ToggleRailClick" AutomationProperties.Name="Cambiar ancho de navegación" Margin="0,0,0,20">
+                    <StackPanel.Resources>
+                        <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+                        <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+                    </StackPanel.Resources>
+                    <Button x:Name="RailToggle" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Click="ToggleRailClick" AutomationProperties.Name="Cambiar ancho de navegación" Margin="0,0,0,20">
                         <FontIcon Glyph="&#xE700;" />
                     </Button>
                     <Button x:Name="HomeNav" Tag="home" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
@@ -159,10 +163,6 @@
                     <Button IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
                             BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Together">
                         <StackPanel Spacing="4"><SymbolIcon Symbol="Contact" /><TextBlock Text="Together" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
-                    </Button>
-                    <Button x:Name="MixNav" Tag="mix" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
-                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Playlist">
-                        <StackPanel Spacing="4"><SymbolIcon Symbol="Edit" /><TextBlock Text="Playlist" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
                     </Button>
                 </StackPanel>
             </ScrollViewer>

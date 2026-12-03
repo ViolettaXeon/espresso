@@ -19,6 +19,8 @@ public sealed partial class MainWindow
         var favorites = musicLibrary?.Items.FirstOrDefault(item => item.Id == "VLLM");
         var entries = new List<LibraryEntry>
         {
+            new(playlistName, "Playlist del proyecto de Espresso", Symbol.Library,
+                global::Windows.UI.Color.FromArgb(255, 112, 68, 92), ShowPlaylist),
             new("Me gusta", "Canciones favoritas", Symbol.Favorite, global::Windows.UI.Color.FromArgb(255, 154, 48, 100),
                 () => { if (favorites is null) AccountClick(this, new RoutedEventArgs()); else _ = OpenOnlineAsync(favorites); }),
             new("Descargado", "Canciones sin conexión", Symbol.Download, global::Windows.UI.Color.FromArgb(255, 144, 91, 50),

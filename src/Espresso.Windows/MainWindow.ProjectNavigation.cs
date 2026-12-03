@@ -66,14 +66,21 @@ public sealed partial class MainWindow
         var start = Shell.ActualWidth > 0 ? Shell.ActualWidth : Shell.Width;
         var target = expanded ? 216d : 100d;
         railAnimation?.Stop();
+        RailToggle.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        RailToggle.Margin = expanded ? new Thickness(0, 0, 0, 28) : new Thickness(0, 0, 0, 20);
 
         foreach (var button in RailItems.Children.OfType<Button>())
         {
             if (button.Content is not StackPanel row) continue;
             row.Orientation = expanded ? Orientation.Horizontal : Orientation.Vertical;
-            row.Spacing = expanded ? 12 : 4;
+            row.Spacing = expanded ? 14 : 4;
+            if (row.Children.LastOrDefault() is TextBlock label)
+            {
+                label.FontSize = expanded ? 14 : 11;
+                label.VerticalAlignment = VerticalAlignment.Center;
+            }
             button.HorizontalContentAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-            button.Padding = expanded ? new Thickness(12, 10, 8, 10) : new Thickness(4, 8, 4, 8);
+            button.Padding = expanded ? new Thickness(14, 12, 8, 12) : new Thickness(4, 8, 4, 8);
         }
 
         Shell.Width = target;

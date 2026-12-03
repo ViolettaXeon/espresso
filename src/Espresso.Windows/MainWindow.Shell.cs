@@ -15,7 +15,6 @@ public sealed partial class MainWindow
         {
             case "home": ShowHome(); break;
             case "library": ShowMusicLibrary(); break;
-            case "mix": ShowPlaylist(); break;
         }
         SyncShell();
     }
@@ -34,10 +33,9 @@ public sealed partial class MainWindow
     {
         if (Shell is null || TransportPlay is null) return;
         var active = HomeView.Visibility == Visibility.Visible ? HomeNav :
-            Workspace.Visibility == Visibility.Visible || PlaylistView.Visibility == Visibility.Visible ? MixNav :
             SettingsView.Visibility == Visibility.Visible || (OnlineView.Visibility == Visibility.Visible && onlineMode == "search")
                 ? null : LibraryNav;
-        foreach (var button in new[] { HomeNav, LibraryNav, MixNav })
+        foreach (var button in new[] { HomeNav, LibraryNav })
             button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(button == active
                 ? global::Windows.UI.Color.FromArgb(255, 83, 55, 74) : Microsoft.UI.Colors.Transparent);
         Shell.IsEnabled = !busy;
