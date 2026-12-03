@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         CompactSetting.IsOn = preferences.Compact;
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
         UpdateNoticeSetting.IsOn = preferences.UpdateNotices;
-        UpdateChannelSetting.IsOn = preferences.Midnightly ?? UpdateBuild is not null;
+        UpdateChannelSetting.SelectedIndex = (preferences.Midnightly ?? UpdateBuild is not null) ? 1 : 0;
         lastUpdateCheck = preferences.LastCheck;
         if (lastUpdateCheck is { } date) UpdateLastCheck.Text = date.ToLocalTime().ToString("g");
         Shell.Width = preferences.Compact ? 100 : 150;
@@ -82,7 +82,7 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(YouTubeSession.DataFolder);
             var temporary = WindowSettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
-                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.IsOn, lastUpdateCheck, UpdateNoticeSetting.IsOn)));
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.SelectedIndex == 1, lastUpdateCheck, UpdateNoticeSetting.IsOn)));
             File.Move(temporary, WindowSettingsPath, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -128,9 +128,10 @@ public sealed partial class MainWindow
         ConfigureSonovaultClick(sender, args);
     }
 
-    private async void UpdateChannelChanged(object sender, RoutedEventArgs args)
+    private async void UpdateChannelChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!settingsReady) return;
+        if (UpdateChannelSetting.SelectedIndex < 0) return;
         updateTimer?.Stop();
         updateTimer = null;
         SaveWindowSettings();

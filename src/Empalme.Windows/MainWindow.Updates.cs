@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Espresso/" + App.Version);
             var token = updateCancellation.Token;
             var build = UpdateBuild is { } channel ? channel["midnightly-".Length..] : null;
-            var midnightly = UpdateChannelSetting.IsOn;
+            var midnightly = UpdateChannelSetting.SelectedIndex == 1;
             if (build is not null && !int.TryParse(build, out _))
                 throw new InvalidDataException("Identificador midnightly inválido.");
 

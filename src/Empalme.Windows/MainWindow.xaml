@@ -296,7 +296,7 @@
                             <TextBlock x:Name="SettingsTitle" Text="Apariencia" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
                             <Button HorizontalAlignment="Right" Click="CloseSettingsClick" AutomationProperties.Name="Cerrar configuración"><SymbolIcon Symbol="Cancel" /></Button>
                         </Grid>
-                        <ScrollViewer Grid.Row="1">
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Spacing="10">
                                 <StackPanel x:Name="AppearanceSettings" Spacing="8">
                                     <TextBlock Text="Ventana y navegación" FontWeight="SemiBold" />
@@ -322,13 +322,26 @@
                                     </Border>
                                     <TextBlock Text="General" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,8,0,0" />
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
-                                        <ToggleSwitch x:Name="AutoUpdateSetting" Header="Buscar actualizaciones al iniciar" Toggled="AppearanceSettingChanged" />
-                                    </Border>
-                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
-                                        <ToggleSwitch x:Name="UpdateNoticeSetting" Header="Avisos de actualización en la app" Toggled="AppearanceSettingChanged" />
-                                    </Border>
-                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
-                                        <ToggleSwitch x:Name="UpdateChannelSetting" Header="Canal de actualización" OffContent="Stable" OnContent="Midnightly" Toggled="UpdateChannelChanged" />
+                                        <StackPanel Spacing="12">
+                                            <TextBlock Text="Canal de actualización" FontWeight="SemiBold" />
+                                            <ListBox x:Name="UpdateChannelSetting" SelectionMode="Single" SelectionChanged="UpdateChannelChanged"
+                                                     Background="Transparent" BorderThickness="0" AutomationProperties.Name="Canal de actualización">
+                                                <ListBox.ItemsPanel>
+                                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate>
+                                                </ListBox.ItemsPanel>
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource FilterPillItem}">
+                                                        <Setter Property="CornerRadius" Value="8" />
+                                                        <Setter Property="Padding" Value="18,8" />
+                                                        <Setter Property="MinHeight" Value="36" />
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                                <x:String>Stable</x:String>
+                                                <x:String>Midnightly</x:String>
+                                            </ListBox>
+                                            <ToggleSwitch x:Name="AutoUpdateSetting" Header="Buscar actualizaciones al iniciar" Toggled="AppearanceSettingChanged" />
+                                            <ToggleSwitch x:Name="UpdateNoticeSetting" Header="Avisos de actualización en la app" Toggled="AppearanceSettingChanged" />
+                                        </StackPanel>
                                     </Border>
                                     <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
                                 </StackPanel>
