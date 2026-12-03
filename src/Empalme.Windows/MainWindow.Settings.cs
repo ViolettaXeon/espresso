@@ -19,10 +19,10 @@ public sealed partial class MainWindow
         AccountClick(sender, args);
     }
 
-    private void OpenSettingsClick(object sender, RoutedEventArgs args)
+    private async void OpenSettingsClick(object sender, RoutedEventArgs args)
     {
         AccountFlyout.Hide();
-        if (!busy) ShowSettings();
+        if (!busy && await ConfirmLeavePlaylistAsync()) ShowSettings();
     }
 
     private void ShowSettings()
@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         UpdateChannelSetting.SelectedIndex = (preferences.Midnightly ?? UpdateBuild is not null) ? 1 : 0;
         lastUpdateCheck = preferences.LastCheck;
         if (lastUpdateCheck is { } date) UpdateLastCheck.Text = date.ToLocalTime().ToString("g");
-        Shell.Width = preferences.Compact ? 100 : 150;
+        SetRailExpanded(!preferences.Compact, animate: false);
         ApplyAcrylic();
         SettingsBuild.Text = $"Espresso {App.Version} · Canal {UpdateBuild ?? "estable"}";
         SettingsSections.SelectedIndex = 1;
@@ -121,22 +121,6 @@ public sealed partial class MainWindow
 
     private void CloseSettingsClick(object sender, RoutedEventArgs args) => ShowHome();
 
-    private void ToggleRailClick(object sender, RoutedEventArgs args) => Shell.Width = Shell.Width == 100 ? 150 : 100;
 
-    private void AccountIntegrationsClick(object sender, RoutedEventArgs args)
-    {
-        AccountFlyout.Hide();
-        ConfigureSonovaultClick(sender, args);
-    }
 
-    private async void UpdateChannelChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (!settingsReady) return;
-        if (UpdateChannelSetting.SelectedIndex < 0) return;
-        UpdateLatest.Text = "Última disponible: pendiente de consulta";
-        updateTimer?.Stop();
-        updateTimer = null;
-        SaveWindowSettings();
-        await CheckUpdateAsync(true);
-    }
 }

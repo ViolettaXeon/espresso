@@ -73,7 +73,6 @@ public sealed partial class MainWindow
     {
         playlist.Clear();
         customMixes.Clear();
-        catalogTempos.Clear();
         playlistName = "Mi playlist";
         ClearPairEditor();
     }
@@ -130,6 +129,11 @@ public sealed partial class MainWindow
     private void FillPlaylist(int selection = -1)
     {
         PlaylistList.Items.Clear();
+        if (PlaylistView.Visibility == Visibility.Visible)
+        {
+            var cover = playlist.FirstOrDefault(item => item.Online is not null)?.Online;
+            PlaylistArtwork.Content = cover is null ? PlaybackArtwork(130) : Cover(cover, 130);
+        }
         for (var i = 0; i < playlist.Count; i++)
         {
             var item = playlist[i];
@@ -140,8 +144,6 @@ public sealed partial class MainWindow
             var details = new StackPanel { Spacing = 3 };
             details.Children.Add(new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis });
             var tempo = item.Timing.Bpm is double bpm ? $"{bpm:0.#} BPM" : "BPM indeterminado";
-            if (CatalogTiming(item) is { Bpm: double catalogBpm })
-                tempo = $"{tempo} local  ·  {catalogBpm:0.##} BPM Sonovault";
             details.Children.Add(new TextBlock
             {
                 Text = item.Path.Length == 0 ? "YouTube Music  ·  BPM pendiente de análisis" :
@@ -166,9 +168,6 @@ public sealed partial class MainWindow
             row.Children.Add(artwork);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var lookup = new Button { Content = "BPM", Tag = i, IsEnabled = item.Path.Length > 0 };
-            lookup.Click += LookupBpmClick;
-            actions.Children.Add(lookup);
 
             if (i < playlist.Count - 1)
             {
@@ -341,9 +340,8 @@ public sealed partial class MainWindow
             playlist[index] = from;
             var to = await ResolveTrackAsync(playlist[index + 1], timeout.Token);
             playlist[index + 1] = to;
-            var timingA = CatalogTiming(from);
-            var timingB = CatalogTiming(to);
-            var (a, b) = await Task.Run(() => (LoadEditorTrack(from, timingA), LoadEditorTrack(to, timingB)));
+            var (a, b) = await Task.Run(() => (AudioFiles.Load(from.Path) with { DisplayName = from.Online?.Label },
+                AudioFiles.Load(to.Path) with { DisplayName = to.Online?.Label }));
             trackA = a;
             trackB = b;
             activeMix = (from.Id, to.Id);
@@ -365,7 +363,7 @@ public sealed partial class MainWindow
     }
 
     private Transition TransitionFor(PlaylistItem from, PlaylistItem to) =>
-        customMixes.TryGetValue((from.Id, to.Id), out var custom) ? custom : PlaylistMix.Suggest(CatalogTiming(from) ?? from.Timing, CatalogTiming(to) ?? to.Timing);
+        customMixes.TryGetValue((from.Id, to.Id), out var custom) ? custom : PlaylistMix.Suggest(from.Timing, to.Timing);
 
     private void RememberMix()
     {
@@ -399,7 +397,6 @@ public sealed partial class MainWindow
             return;
         var id = playlist[index].Id;
         playlist.RemoveAt(index);
-        catalogTempos.Remove(id);
         foreach (var pair in customMixes.Keys.Where(pair => pair.From == id || pair.To == id).ToArray())
             customMixes.Remove(pair);
         ClearPairEditor();
@@ -416,13 +413,18 @@ public sealed partial class MainWindow
         if (busy || playlist.Count == 0 || playlistPlayback is not null || (singleTrack && (selected < 0 || selected >= playlist.Count)))
             return;
 
+        var entries = singleTrack ? new[] { playlist[selected] } : playlist.ToArray();
+        PlayEntries(entries, singleTrack, selected);
+    }
+
+    private void PlayEntries(PlaylistItem[] entries, bool singleTrack, int selected = -1)
+    {
+        if (busy || entries.Length == 0) return;
         StopPreview();
         try
         {
             playlistPlayback = new CancellationTokenSource();
             var token = playlistPlayback.Token;
-            PlaylistItem[] entries = singleTrack ? [playlist[selected]] : playlist.ToArray();
-            var tempos = entries.Select(CatalogTiming).ToArray();
             var transitions = Enumerable.Range(0, entries.Length - 1)
                 .Select(i => customMixes.GetValueOrDefault((entries[i].Id, entries[i + 1].Id))).ToArray();
             var output = new WaveOutEvent();
@@ -440,8 +442,9 @@ public sealed partial class MainWindow
                 Refresh();
                 if (args.Exception is { } error)
                     ReportPlaybackError("Reproducir la playlist", error);
-                else if (PlayerRepeat.IsChecked == true || (singleTrack && PlayerShuffle.IsChecked == true))
+                else if (PlayerRepeat.IsChecked == true || (selected >= 0 && singleTrack && PlayerShuffle.IsChecked == true))
                 {
+                    if (selected < 0) { PlayEntries(entries, singleTrack); return; }
                     if (singleTrack && PlayerShuffle.IsChecked == true && playlist.Count > 1)
                         selected = (selected + Random.Shared.Next(1, playlist.Count)) % playlist.Count;
                     StartPlaylistPlayback(singleTrack, selected);
@@ -466,14 +469,23 @@ public sealed partial class MainWindow
                         if (player != output)
                             return;
                         var row = playlist.FindIndex(entry => entry.Id == ready.Id);
+                        if (SurfaceTrack?.Id == ready.Id) SurfaceTrack = ready;
                         if (row < 0 || playlist[row] == ready)
                             return;
                         playlist[row] = ready;
-                        if (SurfaceTrack?.Id == ready.Id) SurfaceTrack = ready;
                         FillPlaylist(PlaylistList.SelectedIndex);
                     });
                 }
-                return AudioFiles.Load(item.Path, tempos[index] ?? item.Timing);
+                var loaded = AudioFiles.Load(item.Path, item.Timing.Seconds > 0 ? item.Timing : null);
+                if (item.Timing.Seconds <= 0)
+                {
+                    var ready = item with { Timing = loaded.Timing };
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (player == output && SurfaceTrack?.Id == ready.Id) SurfaceTrack = ready;
+                    });
+                }
+                return loaded;
             }
         }
         catch (Exception error)

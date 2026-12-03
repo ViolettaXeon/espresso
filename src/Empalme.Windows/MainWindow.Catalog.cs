@@ -14,9 +14,9 @@ public sealed partial class MainWindow
         return item with { Path = resolved.Path, Timing = resolved.Timing };
     }
 
-    private void OpenCatalogClick(object sender, RoutedEventArgs e)
+    private async void OpenCatalogClick(object sender, RoutedEventArgs e)
     {
-        if (busy) return;
+        if (busy || !await ConfirmLeavePlaylistAsync()) return;
         onlineMode = "search";
         FillOnline([]);
         ShowOnline("Buscar música", "Canciones, videos, playlists, álbumes y artistas de YouTube Music.", true);

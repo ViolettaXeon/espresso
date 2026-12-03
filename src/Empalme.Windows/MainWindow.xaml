@@ -45,6 +45,9 @@
                                 <VisualStateManager.VisualStateGroups>
                                     <VisualStateGroup x:Name="CommonStates">
                                         <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters><Setter Target="Pill.Opacity" Value="0.55" /></VisualState.Setters>
+                                        </VisualState>
                                         <VisualState x:Name="PointerOver">
                                             <VisualState.Setters><Setter Target="Pill.Background" Value="#392A36" /></VisualState.Setters>
                                         </VisualState>
@@ -102,11 +105,6 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Button>
-                                    <Button Click="AccountIntegrationsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12" Background="#30232D">
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <SymbolIcon Symbol="Link" /><TextBlock Text="Integraciones" />
-                                        </StackPanel>
-                                    </Button>
                                     <Button Click="OpenSettingsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="12">
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <SymbolIcon Symbol="Setting" /><TextBlock Text="Ajustes" />
@@ -132,31 +130,13 @@
                     </StackPanel>
                 </TitleBar.Content>
             </TitleBar>
-                <StackPanel HorizontalAlignment="Right" Margin="0,4,12,4" Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="PlaylistNav" Content="Playlist" Click="PlaylistClick" />
-                    <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
-                    <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
-                    <Button Content="Guardar" Click="SaveClick" Style="{StaticResource AccentButtonStyle}" />
-                    <Button AutomationProperties.Name="Opciones de proyecto">
-                        <SymbolIcon Symbol="More" />
-                        <Button.Flyout>
-                            <MenuFlyout>
-                                <MenuFlyoutItem Text="Nuevo proyecto" Click="NewClick" />
-                                <MenuFlyoutItem Text="Abrir proyecto…" Click="OpenClick" />
-                                <MenuFlyoutItem Text="Guardar como…" Click="SaveAsClick" />
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Text="Configurar Sonovault…" Click="ConfigureSonovaultClick" />
-                                <MenuFlyoutItem Text="Sugerir puntos de mezcla" Click="SuggestClick" />
-                            </MenuFlyout>
-                        </Button.Flyout>
-                    </Button>
-                </StackPanel>
+
         </StackPanel>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <ScrollViewer x:Name="Shell" Width="100" Background="#21171F" VerticalScrollBarVisibility="Auto">
-                <StackPanel Padding="8,12" Spacing="6">
+                <StackPanel x:Name="RailItems" Padding="8,12" Spacing="6">
                     <Button HorizontalAlignment="Center" Click="ToggleRailClick" AutomationProperties.Name="Cambiar ancho de navegación" Margin="0,0,0,20">
                         <FontIcon Glyph="&#xE700;" />
                     </Button>
@@ -181,8 +161,8 @@
                         <StackPanel Spacing="4"><SymbolIcon Symbol="Contact" /><TextBlock Text="Together" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
                     </Button>
                     <Button x:Name="MixNav" Tag="mix" Click="ShellItemClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent"
-                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Mezclador">
-                        <StackPanel Spacing="4"><SymbolIcon Symbol="Edit" /><TextBlock Text="Mezclador" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
+                            BorderThickness="0" CornerRadius="18" Padding="4,8" AutomationProperties.Name="Playlist">
+                        <StackPanel Spacing="4"><SymbolIcon Symbol="Edit" /><TextBlock Text="Playlist" FontSize="11" HorizontalAlignment="Center" /></StackPanel>
                     </Button>
                 </StackPanel>
             </ScrollViewer>
@@ -212,9 +192,22 @@
                         <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />
                         <Button x:Name="OnlineAddAll" Content="Agregar canciones a la mezcla" Click="AddAllOnlineClick" HorizontalAlignment="Left" />
                     </StackPanel>
-                    <ListView x:Name="OnlineResults" Grid.Row="2" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <StackPanel x:Name="OnlinePlaylistSummary" Visibility="Collapsed" Width="230" Margin="0,0,16,0" Spacing="10">
+                            <ContentControl x:Name="OnlinePlaylistCover" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="OnlinePlaylistName" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button Tag="shuffle" Click="PlayOnlineCollectionClick" AutomationProperties.Name="Aleatorio"><SymbolIcon Symbol="Shuffle" /></Button>
+                                <Button Click="PlayOnlineCollectionClick" AutomationProperties.Name="Reproducir lista"><SymbolIcon Symbol="Play" /></Button>
+                                <Button IsEnabled="False" AutomationProperties.Name="Me gusta"><SymbolIcon Symbol="Favorite" /></Button>
+                                <Button Content="Mixear" Click="ImportOnlineCollectionClick" />
+                            </StackPanel>
+                        </StackPanel>
+                    <ListView x:Name="OnlineResults" Grid.Column="1" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
                     </ListView>
+                    </Grid>
                 </Grid>
                 <Grid x:Name="LibraryView" Visibility="Collapsed" Background="#160F15" CornerRadius="16" Margin="8" Padding="18" RowSpacing="14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -415,32 +408,45 @@
                         </ScrollViewer>
                     </Grid>
                 </Grid>
-        <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="14">
+        <Grid x:Name="PlaylistView" Padding="24,20,24,16" RowSpacing="10" ColumnSpacing="16" Background="#181117" CornerRadius="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="280" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Border CornerRadius="12" Padding="20">
+            <Border Grid.RowSpan="3" CornerRadius="14" Padding="18" VerticalAlignment="Top">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#532F3D" Offset="0" />
                         <GradientStop Color="#283443" Offset="1" />
                     </LinearGradientBrush>
                 </Border.Background>
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="10">
+                    <ContentControl x:Name="PlaylistArtwork" HorizontalAlignment="Center" />
+                    <Button Content="← Biblioteca" Click="LeavePlaylistClick" />
                     <TextBlock Text="Tu mezcla" FontSize="26" FontWeight="SemiBold" />
                     <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
-                             TextChanged="PlaylistNameChanged" HorizontalAlignment="Left" MinWidth="220" MaxLength="100" />
+                             TextChanged="PlaylistNameChanged" HorizontalAlignment="Stretch" MinWidth="0" MaxLength="100" />
                     <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Click="ShuffleProjectClick" ToolTipService.ToolTip="Aleatorio" AutomationProperties.Name="Reproducir al azar"><SymbolIcon Symbol="Shuffle" /></Button>
+                        <Button Click="PlaylistPlayClick" ToolTipService.ToolTip="Reproducir" AutomationProperties.Name="Reproducir"><SymbolIcon Symbol="Play" /></Button>
+                        <Button IsEnabled="False" AutomationProperties.Name="Me gusta"><SymbolIcon Symbol="Favorite" /></Button>
+                        <Button Click="MixProjectClick" Content="Mixear" />
+                        <Button Click="SaveClick" ToolTipService.ToolTip="Guardar proyecto" AutomationProperties.Name="Guardar proyecto"><SymbolIcon Symbol="Save" /></Button>
+                    </StackPanel>
                 </StackPanel>
             </Border>
-            <CommandBar Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" HorizontalContentAlignment="Left">
+            <CommandBar Grid.Column="1" Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" HorizontalContentAlignment="Left">
                 <AppBarButton x:Name="PlaylistPlayButton" Icon="Play" Label="Reproducir mezcla" Click="PlaylistPlayClick" />
                 <AppBarButton x:Name="PlaySelectedButton" Icon="Play" Label="Escuchar pista" Click="PlaySelectedClick" />
                 <AppBarButton x:Name="AddSongsButton" Icon="Add" Label="Agregar" Click="AddSongsClick" />
                 <AppBarButton x:Name="CatalogButton" Icon="Find" Label="Buscar música" Click="OpenCatalogClick" />
                 <CommandBar.SecondaryCommands>
+                    <AppBarButton Label="Abrir proyecto…" Click="OpenClick" />
+                    <AppBarButton Label="Nuevo proyecto" Click="NewClick" />
+                    <AppBarButton Label="Guardar como…" Click="SaveAsClick" />
                     <AppBarButton x:Name="DownloadSongButton" Icon="Download" Label="Descargar de YouTube" Click="DownloadSongClick" />
                     <AppBarButton x:Name="MoveUpButton" Label="Mover hacia arriba" Click="MoveUpClick"><AppBarButton.Icon><FontIcon Glyph="&#xE70E;" /></AppBarButton.Icon></AppBarButton>
                     <AppBarButton x:Name="MoveDownButton" Label="Mover hacia abajo" Click="MoveDownClick"><AppBarButton.Icon><FontIcon Glyph="&#xE70D;" /></AppBarButton.Icon></AppBarButton>
@@ -448,7 +454,7 @@
                     <AppBarButton x:Name="ManualButton" Icon="Edit" Label="Editor de dos pistas" Click="ManualClick" />
                 </CommandBar.SecondaryCommands>
             </CommandBar>
-            <ListView x:Name="PlaylistList" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
+            <ListView x:Name="PlaylistList" Grid.Column="1" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
                       AutomationProperties.Name="Canciones de la playlist" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem">
@@ -471,6 +477,11 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Volver a la playlist" Click="PlaylistClick" />
+                        <Button x:Name="UndoButton" Content="Deshacer" Click="UndoClick" />
+                        <Button x:Name="RedoButton" Content="Rehacer" Click="RedoClick" />
+                    </StackPanel>
                     <TextBlock x:Name="EditorTitle" Text="Editor de transición" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <Border Padding="14" CornerRadius="12" BorderThickness="1"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

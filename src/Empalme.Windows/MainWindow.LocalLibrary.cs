@@ -28,19 +28,9 @@ public sealed partial class MainWindow
         catch (IOException) { OnlineDescription.Text = "No se pudo leer la carpeta de audio local."; }
     }
 
-    private async void LocalSongClick(object sender, RoutedEventArgs args)
+    private void LocalSongClick(object sender, RoutedEventArgs args)
     {
-        if (busy || sender is not Button { Tag: string path }) return;
-        busy = true; Refresh();
-        try
-        {
-            StopPreview();
-            var timing = await Task.Run(() => AudioFiles.Load(path).Timing);
-            AddPlaylistTracks([new PlaylistItem(Guid.NewGuid(), path, timing)], true);
-            busy = false;
-            StartPlaylistPlayback(true);
-        }
-        catch (Exception error) { Status.Text = $"No se pudo abrir el audio. {error.Message}"; }
-        finally { busy = false; Refresh(); }
+        if (sender is Button { Tag: string path })
+            PlayEntries([new PlaylistItem(Guid.NewGuid(), path, default)], singleTrack: true);
     }
 }

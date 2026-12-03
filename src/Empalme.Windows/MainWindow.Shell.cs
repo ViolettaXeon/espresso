@@ -7,20 +7,15 @@ namespace Empalme.Windows;
 
 public sealed partial class MainWindow
 {
-    private void ShellItemClick(object sender, RoutedEventArgs args)
+    private async void ShellItemClick(object sender, RoutedEventArgs args)
     {
         if (busy || sender is not Button item) return;
+        if (item.Tag is "home" or "library" && !await ConfirmLeavePlaylistAsync()) return;
         switch (item.Tag as string)
         {
             case "home": ShowHome(); break;
             case "library": ShowMusicLibrary(); break;
-            case "mix":
-                if (playlistPlayback is not null) { Status.Text = "Detén la reproducción para editar una transición."; break; }
-                if (playlist.Count >= 2)
-                    EditPlaylistMixClick(new Button { Tag = Math.Clamp(PlaylistList.SelectedIndex, 0, playlist.Count - 2) }, new RoutedEventArgs());
-                else if (playlist.Count == 0) ShowEditor();
-                else Status.Text = "Agrega otra canción para preparar una transición.";
-                break;
+            case "mix": ShowPlaylist(); break;
         }
         SyncShell();
     }

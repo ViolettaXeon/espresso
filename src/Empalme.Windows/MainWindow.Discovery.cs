@@ -72,9 +72,19 @@ public sealed partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         if (dice)
         {
+            var dots = new Canvas { Width = 112, Height = 112 };
+            var dotBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 226, 188, 208));
+            foreach (var (x, y) in new[] { (16, 16), (78, 16), (47, 47), (16, 78), (78, 78) })
+            {
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 18, Height = 18, Fill = dotBrush };
+                Canvas.SetLeft(dot, x);
+                Canvas.SetTop(dot, y);
+                dots.Children.Add(dot);
+            }
             var random = new Button
             {
-                Content = "⚄", FontSize = 52, Width = 144, Height = 144, CornerRadius = new CornerRadius(14),
+                Content = dots, Width = 154, Height = 154, CornerRadius = new CornerRadius(14),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 77, 51, 66)),
                 IsEnabled = trendingTracks.Length > 0
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(random, "Reproducir una canción en tendencia al azar");

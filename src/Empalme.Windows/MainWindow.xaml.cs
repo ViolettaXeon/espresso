@@ -132,7 +132,6 @@ public sealed partial class MainWindow : Window
         StopButton.IsEnabled = previewTask is not null || player is not null;
         LoadAButton.IsEnabled = LoadBButton.IsEnabled = activeMix is null && !busy;
         EditorTitle.Text = activeMix is not null ? "Personalizar transición" : "Editor de transición";
-        PlaylistNav.IsEnabled = PlaylistView.Visibility != Visibility.Visible && !busy;
         UpdatePlaylistButtons();
         SyncShell();
         refreshing = false;

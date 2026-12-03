@@ -23,6 +23,7 @@ public sealed partial class MainWindow
         HidePages();
         OnlineView.Visibility = Visibility.Visible;
         LibraryBack.Visibility = onlineMode == "local" ? Visibility.Visible : Visibility.Collapsed;
+        OnlinePlaylistSummary.Visibility = Visibility.Collapsed;
         OnlineTitle.Text = title;
         OnlineDescription.Text = subtitle;
         SearchFilters.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
@@ -48,7 +49,7 @@ public sealed partial class MainWindow
 
     private async Task SearchOnlineAsync()
     {
-        if (busy || string.IsNullOrWhiteSpace(GlobalSearch.Text)) return;
+        if (busy || string.IsNullOrWhiteSpace(GlobalSearch.Text) || !await ConfirmLeavePlaylistAsync()) return;
         busy = true;
         onlineMode = "search";
         ShowOnline("Resultados", "Buscando en YouTube Music…", true);
@@ -135,9 +136,7 @@ public sealed partial class MainWindow
         if (busy) return;
         if (item.IsSong)
         {
-            if (playlistPlayback is not null) StopPreview();
-            AddOnline(item);
-            StartPlaylistPlayback(true);
+            PlayEntries([new PlaylistItem(Guid.NewGuid(), "", default, item)], singleTrack: true);
             return;
         }
         busy = true;
@@ -151,10 +150,30 @@ public sealed partial class MainWindow
                 await YouTubeDownload.CatalogAsync(item.Id, "song", true, timeout.Token);
             onlineMode = "collection";
             FillOnline(results);
+            if (item.Kind is "playlist" or "accountPlaylist")
+            {
+                OnlinePlaylistCover.Content = Cover(item, 172);
+                OnlinePlaylistName.Text = item.Title;
+                OnlinePlaylistSummary.Visibility = Visibility.Visible;
+            }
             OnlineDescription.Text = results.Length == 0 ? "No hay contenido disponible." : $"{results.Length} resultados · Añade las canciones que quieras a tu mezcla.";
         }
         catch (Exception error) { OnlineDescription.Text = error is OperationCanceledException ? "La consulta tardó demasiado." : error.Message; }
         finally { busy = false; Refresh(); }
+    }
+
+    private void PlayOnlineCollectionClick(object sender, RoutedEventArgs args)
+    {
+        IEnumerable<YouTubeCatalogEntry> tracks = onlineEntries.Where(item => item.IsSong);
+        if (sender is Button { Tag: "shuffle" }) tracks = tracks.OrderBy(_ => Random.Shared.Next());
+        PlayEntries(tracks.Select(item => new PlaylistItem(Guid.NewGuid(), "", default, item)).ToArray(), singleTrack: false);
+    }
+
+    private void ImportOnlineCollectionClick(object sender, RoutedEventArgs args)
+    {
+        if (busy || playlistPlayback is not null) return;
+        var tracks = onlineEntries.Where(item => item.IsSong).Select(item => new PlaylistItem(Guid.NewGuid(), "", default, item)).ToArray();
+        if (tracks.Length > 0) AddPlaylistTracks(tracks, true);
     }
 
     private void AddOnline(YouTubeCatalogEntry item)

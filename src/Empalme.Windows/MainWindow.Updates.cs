@@ -100,12 +100,37 @@ public sealed partial class MainWindow
             var progress = new ProgressBar { Maximum = 100, IsIndeterminate = true };
             if (manual || UpdateNoticeSetting.IsOn)
             {
-                var content = new StackPanel { Padding = new Thickness(22), Spacing = 14 };
-                content.Children.Add(new TextBlock { Text = $"Descargando Espresso {tag}", FontSize = 20 });
-                content.Children.Add(details);
-                content.Children.Add(progress);
+                var panel = new StackPanel { Padding = new Thickness(20), Spacing = 12 };
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "Actualización de Espresso", FontSize = 20,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                });
+                panel.Children.Add(new TextBlock { Text = $"Descargando {tag}", TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(progress);
+                panel.Children.Add(details);
+
+                var hide = new Button { Content = "Ocultar", HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 85 };
+                hide.Click += (_, _) => downloadWindow?.Close();
+                var footer = new Border
+                {
+                    Padding = new Thickness(16, 10, 16, 10), Child = hide,
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 75, 75, 75)),
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 32, 32, 32))
+                };
+                var content = new Grid
+                {
+                    RequestedTheme = ElementTheme.Dark,
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 51, 51, 51))
+                };
+                content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                content.Children.Add(panel);
+                Grid.SetRow(footer, 1);
+                content.Children.Add(footer);
                 downloadWindow = new Window { Title = "Actualización de Espresso", Content = content };
-                downloadWindow.AppWindow.Resize(new global::Windows.Graphics.SizeInt32(520, 210));
+                downloadWindow.AppWindow.Resize(new global::Windows.Graphics.SizeInt32(520, 260));
                 downloadWindow.Closed += (_, _) => downloadWindow = null;
                 downloadWindow.Activate();
             }

@@ -179,14 +179,9 @@ else
     Console.WriteLine("La transición renderizada pasó la lectura completa. No hay un dispositivo WaveOut para probar la salida física.");
 }
 
-using var catalogHttp = new HttpClient(new SonovaultFixture());
-var catalog = await new Sonovault(catalogHttp).SearchAsync("test-key", "Artista & grupo", "Tema + remix", CancellationToken.None);
-if (catalog.Length != 2 || catalog[0] is not { Bpm: 103, HasBpm: true } || catalog[1].HasBpm)
-    throw new InvalidOperationException("La consulta debe aceptar BPM numéricos e indicar los datos ausentes.");
-
 var knownTempo = TrackAnalysis.Analyze(trackA.Path, trackA.Stereo, knownBpm: 103);
 if (knownTempo.Bpm != 103 || !double.IsFinite(knownTempo.BeatPhase))
-    throw new InvalidOperationException("El BPM del catálogo debe alimentar el análisis local de fase.");
+    throw new InvalidOperationException("El BPM conocido debe alimentar el análisis local de fase.");
 
 var bassWave = TrackAnalysis.Analyze("Graves", MakeSignal(60)).Waveform!.Peaks(.05, .2);
 var midWave = TrackAnalysis.Analyze("Medios", MakeSignal(850)).Waveform!.Peaks(.05, .2);
@@ -195,7 +190,7 @@ if (bassWave.Bass <= bassWave.Mid || midWave.Mid <= Math.Max(midWave.Bass, midWa
     trebleWave.Treble <= trebleWave.Mid)
     throw new InvalidOperationException("La forma de onda debe distinguir las tres bandas de frecuencia.");
 
-Console.WriteLine("Consulta Sonovault simulada y BPM del catálogo verificados.");
+Console.WriteLine("Análisis de BPM y bandas de frecuencia verificado.");
 
 static void CheckPitch(Preview mix, int expected)
 {
@@ -237,25 +232,4 @@ internal static class WinMm
 {
     [DllImport("winmm.dll", EntryPoint = "waveOutGetNumDevs", ExactSpelling = true)]
     internal static extern uint GetDeviceCount();
-}
-
-
-internal sealed class SonovaultFixture : HttpMessageHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        var url = request.RequestUri!.AbsoluteUri;
-        if (request.Method != HttpMethod.Get || request.Content is not null ||
-            url != "https://api.sonovault.now/v1/tracks/search?limit=10&artist=Artista%20%26%20grupo&title=Tema%20%2B%20remix" ||
-            !request.Headers.GetValues("x-api-key").SequenceEqual(new[] { "test-key" }))
-            throw new InvalidOperationException("La petición no coincide con el contrato de Sonovault.");
-
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("""
-                {"results":[{"title":"Tema","bpm":103,"duration":208,"artists":[{"name":"Artista"}]},
-                {"title":"Tema edit","bpm":null,"artists":[]}],"next_cursor":null}
-                """, System.Text.Encoding.UTF8, "application/json")
-        });
-    }
 }
