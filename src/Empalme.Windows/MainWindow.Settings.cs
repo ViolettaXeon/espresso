@@ -100,7 +100,8 @@ public sealed partial class MainWindow
         {
             var title = item.Content switch
             {
-                Border { Child: StackPanel panel } => ((TextBlock)panel.Children[0]).Text,
+                Border { Child: Grid row } => row.Children.OfType<StackPanel>()
+                    .SelectMany(panel => panel.Children.OfType<TextBlock>()).FirstOrDefault()?.Text ?? "",
                 _ => ""
             };
             item.Visibility = query.Length == 0 || title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
