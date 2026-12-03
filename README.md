@@ -8,11 +8,11 @@ Descarga el ZIP de Windows x64, selecciona **Extraer todo** y abre `Espresso.exe
 
 ## Compilación
 
-En Windows x64, instala Visual Studio 2022 con la carga de trabajo **Desarrollo de aplicaciones de Windows**, el SDK de Windows y el SDK de .NET 8. Abre `Empalme.sln`, selecciona **x64** como plataforma y ejecuta el proyecto `Empalme.Windows`. También puedes compilarlo con estos comandos desde la raíz del repositorio.
+En Windows x64, instala Visual Studio 2022 con la carga de trabajo **Desarrollo de aplicaciones de Windows**, el SDK de Windows y el SDK de .NET 8. Abre `Espresso.sln`, selecciona **x64** como plataforma y ejecuta el proyecto `Espresso.Windows`. También puedes compilarlo con estos comandos desde la raíz del repositorio.
 
 ```powershell
-dotnet build src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64
-dotnet run --project src/Empalme.Windows/Empalme.Windows.csproj -p:Platform=x64
+dotnet build src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64
+dotnet run --project src/Espresso.Windows/Espresso.Windows.csproj -p:Platform=x64
 ```
 
 La compilación obtiene Windows App SDK y NAudio desde NuGet. Los componentes de Windows App SDK se incluyen junto a la aplicación. Windows controla la disponibilidad del efecto Acrylic según sus ajustes de transparencia.
@@ -34,8 +34,8 @@ Elige **Segundos** en el menú de compases para escribir una duración exacta. L
 
 ## Código fuente
 
-- `src/Empalme.Windows` contiene la interfaz, los selectores de archivos, el guardado de proyectos y la reproducción.
-- `src/Empalme.Audio` contiene el análisis espectral y de tempo, las curvas y el renderizado de la mezcla.
+- `src/Espresso.Windows` contiene la interfaz, los selectores de archivos, el guardado de proyectos y la reproducción.
+- `src/Espresso.Audio` contiene el análisis espectral y de tempo, las curvas y el renderizado de la mezcla.
 
 ## YouTube Music
 

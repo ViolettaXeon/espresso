@@ -23,13 +23,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Probar la salida de audio de la vista previa
-        run: dotnet run --project tests/Empalme.Playback.Check -c Release
+        run: dotnet run --project tests/Espresso.Playback.Check -c Release
       - name: Probar almacenamiento cifrado de sesión
         run: dotnet run --project tests/Session.Check -c Release
       - name: Compilar y empaquetar WinUI 3
         env:
           MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.run_number || '' }}
-        run: dotnet publish src/Empalme.Windows/Empalme.Windows.csproj -c Release -p:Platform=x64 "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
+        run: dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
       - name: Empaquetar el descargador de YouTube
         shell: pwsh
         run: |
@@ -80,7 +80,7 @@ jobs:
       - name: Verificar contenido del paquete
         shell: pwsh
         run: |
-          $required = @('Espresso.exe', 'Espresso.Updater.exe', 'Espresso-files.txt', 'YouTubeDownloader/ffmpeg/ffmpeg.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Empalme.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll', 'YouTubeDownloader/espresso-youtube.jar', 'YouTubeDownloader/runtime/bin/java.exe')
+          $required = @('Espresso.exe', 'Espresso.Updater.exe', 'Espresso-files.txt', 'YouTubeDownloader/ffmpeg/ffmpeg.exe', 'Espresso.pri', 'Assets/Espresso.ico', 'Espresso.Audio.dll', 'Microsoft.UI.Xaml.dll', 'hostfxr.dll', 'YouTubeDownloader/espresso-youtube.jar', 'YouTubeDownloader/runtime/bin/java.exe')
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath "artifacts/Espresso/$file" -PathType Leaf)) {
               throw "Falta $file en el paquete."

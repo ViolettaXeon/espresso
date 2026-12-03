@@ -1,4 +1,4 @@
-using Empalme.Windows;
+using Espresso.Windows;
 using System.Security.Cryptography;
 using System.Text;
 if (!OperatingSystem.IsWindows()) { Console.WriteLine("DPAPI requires Windows."); return; }
