@@ -121,6 +121,14 @@ public sealed partial class MainWindow
 
     private void CloseSettingsClick(object sender, RoutedEventArgs args) => ShowHome();
 
-
-
+    private async void UpdateChannelChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!settingsReady) return;
+        if (UpdateChannelSetting.SelectedIndex < 0) return;
+        UpdateLatest.Text = "Última disponible: pendiente de consulta";
+        updateTimer?.Stop();
+        updateTimer = null;
+        SaveWindowSettings();
+        await CheckUpdateAsync(true);
+    }
 }
