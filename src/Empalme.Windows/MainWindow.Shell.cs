@@ -52,9 +52,8 @@ public sealed partial class MainWindow
         UndoButton.Visibility = RedoButton.Visibility = Workspace.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
 
         TransportIcon.Symbol = player?.PlaybackState == PlaybackState.Playing ? Symbol.Pause : Symbol.Play;
-        TransportLabel.Text = player?.PlaybackState == PlaybackState.Playing ? "Pausar" : "Reproducir";
         TransportPlay.IsEnabled = !busy && previewTask is null && (player is not null || playlist.Count > 0 || (trackA is not null && trackB is not null));
-        PlaylistStopButton.IsEnabled = player is not null || previewTask is not null;
+        SyncPlayerSurface();
         if (player is null)
         {
             NowPlayingTitle.Text = playlistName;

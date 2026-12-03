@@ -46,7 +46,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
         Closed += (_, _) => { updateCancellation.Cancel(); updateTimer?.Stop(); StopPreview(); };
-        playbackTimer.Tick += (_, _) => UpdatePlayhead();
+        playbackTimer.Tick += (_, _) => { UpdatePlayhead(); UpdatePlayerPosition(); };
 
         Presets.ItemsSource = Options.Presets;
         Volume.ItemsSource = Options.Volumes;
@@ -472,6 +472,8 @@ public sealed partial class MainWindow : Window
         var previous = player;
         player = null;
         audition = null;
+        SurfaceTrack = null;
+        UpdatePlayerPosition();
         Playhead.Visibility = Visibility.Collapsed;
         try { previous?.Dispose(); }
         finally { playlistOperation?.Dispose(); }

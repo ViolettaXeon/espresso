@@ -208,7 +208,6 @@ public sealed partial class MainWindow
         MoveDownButton.IsEnabled = editable && selected >= 0 && selected < playlist.Count - 1;
         RemoveSongButton.IsEnabled = editable && selected >= 0;
         PlaylistPlayButton.IsEnabled = editable && playlist.Count > 0;
-        PlaylistStopButton.IsEnabled = player is not null || previewTask is not null;
     }
 
     private async void AddSongsClick(object sender, RoutedEventArgs e)
@@ -411,10 +410,10 @@ public sealed partial class MainWindow
     private void PlaylistPlayClick(object sender, RoutedEventArgs e) => StartPlaylistPlayback(singleTrack: false);
     private void PlaySelectedClick(object sender, RoutedEventArgs e) => StartPlaylistPlayback(singleTrack: true);
 
-    private void StartPlaylistPlayback(bool singleTrack)
+    private void StartPlaylistPlayback(bool singleTrack, int? trackIndex = null)
     {
-        var selected = PlaylistList.SelectedIndex;
-        if (busy || playlist.Count == 0 || playlistPlayback is not null || (singleTrack && selected < 0))
+        var selected = trackIndex ?? PlaylistList.SelectedIndex;
+        if (busy || playlist.Count == 0 || playlistPlayback is not null || (singleTrack && (selected < 0 || selected >= playlist.Count)))
             return;
 
         StopPreview();
@@ -428,7 +427,8 @@ public sealed partial class MainWindow
                 .Select(i => customMixes.GetValueOrDefault((entries[i].Id, entries[i + 1].Id))).ToArray();
             var output = new WaveOutEvent();
             player = output;
-            NowPlayingTitle.Text = singleTrack ? entries[0].Name : playlistName;
+            SurfaceTrack = singleTrack ? entries[0] : null;
+            NowPlayingTitle.Text = SurfaceTrack?.Online?.Title ?? (singleTrack ? entries[0].Name : playlistName);
             output.Init(new PlaylistSource(entries.Length, Load,
                 (i, a, b) => transitions[i] ?? PlaylistMix.Suggest(a.Timing, b.Timing), token));
             output.Volume = (float)(MasterVolume.Value / 100);
@@ -440,10 +440,16 @@ public sealed partial class MainWindow
                 Refresh();
                 if (args.Exception is { } error)
                     ReportPlaybackError("Reproducir la playlist", error);
-                else
-                    Status.Text = "Reproducción de la playlist terminada.";
+                else if (PlayerRepeat.IsChecked == true || (singleTrack && PlayerShuffle.IsChecked == true))
+                {
+                    if (singleTrack && PlayerShuffle.IsChecked == true && playlist.Count > 1)
+                        selected = (selected + Random.Shared.Next(1, playlist.Count)) % playlist.Count;
+                    StartPlaylistPlayback(singleTrack, selected);
+                }
+                else Status.Text = "Reproducción de la playlist terminada.";
             });
             output.Play();
+            playbackTimer.Start();
             Status.Text = singleTrack ? $"Escuchando {entries[0].Name}…" : "Reproduciendo la playlist con sus transiciones…";
 
             Track Load(int index)
@@ -463,6 +469,7 @@ public sealed partial class MainWindow
                         if (row < 0 || playlist[row] == ready)
                             return;
                         playlist[row] = ready;
+                        if (SurfaceTrack?.Id == ready.Id) SurfaceTrack = ready;
                         FillPlaylist(PlaylistList.SelectedIndex);
                     });
                 }

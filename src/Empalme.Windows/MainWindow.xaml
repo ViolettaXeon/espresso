@@ -631,26 +631,69 @@
 
             </Grid>
         </Grid>
-        <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-            <Grid Padding="24,14" ColumnSpacing="20">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                <StackPanel Spacing="3" VerticalAlignment="Center">
-                    <TextBlock x:Name="NowPlayingTitle" Text="Espresso" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="NowPlayingDetail" Text="Elige una canción para empezar" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Button x:Name="TransportPlay" Click="TransportPlayClick" CornerRadius="24" MinWidth="128" Height="42" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="Reproducir o pausar">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <SymbolIcon x:Name="TransportIcon" Symbol="Play" />
-                            <TextBlock x:Name="TransportLabel" Text="Reproducir" VerticalAlignment="Center" />
+        <Border x:Name="MiniPlayer" Grid.Row="2" Background="#241A23">
+            <ContentControl x:Name="CompactPlayerHost" HorizontalContentAlignment="Stretch">
+                <Grid x:Name="PlayerControls" Padding="16,8" RowSpacing="8" ColumnSpacing="8">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid x:Name="PlayerPosition" Grid.ColumnSpan="3" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="PlayerElapsed" Text="0:00" FontSize="12" />
+                        <ProgressBar x:Name="PlayerProgress" Grid.Column="1" Maximum="1" VerticalAlignment="Center" />
+                        <TextBlock x:Name="PlayerDuration" Grid.Column="2" Text="—" FontSize="12" />
+                    </Grid>
+                    <Grid x:Name="PlayerIdentity" Grid.Row="1" ColumnSpacing="7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ContentControl x:Name="PlayerArtwork" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock x:Name="NowPlayingTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="NowPlayingDetail" FontSize="12" Opacity=".75" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                    </Button>
-                    <Button x:Name="PlaylistStopButton" Click="StopClick" AutomationProperties.Name="Detener reproducción"><SymbolIcon Symbol="Stop" /></Button>
-                </StackPanel>
-                <Slider x:Name="MasterVolume" Grid.Column="2" Width="140" HorizontalAlignment="Right" Minimum="0" Maximum="100" Value="80" ValueChanged="MasterVolumeChanged" VerticalAlignment="Center" Header="Volumen" AutomationProperties.Name="Volumen de salida" />
-            </Grid>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                            <Button x:Name="ShareTrackButton" Click="ShareTrackClick" ToolTipService.ToolTip="Compartir" AutomationProperties.Name="Compartir"><FontIcon Glyph="&#xE72D;" /></Button>
+                            <Button x:Name="LikeTrackButton" Click="LikeTrackClick" ToolTipService.ToolTip="Me gusta en YouTube Music" AutomationProperties.Name="Me gusta"><FontIcon Glyph="&#xEB51;" /></Button>
+                            <Button AutomationProperties.Name="Más opciones">
+                                <SymbolIcon Symbol="More" />
+                                <Button.Flyout><MenuFlyout>
+                                    <MenuFlyoutItem Text="Detalles" Click="TrackDetailsClick" />
+                                    <MenuFlyoutItem Text="Descargar audio" Click="DownloadCurrentClick" />
+                                    <MenuFlyoutItem Text="Detener reproducción" Click="StopClick" />
+                                </MenuFlyout></Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel x:Name="PlayerTransport" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <Button x:Name="PreviousTrackButton" Tag="previous" Click="SkipTrackClick" AutomationProperties.Name="Anterior" ToolTipService.ToolTip="Anterior"><SymbolIcon Symbol="Previous" /></Button>
+                        <Button x:Name="TransportPlay" Click="TransportPlayClick" CornerRadius="22" Width="44" Height="44" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="Reproducir o pausar"><SymbolIcon x:Name="TransportIcon" Symbol="Play" /></Button>
+                        <Button x:Name="NextTrackButton" Tag="next" Click="SkipTrackClick" AutomationProperties.Name="Siguiente" ToolTipService.ToolTip="Siguiente"><SymbolIcon Symbol="Next" /></Button>
+                    </StackPanel>
+                    <StackPanel x:Name="PlayerActions" Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Click="QueueClick" AutomationProperties.Name="Cola" ToolTipService.ToolTip="Cola"><FontIcon Glyph="&#xE8FD;" /></Button>
+                        <Button IsEnabled="False" AutomationProperties.Name="Letra"><FontIcon Glyph="&#xE8BD;" /></Button>
+                        <ToggleButton x:Name="PlayerShuffle" AutomationProperties.Name="Aleatorio" ToolTipService.ToolTip="Aleatorio"><SymbolIcon Symbol="Shuffle" /></ToggleButton>
+                        <ToggleButton x:Name="PlayerRepeat" AutomationProperties.Name="Repetición" ToolTipService.ToolTip="Repetición"><SymbolIcon Symbol="RepeatAll" /></ToggleButton>
+                        <Button AutomationProperties.Name="Volumen" ToolTipService.ToolTip="Volumen">
+                            <SymbolIcon Symbol="Volume" />
+                            <Button.Flyout><Flyout><Slider x:Name="MasterVolume" Width="180" Maximum="100" Value="80" ValueChanged="MasterVolumeChanged" Header="Volumen de salida" /></Flyout></Button.Flyout>
+                        </Button>
+                        <Button IsEnabled="False" AutomationProperties.Name="Transmitir"><FontIcon Glyph="&#xE8B1;" /></Button>
+                        <Button x:Name="PlayerVideo" Visibility="Collapsed" Click="VideoTrackClick" AutomationProperties.Name="Ver video en YouTube" ToolTipService.ToolTip="Ver video en YouTube"><SymbolIcon Symbol="Video" /></Button>
+                        <Button Click="FullPlayerClick" AutomationProperties.Name="Pantalla completa" ToolTipService.ToolTip="Pantalla completa"><SymbolIcon x:Name="FullPlayerIcon" Symbol="FullScreen" /></Button>
+                    </StackPanel>
+                </Grid>
+            </ContentControl>
         </Border>
-        <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+        <Grid x:Name="FullPlayerView" Grid.RowSpan="4" Visibility="Collapsed" Background="#21171F">
+            <Grid.KeyboardAccelerators><KeyboardAccelerator Key="Escape" Invoked="ExitFullPlayer" /></Grid.KeyboardAccelerators>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="700" HorizontalAlignment="Stretch" Padding="20,28" Spacing="20">
+                    <ContentControl x:Name="FullPlayerArtwork" HorizontalAlignment="Center" />
+                    <ContentControl x:Name="FullPlayerHost" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </ScrollViewer>
+            <Button Content="←" Click="FullPlayerClick" AutomationProperties.Name="Volver al reproductor compacto" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" />
+        </Grid>
+        <Border x:Name="PlayerStatusBar" Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <TextBlock x:Name="Status" Margin="24,10" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
