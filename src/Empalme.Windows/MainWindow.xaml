@@ -237,53 +237,53 @@
                 </Grid>
                 <Grid x:Name="SettingsView" Visibility="Collapsed" Margin="12" Padding="18" Background="#19131B" CornerRadius="18" ColumnSpacing="20">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="220" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                    <ScrollViewer>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
                         <StackPanel Spacing="12">
                             <TextBlock Text="Configuración" FontSize="22" FontWeight="SemiBold" />
                             <TextBox x:Name="SettingsSearch" PlaceholderText="Buscar ajustes" TextChanged="SettingsSearchChanged" />
-                            <ListBox x:Name="SettingsSections" Background="Transparent" BorderThickness="0" SelectionChanged="SettingsSectionChanged">
+                            <ListBox x:Name="SettingsSections" ItemContainerStyle="{StaticResource FilterPillItem}" Background="Transparent" BorderThickness="0" SelectionChanged="SettingsSectionChanged">
                                 <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Interfaz" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
-                                <ListBoxItem Tag="appearance" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem Tag="appearance" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="Transparent">
                                         <StackPanel Spacing="3"><TextBlock Text="Apariencia" /><TextBlock Text="Ventana y navegación" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Contenido" /><TextBlock Text="Idioma y descubrimiento" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
                                 <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Reproducción" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Reproductor y sonido" /><TextBlock Text="Audio, transiciones y cola" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Letras" /><TextBlock Text="Obtención y traducción" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
                                 <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Privacidad y seguridad" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Privacidad" /><TextBlock Text="Historial y datos de escucha" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
                                 <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Almacenamiento y datos" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Almacenamiento" /><TextBlock Text="Descargas y caché" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
-                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem IsEnabled="False" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="#28202A">
                                         <StackPanel Spacing="3"><TextBlock Text="Copia de seguridad" /><TextBlock Text="Importación y respaldo" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
                                 <ListBoxItem IsEnabled="False" Tag="heading"><TextBlock Text="Aplicación" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,10,0,3" /></ListBoxItem>
-                                <ListBoxItem Tag="updates" Padding="0,2" HorizontalContentAlignment="Stretch">
-                                    <Border Padding="12,10" CornerRadius="10" Background="#2A202D">
+                                <ListBoxItem Tag="updates" Padding="0,2" HorizontalContentAlignment="Stretch" CornerRadius="10" Background="#28202A">
+                                    <Border Padding="12,10" CornerRadius="10" Background="Transparent">
                                         <StackPanel Spacing="3"><TextBlock Text="Actualizaciones" /><TextBlock Text="Canal, versión y comprobación" FontSize="12" Opacity=".75" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
                                 </ListBoxItem>
