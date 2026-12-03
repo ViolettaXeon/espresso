@@ -89,6 +89,20 @@
             <TitleBar x:Name="EspressoTitleBar" MinHeight="48" Background="#21171B">
                 <TitleBar.LeftHeader>
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel x:Name="MacCaptionButtons" Orientation="Horizontal" Spacing="2" Visibility="Collapsed" Margin="0,0,8,0">
+                        <Button Tag="close" Click="MacCaptionClick" Width="24" Height="28" Padding="0" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="Cerrar" ToolTipService.ToolTip="Cerrar">
+                            <Ellipse Width="13" Height="13" Fill="#FF6058" />
+                        </Button>
+                        <Button Tag="minimize" Click="MacCaptionClick" Width="24" Height="28" Padding="0" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="Minimizar" ToolTipService.ToolTip="Minimizar">
+                            <Ellipse Width="13" Height="13" Fill="#FFBD2E" />
+                        </Button>
+                        <Button Tag="maximize" Click="MacCaptionClick" Width="24" Height="28" Padding="0" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="Maximizar o restaurar" ToolTipService.ToolTip="Maximizar o restaurar">
+                            <Ellipse Width="13" Height="13" Fill="#28CA42" />
+                        </Button>
+                    </StackPanel>
                     <Button Background="Transparent" BorderThickness="0" AutomationProperties.Name="Cuenta y configuración" ToolTipService.ToolTip="Cuenta y configuración">
                         <SymbolIcon Symbol="Contact" />
                         <Button.Flyout>
@@ -354,6 +368,9 @@
                                     </Border>
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
                                         <ToggleSwitch x:Name="CompactSetting" Header="Barra lateral compacta al iniciar" Toggled="AppearanceSettingChanged" />
+                                    </Border>
+                                    <Border Background="#2A202D" Padding="16" CornerRadius="12">
+                                        <ToggleSwitch x:Name="MacTitleBarSetting" Header="Barra de título estilo macOS" Toggled="AppearanceSettingChanged" />
                                     </Border>
                                 </StackPanel>
                                 <StackPanel x:Name="UpdateSettings" Spacing="8" Visibility="Collapsed">

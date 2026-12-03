@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private void LibraryBackClick(object sender, RoutedEventArgs args) => ShowMusicLibrary();
 
 
-    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true);
+    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true, bool MacTitleBar = false);
     private bool settingsReady;
     private static string WindowSettingsPath => Path.Combine(YouTubeSession.DataFolder, "window-settings.json");
 
@@ -52,6 +52,9 @@ public sealed partial class MainWindow
         {
             App.WriteError("settings.log", "Cargar configuración", error);
         }
+        MacTitleBarSetting.IsEnabled = Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported();
+        MacTitleBarSetting.IsOn = preferences.MacTitleBar;
+        ApplyTitleBarStyle();
         AcrylicSetting.IsOn = preferences.Acrylic;
         CompactSetting.IsOn = preferences.Compact;
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
@@ -72,6 +75,7 @@ public sealed partial class MainWindow
     {
         if (!settingsReady) return;
         if (ReferenceEquals(sender, AcrylicSetting)) ApplyAcrylic();
+        if (ReferenceEquals(sender, MacTitleBarSetting)) ApplyTitleBarStyle();
         SaveWindowSettings();
     }
 
@@ -82,7 +86,7 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(YouTubeSession.DataFolder);
             var temporary = WindowSettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
-                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.SelectedIndex == 1, lastUpdateCheck, UpdateNoticeSetting.IsOn)));
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.SelectedIndex == 1, lastUpdateCheck, UpdateNoticeSetting.IsOn, MacTitleBarSetting.IsOn)));
             File.Move(temporary, WindowSettingsPath, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

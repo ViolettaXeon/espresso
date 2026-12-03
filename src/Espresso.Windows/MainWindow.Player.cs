@@ -71,7 +71,11 @@ public sealed partial class MainWindow
             previousPresenter = AppWindow.Presenter.Kind;
             AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         }
-        else AppWindow.SetPresenter(previousPresenter);
+        else
+        {
+            AppWindow.SetPresenter(previousPresenter);
+            ApplyTitleBarStyle();
+        }
 
         fullPlayer = enabled;
         if (enabled)
