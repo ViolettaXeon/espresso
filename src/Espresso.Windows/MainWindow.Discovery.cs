@@ -70,20 +70,24 @@ public sealed partial class MainWindow
         shelf.Children.Add(new TextBlock { Text = title, FontSize = 23, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
             global::Windows.UI.Color.FromArgb(255, 240, 181, 207)), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        Button? diceTile = null;
         if (dice)
         {
             var dots = new Canvas { Width = 112, Height = 112 };
             var dotBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 226, 188, 208));
-            foreach (var (x, y) in new[] { (16, 16), (78, 16), (47, 47), (16, 78), (78, 78) })
+            foreach (var (x, y) in new[] { (16, 16), (76, 16), (46, 46), (16, 76), (76, 76) })
             {
-                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 18, Height = 18, Fill = dotBrush };
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 20, Height = 20, Fill = dotBrush };
                 Canvas.SetLeft(dot, x);
                 Canvas.SetTop(dot, y);
                 dots.Children.Add(dot);
             }
             var random = new Button
             {
-                Content = dots, Width = 154, Height = 154, CornerRadius = new CornerRadius(14),
+                Content = dots, Width = 144, Height = 144, CornerRadius = new CornerRadius(14),
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(0), BorderThickness = new Thickness(0),
                 Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 77, 51, 66)),
                 IsEnabled = trendingTracks.Length > 0
             };
@@ -93,12 +97,21 @@ public sealed partial class MainWindow
                 if (trendingTracks.Length > 0)
                     await OpenOnlineAsync(trendingTracks[Random.Shared.Next(trendingTracks.Length)]);
             };
-            row.Children.Add(random);
+            diceTile = random;
         }
 
-        foreach (var group in items.Chunk(compact ? 4 : dice ? 3 : 1))
+        var groups = dice ? new[] { items.Take(2).ToArray() }.Concat(items.Skip(2).Chunk(3))
+            : items.Chunk(compact ? 4 : 1);
+        foreach (var group in groups)
         {
-            var column = new StackPanel { Spacing = 4 };
+            var column = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Top };
+            if (diceTile is not null)
+            {
+                var firstCell = new Grid { Width = 152, Height = 178, Padding = new Thickness(4, 4, 4, 0) };
+                firstCell.Children.Add(diceTile);
+                column.Children.Add(firstCell);
+                diceTile = null;
+            }
             foreach (var item in group)
             {
                 var width = compact ? 300 : wide ? 256 : 144;
@@ -116,6 +129,11 @@ public sealed partial class MainWindow
                 var card = new Button { Content = content, Tag = item, Padding = new Thickness(4),
                     CornerRadius = new CornerRadius(12), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card, item.Title);
+                if (dice)
+                {
+                    card.Height = 178;
+                    card.VerticalContentAlignment = VerticalAlignment.Top;
+                }
                 card.Click += OpenOnlineClick;
                 column.Children.Add(card);
             }
