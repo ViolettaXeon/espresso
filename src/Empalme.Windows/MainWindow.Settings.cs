@@ -71,7 +71,7 @@ public sealed partial class MainWindow
     private void AppearanceSettingChanged(object sender, RoutedEventArgs args)
     {
         if (!settingsReady) return;
-        if (sender == AcrylicSetting) ApplyAcrylic();
+        if (ReferenceEquals(sender, AcrylicSetting)) ApplyAcrylic();
         SaveWindowSettings();
     }
 
