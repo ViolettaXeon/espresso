@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 internal static class Program
 {
@@ -12,14 +14,42 @@ internal static class Program
         var stage = Path.GetDirectoryName(zip)!;
         ApplicationConfiguration.Initialize();
 
+        var highContrast = SystemInformation.HighContrast;
+        var dark = !highContrast && Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme", 1) is 0;
+        var foreground = dark ? Color.WhiteSmoke : SystemColors.ControlText;
+        var surface = dark ? Color.FromArgb(45, 45, 45) : SystemColors.Control;
+
         using var window = new Form
         {
             Text = $"Actualizando Espresso · {args[4]}", StartPosition = FormStartPosition.CenterScreen,
-            ClientSize = new Size(540, 150), Padding = new Padding(20),
+            ClientSize = new Size(540, 150), Padding = new Padding(20), BackColor = surface, ForeColor = foreground,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, ControlBox = false
         };
         var status = new Label { Dock = DockStyle.Top, Height = 58, AutoEllipsis = true, Text = "Preparando instalación…" };
-        var bar = new ProgressBar { Dock = DockStyle.Bottom, Height = 22, Style = ProgressBarStyle.Marquee };
+        var bar = new Panel
+        {
+            Dock = DockStyle.Bottom, Height = 8,
+            BackColor = dark ? Color.FromArgb(75, 75, 75) : SystemColors.ControlDark
+        };
+        var accent = dark ? Color.FromArgb(97, 204, 255) : SystemColors.Highlight;
+        using var animation = new System.Windows.Forms.Timer { Interval = 30 };
+        var fraction = 0d;
+        var phase = 0d;
+        bar.Paint += (_, e) =>
+        {
+            using var fill = new SolidBrush(accent);
+            if (animation.Enabled)
+                e.Graphics.FillRectangle(fill, (float)((phase * 1.25 - .25) * bar.Width), 0, bar.Width / 4f, bar.Height);
+            else
+                e.Graphics.FillRectangle(fill, 0, 0, (float)(fraction * bar.Width), bar.Height);
+        };
+        animation.Tick += (_, _) =>
+        {
+            phase = (phase + .025) % 1;
+            bar.Invalidate();
+        };
         window.Controls.Add(status);
         window.Controls.Add(bar);
 
@@ -28,16 +58,20 @@ internal static class Program
         window.FormClosing += (_, e) => e.Cancel = !finished && e.CloseReason == CloseReason.UserClosing;
         window.Shown += async (_, _) =>
         {
+            if (dark)
+            {
+                var enabled = 1;
+                if (DwmSetWindowAttribute(window.Handle, 20, ref enabled, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(window.Handle, 19, ref enabled, sizeof(int));
+            }
+            animation.Start();
             var progress = new Progress<(string Text, int Done, int Total)>(value =>
             {
                 if (finished) return;
                 status.Text = value.Total == 0 ? value.Text : $"{value.Text}\n{value.Done} de {value.Total} archivos";
-                bar.Style = value.Total == 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
-                if (value.Total > 0)
-                {
-                    bar.Maximum = value.Total;
-                    bar.Value = value.Done;
-                }
+                animation.Enabled = value.Total == 0;
+                if (value.Total > 0) fraction = Math.Clamp((double)value.Done / value.Total, 0, 1);
+                bar.Invalidate();
             });
             void Report(string text, int done = 0, int total = 0) =>
                 ((IProgress<(string, int, int)>)progress).Report((text, done, total));
@@ -87,6 +121,9 @@ internal static class Program
         Application.Run(window);
         return exitCode;
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     private static bool IsEspressoRunning(string pid)
     {

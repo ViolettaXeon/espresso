@@ -33,7 +33,14 @@ public sealed partial class MainWindow
         Refresh();
     }
 
-    private void LibraryBackClick(object sender, RoutedEventArgs args) => ShowMusicLibrary();
+    private void LibraryBackClick(object sender, RoutedEventArgs args)
+    {
+        if (busy) return;
+        if (onlineMode == "collection" && returnFromOnlineCollection is { } goBack)
+            goBack();
+        else
+            ShowMusicLibrary();
+    }
 
 
     private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true, bool MacTitleBar = false);

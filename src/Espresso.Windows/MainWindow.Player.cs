@@ -97,6 +97,9 @@ public sealed partial class MainWindow
         Grid.SetColumnSpan(PlayerIdentity, enabled ? 3 : 1);
         Grid.SetRow(PlayerPosition, enabled ? 1 : 0);
         Grid.SetRow(PlayerTransport, enabled ? 2 : 1);
+        Grid.SetColumn(PlayerTransport, enabled ? 0 : 1);
+        Grid.SetColumnSpan(PlayerTransport, enabled ? 3 : 1);
+        NowPlayingTitle.FontSize = enabled ? 23 : 14;
         Grid.SetRow(PlayerActions, enabled ? 3 : 1);
         Grid.SetColumn(PlayerActions, enabled ? 0 : 2);
         Grid.SetColumnSpan(PlayerActions, enabled ? 3 : 1);
@@ -107,7 +110,7 @@ public sealed partial class MainWindow
     private void SkipTrackClick(object sender, RoutedEventArgs args)
     {
         if (busy || playlist.Count == 0) return;
-        var index = SurfaceTrack is { } track ? playlist.FindIndex(item => item.Id == track.Id) : PlaylistList.SelectedIndex;
+        var index = SurfaceTrack is { } track ? playlist.FindIndex(item => item.Id == track.Id) : SelectedPlaylistIndex;
         var next = sender is Button { Tag: "next" };
         if (index < 0) index = next ? -1 : 0;
         var step = next ? 1 : -1;
@@ -115,14 +118,14 @@ public sealed partial class MainWindow
             step = Random.Shared.Next(1, playlist.Count);
         var target = (index + step + playlist.Count) % playlist.Count;
         StopPreview();
-        PlaylistList.SelectedIndex = target;
+        SelectPlaylistIndex(target);
         StartPlaylistPlayback(true, target);
     }
 
     private async void QueueClick(object sender, RoutedEventArgs args)
     {
         var list = new ListView { MaxHeight = 320, ItemsSource = playlist.Select(item => item.Name).ToArray() };
-        list.SelectedIndex = SurfaceTrack is { } track ? playlist.FindIndex(item => item.Id == track.Id) : PlaylistList.SelectedIndex;
+        list.SelectedIndex = SurfaceTrack is { } track ? playlist.FindIndex(item => item.Id == track.Id) : SelectedPlaylistIndex;
         var dialog = new ContentDialog
         {
             XamlRoot = Root.XamlRoot, Title = "Cola", Content = playlist.Count == 0 ? "La cola está vacía." : list,
@@ -132,7 +135,7 @@ public sealed partial class MainWindow
         list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedIndex >= 0 && !busy;
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || busy) return;
         StopPreview();
-        PlaylistList.SelectedIndex = list.SelectedIndex;
+        SelectPlaylistIndex(list.SelectedIndex);
         StartPlaylistPlayback(true, list.SelectedIndex);
     }
 

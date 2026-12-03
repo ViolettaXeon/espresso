@@ -112,17 +112,22 @@ public sealed partial class MainWindow
 
                 var hide = new Button { Content = "Ocultar", HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 85 };
                 hide.Click += (_, _) => downloadWindow?.Close();
+                var systemBackground = new global::Windows.UI.ViewManagement.UISettings()
+                    .GetColorValue(global::Windows.UI.ViewManagement.UIColorType.Background);
+                var dark = systemBackground.R + systemBackground.G + systemBackground.B < 384;
+                Microsoft.UI.Xaml.Media.SolidColorBrush Neutral(byte shade) =>
+                    new(global::Windows.UI.Color.FromArgb(255, shade, shade, shade));
                 var footer = new Border
                 {
                     Padding = new Thickness(16, 10, 16, 10), Child = hide,
                     BorderThickness = new Thickness(0, 1, 0, 0),
-                    BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 75, 75, 75)),
-                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 32, 32, 32))
+                    BorderBrush = Neutral(dark ? (byte)75 : (byte)215),
+                    Background = Neutral(dark ? (byte)32 : (byte)235)
                 };
                 var content = new Grid
                 {
-                    RequestedTheme = ElementTheme.Dark,
-                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 51, 51, 51))
+                    RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
+                    Background = Neutral(dark ? (byte)51 : (byte)248)
                 };
                 content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
                 content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

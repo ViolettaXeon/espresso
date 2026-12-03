@@ -47,7 +47,7 @@ public sealed partial class MainWindow
     {
         if (busy || playlistPlayback is not null) return;
         if (playlist.Count >= 2)
-            EditPlaylistMixClick(new Button { Tag = Math.Clamp(PlaylistList.SelectedIndex, 0, playlist.Count - 2) }, args);
+            EditPlaylistMixClick(new Button { Tag = Math.Clamp(SelectedPlaylistIndex, 0, playlist.Count - 2) }, args);
         else if (playlist.Count == 0) ShowEditor();
         else Status.Text = "Agrega una segunda canción para preparar una transición.";
     }

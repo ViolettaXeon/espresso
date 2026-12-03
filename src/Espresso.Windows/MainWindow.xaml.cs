@@ -75,6 +75,8 @@ public sealed partial class MainWindow : Window
             chip.Click += MoodClick;
             MoodFilters.Children.Add(chip);
         }
+        LocalPlaylistOrder.SelectedIndex = 0;
+        ConfigureShelfScroll(MoodScroller, MoodFilters);
         LoadMusicLibrary();
         ShowPlaylist();
         ShowHome();

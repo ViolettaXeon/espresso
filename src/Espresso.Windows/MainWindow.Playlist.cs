@@ -74,6 +74,8 @@ public sealed partial class MainWindow
         playlist.Clear();
         customMixes.Clear();
         playlistName = "Mi playlist";
+        LocalPlaylistSearch.Text = "";
+        LocalPlaylistOrder.SelectedIndex = 0;
         ClearPairEditor();
     }
 
@@ -114,7 +116,7 @@ public sealed partial class MainWindow
         Workspace.Visibility = Visibility.Collapsed;
         PlaylistView.Visibility = Visibility.Visible;
         PlaylistName.Text = playlistName;
-        FillPlaylist(PlaylistList.SelectedIndex);
+        FillPlaylist(SelectedPlaylistIndex);
         Refresh();
     }
 
@@ -126,18 +128,39 @@ public sealed partial class MainWindow
 
     private void PlaylistSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePlaylistButtons();
 
+    private int SelectedPlaylistIndex => PlaylistList.SelectedItem is FrameworkElement { Tag: int index } ? index : -1;
+
+    private void SelectPlaylistIndex(int index) =>
+        PlaylistList.SelectedItem = PlaylistList.Items.OfType<FrameworkElement>().FirstOrDefault(row => Equals(row.Tag, index));
+
+    private void LocalPlaylistSearchChanged(object sender, TextChangedEventArgs args) => RefreshPlaylistFilter();
+
+    private void LocalPlaylistOrderChanged(object sender, SelectionChangedEventArgs args) => RefreshPlaylistFilter();
+
+    private void RefreshPlaylistFilter()
+    {
+        if (PlaylistList is not null && LocalPlaylistOrder is not null && LocalPlaylistSearch is not null)
+            FillPlaylist(SelectedPlaylistIndex);
+    }
+
     private void FillPlaylist(int selection = -1)
     {
         PlaylistList.Items.Clear();
         if (PlaylistView.Visibility == Visibility.Visible)
         {
             var cover = playlist.FirstOrDefault(item => item.Online is not null)?.Online;
-            PlaylistArtwork.Content = cover is null ? PlaybackArtwork(130) : Cover(cover, 130);
+            var artwork = cover is null ? PlaybackArtwork(244) : Cover(cover, 244);
+            artwork.Height = 145;
+            PlaylistArtwork.Content = artwork;
         }
-        for (var i = 0; i < playlist.Count; i++)
+        var query = LocalPlaylistSearch.Text.Trim();
+        var indices = OrderPlaylist(Enumerable.Range(0, playlist.Count)
+            .Where(index => PlaylistMatches(query, playlist[index].Name, playlist[index].Online?.Subtitle)),
+            LocalPlaylistOrder.SelectedIndex, index => playlist[index].Name);
+        foreach (var i in indices)
         {
             var item = playlist[i];
-            var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(8, 9, 8, 9) };
+            var row = new Grid { Tag = i, ColumnSpacing = 14, Padding = new Thickness(8, 9, 8, 9) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -182,7 +205,8 @@ public sealed partial class MainWindow
             row.Children.Add(actions);
             PlaylistList.Items.Add(row);
         }
-        PlaylistList.SelectedIndex = selection;
+        SelectPlaylistIndex(selection);
+        LocalPlaylistEmpty.Visibility = query.Length > 0 && PlaylistList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         PlaylistInfo.Text = playlist.Count == 0
             ? "Agrega canciones para analizar el BPM y preparar mixes entre pistas consecutivas."
             : $"{playlist.Count} canciones · {Math.Max(0, playlist.Count - 1)} transiciones";
@@ -193,7 +217,7 @@ public sealed partial class MainWindow
     {
         if (PlaylistList is null || MoveUpButton is null)
             return;
-        var selected = PlaylistList.SelectedIndex;
+        var selected = SelectedPlaylistIndex;
         var editable = !busy && playlistPlayback is null;
         PlaylistName.IsEnabled = editable;
         AddSongsButton.IsEnabled = editable;
@@ -380,7 +404,7 @@ public sealed partial class MainWindow
 
     private void MoveSong(int direction)
     {
-        var index = PlaylistList.SelectedIndex;
+        var index = SelectedPlaylistIndex;
         var target = index + direction;
         if (busy || playlistPlayback is not null || index < 0 || target < 0 || target >= playlist.Count)
             return;
@@ -392,7 +416,7 @@ public sealed partial class MainWindow
 
     private void RemoveSongClick(object sender, RoutedEventArgs e)
     {
-        var index = PlaylistList.SelectedIndex;
+        var index = SelectedPlaylistIndex;
         if (busy || playlistPlayback is not null || index < 0)
             return;
         var id = playlist[index].Id;
@@ -409,7 +433,7 @@ public sealed partial class MainWindow
 
     private void StartPlaylistPlayback(bool singleTrack, int? trackIndex = null)
     {
-        var selected = trackIndex ?? PlaylistList.SelectedIndex;
+        var selected = trackIndex ?? SelectedPlaylistIndex;
         if (busy || playlist.Count == 0 || playlistPlayback is not null || (singleTrack && (selected < 0 || selected >= playlist.Count)))
             return;
 
@@ -473,7 +497,7 @@ public sealed partial class MainWindow
                         if (row < 0 || playlist[row] == ready)
                             return;
                         playlist[row] = ready;
-                        FillPlaylist(PlaylistList.SelectedIndex);
+                        FillPlaylist(SelectedPlaylistIndex);
                     });
                 }
                 var loaded = AudioFiles.Load(item.Path, item.Timing.Seconds > 0 ? item.Timing : null);

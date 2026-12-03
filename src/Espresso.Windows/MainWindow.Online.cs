@@ -12,6 +12,34 @@ public sealed partial class MainWindow
     private string onlineMode = "search";
     private bool fillingSearch;
     private YouTubeCatalogEntry[] onlineEntries = [];
+    private Action? returnFromOnlineCollection;
+
+    private static bool PlaylistMatches(string query, string title, string? subtitle) =>
+        System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf($"{title} {subtitle}", query,
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+
+    private static IEnumerable<T> OrderPlaylist<T>(IEnumerable<T> items, int order, Func<T, string> title) =>
+        order switch
+        {
+            1 => items.Reverse(),
+            2 => items.OrderBy(title, StringComparer.CurrentCultureIgnoreCase),
+            _ => items
+        };
+
+    private void OnlinePlaylistSearchChanged(object sender, TextChangedEventArgs args) => RefreshOnlinePlaylist();
+
+    private void OnlinePlaylistOrderChanged(object sender, SelectionChangedEventArgs args) => RefreshOnlinePlaylist();
+
+    private void RefreshOnlinePlaylist()
+    {
+        if (OnlinePlaylistTools?.Visibility != Visibility.Visible || OnlinePlaylistSearch is null || OnlinePlaylistOrder is null)
+            return;
+        var query = OnlinePlaylistSearch.Text.Trim();
+        var tracks = OrderPlaylist(onlineEntries.Where(item => PlaylistMatches(query, item.Title, item.Subtitle)),
+            OnlinePlaylistOrder.SelectedIndex, item => item.Title).ToArray();
+        RenderOnline(tracks);
+        OnlinePlaylistEmpty.Visibility = tracks.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void HidePages()
     {
@@ -22,8 +50,9 @@ public sealed partial class MainWindow
     {
         HidePages();
         OnlineView.Visibility = Visibility.Visible;
-        LibraryBack.Visibility = onlineMode == "local" ? Visibility.Visible : Visibility.Collapsed;
-        OnlinePlaylistSummary.Visibility = Visibility.Collapsed;
+        LibraryBack.Visibility = onlineMode is "local" or "collection-loading" or "collection" ? Visibility.Visible : Visibility.Collapsed;
+        OnlinePlaylistSummary.Visibility = OnlinePlaylistTools.Visibility = OnlinePlaylistEmpty.Visibility = Visibility.Collapsed;
+        OnlineTitle.Visibility = OnlineDescription.Visibility = Visibility.Visible;
         OnlineTitle.Text = title;
         OnlineDescription.Text = subtitle;
         SearchFilters.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
@@ -78,14 +107,24 @@ public sealed partial class MainWindow
     private void FillOnline(IEnumerable<YouTubeCatalogEntry> entries)
     {
         onlineEntries = entries.ToArray();
+        RenderOnline(onlineEntries);
+    }
+
+    private void RenderOnline(IEnumerable<YouTubeCatalogEntry> entries)
+    {
         OnlineResults.Items.Clear();
-        foreach (var item in onlineEntries)
+        foreach (var item in entries)
         {
             var row = new Grid { Padding = new Thickness(8), ColumnSpacing = 14 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(Cover(item, 56));
+            if (OnlinePlaylistTools.Visibility == Visibility.Visible)
+            {
+                row.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 35, 25, 31));
+                row.CornerRadius = new CornerRadius(8);
+            }
+            row.Children.Add(Cover(item, 48));
             var text = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = item.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             text.Children.Add(new TextBlock { Text = item.Subtitle.Length > 0 ? item.Subtitle : item.Kind switch { "album" => "Álbum", "artist" => "Artista", "video" => "Video", "song" => "Canción", _ => "Playlist" }, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .7 });
@@ -139,7 +178,25 @@ public sealed partial class MainWindow
             PlayEntries([new PlaylistItem(Guid.NewGuid(), "", default, item)], singleTrack: true);
             return;
         }
+        if (HomeView.Visibility == Visibility.Visible)
+            returnFromOnlineCollection = ShowHome;
+        else if (OnlineView.Visibility == Visibility.Visible && SearchFilters.Visibility == Visibility.Visible)
+        {
+            var previousEntries = onlineEntries;
+            var title = OnlineTitle.Text;
+            var description = OnlineDescription.Text;
+            returnFromOnlineCollection = () =>
+            {
+                onlineMode = "search";
+                ShowOnline(title, description, true);
+                FillOnline(previousEntries);
+            };
+        }
+        else
+            returnFromOnlineCollection = ShowMusicLibrary;
+
         busy = true;
+        onlineMode = "collection-loading";
         ShowOnline(item.Title, "Cargando canciones…", false);
         OnlineResults.Items.Clear();
         onlineEntries = [];
@@ -149,13 +206,20 @@ public sealed partial class MainWindow
             var results = item.Kind == "accountPlaylist" ? await YouTubeSession.TracksAsync(item.Id, timeout.Token) :
                 await YouTubeDownload.CatalogAsync(item.Id, "song", true, timeout.Token);
             onlineMode = "collection";
-            FillOnline(results);
             if (item.Kind is "playlist" or "accountPlaylist")
             {
-                OnlinePlaylistCover.Content = Cover(item, 172);
+                var cover = Cover(item, 320);
+                cover.Height = 190;
+                OnlinePlaylistCover.Content = cover;
                 OnlinePlaylistName.Text = item.Title;
-                OnlinePlaylistSummary.Visibility = Visibility.Visible;
+                OnlinePlaylistInfo.Text = string.IsNullOrWhiteSpace(item.Subtitle)
+                    ? $"{results.Length} canciones" : $"{item.Subtitle} · {results.Length} canciones";
+                OnlinePlaylistOrder.SelectedIndex = 0;
+                OnlinePlaylistSearch.Text = "";
+                OnlinePlaylistSummary.Visibility = OnlinePlaylistTools.Visibility = Visibility.Visible;
+                OnlineTitle.Visibility = OnlineDescription.Visibility = Visibility.Collapsed;
             }
+            FillOnline(results);
             OnlineDescription.Text = results.Length == 0 ? "No hay contenido disponible." : $"{results.Length} resultados · Añade las canciones que quieras a tu mezcla.";
         }
         catch (Exception error) { OnlineDescription.Text = error is OperationCanceledException ? "La consulta tardó demasiado." : error.Message; }
@@ -166,6 +230,7 @@ public sealed partial class MainWindow
     {
         IEnumerable<YouTubeCatalogEntry> tracks = onlineEntries.Where(item => item.IsSong);
         if (sender is Button { Tag: "shuffle" }) tracks = tracks.OrderBy(_ => Random.Shared.Next());
+        else tracks = OrderPlaylist(tracks, OnlinePlaylistOrder.SelectedIndex, item => item.Title);
         PlayEntries(tracks.Select(item => new PlaylistItem(Guid.NewGuid(), "", default, item)).ToArray(), singleTrack: false);
     }
 
@@ -180,11 +245,21 @@ public sealed partial class MainWindow
     {
         if (busy || playlistPlayback is not null || !item.IsSong) return;
         var stay = OnlineView.Visibility == Visibility.Visible;
+        var isPlaylist = OnlinePlaylistSummary.Visibility == Visibility.Visible;
         var title = OnlineTitle.Text;
         var description = OnlineDescription.Text;
         var search = SearchFilters.Visibility == Visibility.Visible;
         AddPlaylistTracks([new PlaylistItem(Guid.NewGuid(), "", default, item)], true);
-        if (stay) ShowOnline(title, description, search);
+        if (stay)
+        {
+            ShowOnline(title, description, search);
+            if (isPlaylist)
+            {
+                OnlineTitle.Visibility = OnlineDescription.Visibility = Visibility.Collapsed;
+                OnlinePlaylistSummary.Visibility = OnlinePlaylistTools.Visibility = Visibility.Visible;
+                RefreshOnlinePlaylist();
+            }
+        }
         Status.Text = $"{item.Title} agregada a la mezcla.";
     }
 

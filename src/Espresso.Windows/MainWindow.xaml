@@ -149,7 +149,7 @@
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-            <ScrollViewer x:Name="Shell" Width="100" Background="#21171F" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="Shell" Width="100" Background="#21171F" VerticalScrollBarVisibility="Hidden">
                 <StackPanel x:Name="RailItems" Padding="8,12" Spacing="6">
                     <StackPanel.Resources>
                         <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
@@ -181,9 +181,9 @@
                 </StackPanel>
             </ScrollViewer>
             <Grid Grid.Column="1" Margin="4,0,8,0">
-                <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="#140E11">
+                <ScrollViewer x:Name="HomeView" Visibility="Collapsed" VerticalScrollBarVisibility="Hidden" Background="#140E11">
                     <StackPanel Padding="24" Spacing="20">
-                        <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                        <ScrollViewer x:Name="MoodScroller" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="MoodFilters" Orientation="Horizontal" Spacing="8" />
                         </ScrollViewer>
                         <TextBlock x:Name="DiscoveryStatus" TextWrapping="Wrap" Opacity="0.7" />
@@ -194,23 +194,23 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                     <ListBox x:Name="SearchFilters" ItemContainerStyle="{StaticResource FilterPillItem}" SelectionMode="Single" SelectionChanged="SearchFilterChanged"
                              Background="Transparent" BorderThickness="0" AutomationProperties.Name="Tipo de resultado"
-                             ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                     </ListBox>
                     <StackPanel Grid.Row="1" Spacing="6">
-                        <Button x:Name="LibraryBack" Content="Volver a Biblioteca" Click="LibraryBackClick" Visibility="Collapsed" />
+                        <Button x:Name="LibraryBack" Content="←" AutomationProperties.Name="Volver" ToolTipService.ToolTip="Volver" Click="LibraryBackClick" Visibility="Collapsed" />
                         <TextBlock x:Name="OnlineTitle" FontSize="28" FontWeight="SemiBold" Foreground="#F0B5CF" />
                         <TextBlock x:Name="OnlineDescription" TextWrapping="Wrap" Opacity="0.7" />
                         <Button x:Name="OnlineAddAll" Content="Agregar canciones a la mezcla" Click="AddAllOnlineClick" HorizontalAlignment="Left" />
                     </StackPanel>
                     <Grid Grid.Row="2">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <StackPanel x:Name="OnlinePlaylistSummary" Visibility="Collapsed" Width="230" Margin="0,0,16,0" Spacing="10">
+                        <StackPanel x:Name="OnlinePlaylistSummary" Visibility="Collapsed" Width="320" Margin="0,0,24,0" Spacing="14">
                             <ContentControl x:Name="OnlinePlaylistCover" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="OnlinePlaylistName" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <Border Background="#271C22" CornerRadius="18" Padding="16"><StackPanel Spacing="6"><TextBlock x:Name="OnlinePlaylistName" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock x:Name="OnlinePlaylistInfo" TextWrapping="Wrap" Opacity=".75" /></StackPanel></Border>
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button Tag="shuffle" Click="PlayOnlineCollectionClick" AutomationProperties.Name="Aleatorio"><SymbolIcon Symbol="Shuffle" /></Button>
                                 <Button Click="PlayOnlineCollectionClick" AutomationProperties.Name="Reproducir lista"><SymbolIcon Symbol="Play" /></Button>
@@ -218,9 +218,20 @@
                                 <Button Content="Mixear" Click="ImportOnlineCollectionClick" />
                             </StackPanel>
                         </StackPanel>
-                    <ListView x:Name="OnlineResults" Grid.Column="1" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
+                    <Grid Grid.Column="1" RowSpacing="10">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <Grid x:Name="OnlinePlaylistTools" Visibility="Collapsed" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <ComboBox x:Name="OnlinePlaylistOrder" SelectionChanged="OnlinePlaylistOrderChanged" AutomationProperties.Name="Orden de la playlist">
+                                <ComboBoxItem Content="Orden de lista" /><ComboBoxItem Content="Orden inverso" /><ComboBoxItem Content="Título (A–Z)" />
+                            </ComboBox>
+                            <TextBox x:Name="OnlinePlaylistSearch" Grid.Column="1" MaxWidth="300" HorizontalAlignment="Right" MinWidth="180" PlaceholderText="Buscar en la playlist" TextChanged="OnlinePlaylistSearchChanged" />
+                        </Grid>
+                    <ListView x:Name="OnlineResults" Grid.Row="1" ScrollViewer.VerticalScrollBarVisibility="Hidden" SelectionMode="None" AutomationProperties.Name="Resultados y biblioteca">
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
                     </ListView>
+                        <TextBlock x:Name="OnlinePlaylistEmpty" Grid.Row="1" Visibility="Collapsed" Text="No hay canciones que coincidan." Opacity=".75" Margin="8,12" />
+                    </Grid>
                     </Grid>
                 </Grid>
                 <Grid x:Name="LibraryView" Visibility="Collapsed" Background="#160F15" CornerRadius="16" Margin="8" Padding="18" RowSpacing="14">
@@ -233,7 +244,7 @@
                         <TextBox x:Name="LibrarySearch" Grid.Column="1" PlaceholderText="Buscar en biblioteca" TextChanged="LibrarySearchChanged" />
                         <ToggleButton x:Name="LibraryGridMode" Grid.Column="2" Content="Cuadrícula" Click="LibraryGridChanged" />
                     </Grid>
-                    <ScrollViewer Grid.Row="1">
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden">
                         <StackPanel Spacing="8">
                             <TextBlock x:Name="LibraryEmpty" Text="No hay colecciones que coincidan." Visibility="Collapsed" />
                             <StackPanel x:Name="LibraryRows" Spacing="4" />
@@ -432,7 +443,8 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Border Grid.RowSpan="3" CornerRadius="14" Padding="18" VerticalAlignment="Top">
+            <Button Content="←" Click="LeavePlaylistClick" AutomationProperties.Name="Volver a Biblioteca" ToolTipService.ToolTip="Volver" />
+            <Border Grid.Row="1" Grid.RowSpan="2" CornerRadius="14" Padding="18" VerticalAlignment="Top">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                         <GradientStop Color="#532F3D" Offset="0" />
@@ -441,8 +453,7 @@
                 </Border.Background>
                 <StackPanel Spacing="10">
                     <ContentControl x:Name="PlaylistArtwork" HorizontalAlignment="Center" />
-                    <Button Content="← Biblioteca" Click="LeavePlaylistClick" />
-                    <TextBlock Text="Tu mezcla" FontSize="26" FontWeight="SemiBold" />
+                    <TextBlock Text="Playlist" FontSize="26" FontWeight="SemiBold" />
                     <TextBox x:Name="PlaylistName" AutomationProperties.Name="Nombre de la playlist"
                              TextChanged="PlaylistNameChanged" HorizontalAlignment="Stretch" MinWidth="0" MaxLength="100" />
                     <TextBlock x:Name="PlaylistInfo" TextWrapping="Wrap" />
@@ -455,7 +466,13 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <CommandBar Grid.Column="1" Grid.Row="1" Background="Transparent" DefaultLabelPosition="Right" HorizontalContentAlignment="Left">
+            <Grid Grid.Column="1" Grid.Row="1" ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <ComboBox x:Name="LocalPlaylistOrder" SelectionChanged="LocalPlaylistOrderChanged" AutomationProperties.Name="Orden de la playlist" VerticalAlignment="Center">
+                    <ComboBoxItem Content="Orden de lista" /><ComboBoxItem Content="Orden inverso" /><ComboBoxItem Content="Título (A–Z)" />
+                </ComboBox>
+                <TextBox x:Name="LocalPlaylistSearch" Grid.Column="1" MaxWidth="300" HorizontalAlignment="Right" VerticalAlignment="Center" PlaceholderText="Buscar en la playlist" TextChanged="LocalPlaylistSearchChanged" />
+            <CommandBar Grid.Column="2" Background="Transparent" DefaultLabelPosition="Collapsed" HorizontalContentAlignment="Right">
                 <AppBarButton x:Name="PlaylistPlayButton" Icon="Play" Label="Reproducir mezcla" Click="PlaylistPlayClick" />
                 <AppBarButton x:Name="PlaySelectedButton" Icon="Play" Label="Escuchar pista" Click="PlaySelectedClick" />
                 <AppBarButton x:Name="AddSongsButton" Icon="Add" Label="Agregar" Click="AddSongsClick" />
@@ -471,7 +488,8 @@
                     <AppBarButton x:Name="ManualButton" Icon="Edit" Label="Editor de dos pistas" Click="ManualClick" />
                 </CommandBar.SecondaryCommands>
             </CommandBar>
-            <ListView x:Name="PlaylistList" Grid.Column="1" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
+            </Grid>
+            <ListView x:Name="PlaylistList" ScrollViewer.VerticalScrollBarVisibility="Hidden" Grid.Column="1" Grid.Row="2" SelectionChanged="PlaylistSelectionChanged"
                       AutomationProperties.Name="Canciones de la playlist" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem">
@@ -479,10 +497,11 @@
                     </Style>
                 </ListView.ItemContainerStyle>
             </ListView>
+            <TextBlock x:Name="LocalPlaylistEmpty" Grid.Column="1" Grid.Row="2" Text="No hay canciones que coincidan." Visibility="Collapsed" Margin="8,12" Opacity=".75" />
         </Grid>
 
         <ScrollViewer x:Name="Workspace" Visibility="Collapsed" HorizontalScrollMode="Disabled"
-                      VerticalScrollBarVisibility="Auto" SizeChanged="WorkspaceSizeChanged">
+                      VerticalScrollBarVisibility="Hidden" SizeChanged="WorkspaceSizeChanged">
             <Grid x:Name="Layout" Padding="24,20,24,24" ColumnSpacing="18" RowSpacing="18">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -711,10 +730,10 @@
                 </Grid>
             </ContentControl>
         </Border>
-        <Grid x:Name="FullPlayerView" Grid.RowSpan="4" Visibility="Collapsed" Background="#21171F">
+        <Grid x:Name="FullPlayerView" Canvas.ZIndex="10" Grid.RowSpan="4" Visibility="Collapsed" Background="#21171F">
             <Grid.KeyboardAccelerators><KeyboardAccelerator Key="Escape" Invoked="ExitFullPlayer" /></Grid.KeyboardAccelerators>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="700" HorizontalAlignment="Stretch" Padding="20,28" Spacing="20">
+            <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center">
+                <StackPanel MaxWidth="500" MinWidth="350" HorizontalAlignment="Stretch" Padding="20,40" Spacing="26">
                     <ContentControl x:Name="FullPlayerArtwork" HorizontalAlignment="Center" />
                     <ContentControl x:Name="FullPlayerHost" HorizontalContentAlignment="Stretch" />
                 </StackPanel>

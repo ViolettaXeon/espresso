@@ -40,7 +40,7 @@ public sealed partial class MainWindow
                 ? global::Windows.UI.Color.FromArgb(255, 83, 55, 74) : Microsoft.UI.Colors.Transparent);
         Shell.IsEnabled = !busy;
         GlobalSearch.IsEnabled = !busy;
-        OnlineAddAll.Visibility = onlineMode is "search" or "collection" && onlineEntries.Any(x => x.IsSong) ? Visibility.Visible : Visibility.Collapsed;
+        OnlineAddAll.Visibility = (onlineMode is "search" or "collection") && OnlinePlaylistSummary.Visibility != Visibility.Visible && onlineEntries.Any(x => x.IsSong) ? Visibility.Visible : Visibility.Collapsed;
         OnlineAddAll.IsEnabled = !busy && playlistPlayback is null;
         UndoButton.Visibility = RedoButton.Visibility = Workspace.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
 
@@ -69,7 +69,7 @@ public sealed partial class MainWindow
             SyncShell();
         }
         else if (Workspace.Visibility == Visibility.Visible && trackA is not null && trackB is not null) PlayClick(sender, args);
-        else StartPlaylistPlayback(singleTrack: PlaylistList.SelectedIndex >= 0);
+        else StartPlaylistPlayback(singleTrack: SelectedPlaylistIndex >= 0);
     }
 
     private void MasterVolumeChanged(object sender, RangeBaseValueChangedEventArgs args)

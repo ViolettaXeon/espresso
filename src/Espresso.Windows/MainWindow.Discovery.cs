@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace Espresso.Windows;
 
@@ -139,9 +140,86 @@ public sealed partial class MainWindow
             }
             row.Children.Add(column);
         }
-        shelf.Children.Add(new ScrollViewer { Content = row, HorizontalScrollMode = ScrollMode.Enabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        var scroller = new ScrollViewer { Content = row, HorizontalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        ConfigureShelfScroll(scroller, row);
+        shelf.Children.Add(scroller);
         DiscoveryShelves.Children.Add(shelf);
+    }
+
+    private void ConfigureShelfScroll(ScrollViewer scroller, FrameworkElement items)
+    {
+        uint? pointerId = null;
+        double origin = 0;
+        double originOffset = 0;
+        var dragging = false;
+        Button? pressedButton = null;
+
+        items.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
+        {
+            var properties = args.GetCurrentPoint(scroller).Properties;
+            if (properties.IsHorizontalMouseWheel)
+                scroller.ChangeView(Math.Clamp(scroller.HorizontalOffset + properties.MouseWheelDelta / 120d * 72, 0, scroller.ScrollableWidth), null, null, true);
+            else
+                HomeView.ChangeView(null, Math.Clamp(HomeView.VerticalOffset - properties.MouseWheelDelta / 120d * 72, 0, HomeView.ScrollableHeight), null, true);
+            args.Handled = true;
+        }), true);
+
+        items.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            var point = args.GetCurrentPoint(scroller);
+            if (args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+                !point.Properties.IsLeftButtonPressed) return;
+            pressedButton = null;
+            for (var source = args.OriginalSource as DependencyObject; source is not null && source != items;
+                source = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source))
+            {
+                if (source is not Button button) continue;
+                pressedButton = button;
+                break;
+            }
+            pointerId = args.Pointer.PointerId;
+            origin = point.Position.X;
+            originOffset = scroller.HorizontalOffset;
+            dragging = false;
+        }), true);
+
+        items.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (pointerId != args.Pointer.PointerId) return;
+            var point = args.GetCurrentPoint(scroller);
+            if (!point.Properties.IsLeftButtonPressed)
+            {
+                pointerId = null;
+                dragging = false;
+                return;
+            }
+            var distance = point.Position.X - origin;
+            if (!dragging && Math.Abs(distance) >= 8 && scroller.ScrollableWidth > 0)
+            {
+                pressedButton?.ReleasePointerCapture(args.Pointer);
+                dragging = items.CapturePointer(args.Pointer);
+            }
+            if (!dragging) return;
+            scroller.ChangeView(Math.Clamp(originOffset - distance, 0, scroller.ScrollableWidth), null, null, true);
+            args.Handled = true;
+        }), true);
+
+        items.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (pointerId != args.Pointer.PointerId) return;
+            args.Handled |= dragging;
+            pointerId = null;
+            dragging = false;
+            items.ReleasePointerCapture(args.Pointer);
+        }), true);
+
+        items.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, args) =>
+        {
+            if (args.OriginalSource != items || pointerId != args.Pointer.PointerId) return;
+            pointerId = null;
+            dragging = false;
+        }), true);
     }
 }
