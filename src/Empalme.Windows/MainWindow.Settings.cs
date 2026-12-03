@@ -132,6 +132,7 @@ public sealed partial class MainWindow
     {
         if (!settingsReady) return;
         if (UpdateChannelSetting.SelectedIndex < 0) return;
+        UpdateLatest.Text = "Última disponible: pendiente de consulta";
         updateTimer?.Stop();
         updateTimer = null;
         SaveWindowSettings();

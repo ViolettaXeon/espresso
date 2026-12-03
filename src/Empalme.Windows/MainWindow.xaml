@@ -308,22 +308,33 @@
                                     </Border>
                                 </StackPanel>
                                 <StackPanel x:Name="UpdateSettings" Spacing="8" Visibility="Collapsed">
-                                    <Button Click="CheckForUpdatesClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16" CornerRadius="14" Background="#382B37">
-                                        <StackPanel Spacing="4">
-                                            <TextBlock x:Name="UpdateCheckState" Text="Buscar actualizaciones" FontWeight="SemiBold" />
-                                            <TextBlock Text="Consulta GitHub para ver si hay una versión más reciente." FontSize="12" Opacity=".75" TextWrapping="Wrap" />
+                                    <Border Background="#302530" Padding="22" CornerRadius="18">
+                                        <StackPanel Spacing="14">
+                                            <Grid ColumnSpacing="14">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <Border Width="48" Height="48" CornerRadius="24" Background="#71465F" VerticalAlignment="Top">
+                                                    <SymbolIcon Symbol="Refresh" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Spacing="4">
+                                                    <TextBlock Text="Versión instalada" Opacity=".75" />
+                                                    <TextBlock x:Name="SettingsBuild" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="UpdateLatest" Text="Última disponible: pendiente de consulta" TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="UpdateCheckState" Text="Buscar actualizaciones" Foreground="#F0B5CF" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <Border Height="1" Background="#55434F" />
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <HyperlinkButton Content="Ver registro de cambios" CornerRadius="16" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
+                                                <Button Content="Buscar actualizaciones" Click="CheckForUpdatesClick" CornerRadius="16" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="UpdateLastCheck" Text="Todavía no se ha comprobado" FontSize="12" Opacity=".75" TextWrapping="Wrap" />
                                         </StackPanel>
-                                    </Button>
-                                    <Border Background="#644054" CornerRadius="12" Padding="16">
-                                        <StackPanel Spacing="4"><TextBlock Text="Versión instalada" /><TextBlock x:Name="SettingsBuild" FontWeight="SemiBold" TextWrapping="Wrap" /></StackPanel>
                                     </Border>
-                                    <Border Background="#3B2B3A" CornerRadius="12" Padding="16">
-                                        <StackPanel Spacing="4"><TextBlock Text="Última búsqueda completada" /><TextBlock x:Name="UpdateLastCheck" Text="Todavía no se ha comprobado" FontWeight="SemiBold" /></StackPanel>
-                                    </Border>
-                                    <TextBlock Text="General" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,8,0,0" />
+                                    <TextBlock Text="Preferencias" Foreground="#F0B5CF" FontWeight="SemiBold" Margin="0,8,0,0" />
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
                                         <StackPanel Spacing="12">
                                             <TextBlock Text="Canal de actualización" FontWeight="SemiBold" />
+                                            <TextBlock Text="Stable recibe versiones publicadas. Midnightly recibe compilaciones de prueba." Opacity=".75" TextWrapping="Wrap" />
                                             <ListBox x:Name="UpdateChannelSetting" SelectionMode="Single" SelectionChanged="UpdateChannelChanged"
                                                      Background="Transparent" BorderThickness="0" AutomationProperties.Name="Canal de actualización">
                                                 <ListBox.ItemsPanel>
@@ -343,7 +354,6 @@
                                             <ToggleSwitch x:Name="UpdateNoticeSetting" Header="Avisos de actualización en la app" Toggled="AppearanceSettingChanged" />
                                         </StackPanel>
                                     </Border>
-                                    <HyperlinkButton Content="Ver versiones publicadas" NavigateUri="https://github.com/ViolettaXeon/espresso/releases" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>

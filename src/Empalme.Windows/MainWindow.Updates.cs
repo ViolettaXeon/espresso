@@ -54,16 +54,24 @@ public sealed partial class MainWindow
             var release = midnightly
                 ? json.RootElement.EnumerateArray()
                     .Where(candidate => !candidate.GetProperty("draft").GetBoolean() && candidate.GetProperty("prerelease").GetBoolean())
-                    .Where(candidate => MidnightlyNumber(candidate) > (build is null ? 0 : int.Parse(build)))
+                    .Where(candidate => MidnightlyNumber(candidate) > 0)
                     .OrderByDescending(MidnightlyNumber).FirstOrDefault()
                 : json.RootElement;
             if (release.ValueKind == JsonValueKind.Undefined)
             {
-                UpdateCheckState.Text = "Espresso está actualizado";
-                if (manual) Status.Text = "Ya tienes la última compilación midnightly disponible.";
+                UpdateLatest.Text = "Última disponible: sin publicaciones en este canal";
+                UpdateCheckState.Text = "No hay compilaciones Midnightly disponibles.";
+                if (manual) Status.Text = UpdateCheckState.Text;
                 return;
             }
             var tag = release.GetProperty("tag_name").GetString()!;
+            UpdateLatest.Text = $"Última disponible: {tag}";
+            if (midnightly && build is not null && MidnightlyNumber(release) <= int.Parse(build))
+            {
+                UpdateCheckState.Text = "Espresso está actualizado";
+                if (manual) Status.Text = UpdateCheckState.Text;
+                return;
+            }
             if (!midnightly && (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
                 !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var stable) || (build is null && stable <= Version.Parse(App.Version))))
             {
@@ -160,7 +168,7 @@ public sealed partial class MainWindow
             downloadWindow?.Close();
             checkingUpdate = false;
             UpdateChannelSetting.IsEnabled = true;
-            if (updateTimer is null && UpdateCheckState.Text != "Espresso está actualizado")
+            if (updateTimer is null && (UpdateCheckState.Text.StartsWith("Descargando") || UpdateCheckState.Text == "Buscando actualizaciones…"))
                 UpdateCheckState.Text = "Buscar actualizaciones";
         }
     }
