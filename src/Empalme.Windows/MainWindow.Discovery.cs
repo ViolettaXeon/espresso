@@ -30,9 +30,15 @@ public sealed partial class MainWindow
             var feed = await YouTubeDownload.DiscoveryAsync(timeout.Token);
             if (updateCancellation.IsCancellationRequested) return;
 
+            if (feed.Failures is { Length: > 0 })
+                App.WriteError("discovery.log", "Consultar catálogo público", new IOException(string.Join("; ", feed.Failures)));
+
             if (feed.Quick.Length + feed.Mixes.Length + feed.Community.Length + feed.Trending.Length + feed.NewVideos.Length == 0)
             {
-                DiscoveryStatus.Text = "YouTube Music no devolvió contenido. Se volverá a consultar automáticamente.";
+                discoveryTimer!.Interval = TimeSpan.FromMinutes(5);
+                DiscoveryStatus.Text = feed.Failures is { Length: > 0 }
+                    ? "Falló la consulta a YouTube Music. Volveremos a intentarlo en cinco minutos."
+                    : "YouTube Music respondió sin contenido disponible. Volveremos a consultar en cinco minutos.";
                 return;
             }
 
@@ -43,12 +49,16 @@ public sealed partial class MainWindow
             AddDiscoveryShelf("Listas de reproducción de la comunidad populares", feed.Community);
             AddDiscoveryShelf("Tendencias mundiales", trendingTracks, compact: true);
             AddDiscoveryShelf("Videos musicales nuevos", feed.NewVideos, wide: true);
-            DiscoveryStatus.Text = "";
+            var partial = feed.Failures is { Length: > 0 };
+            discoveryTimer!.Interval = partial ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(2);
+            DiscoveryStatus.Text = partial ? "Algunas secciones de YouTube Music no están disponibles." : "";
         }
         catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            DiscoveryStatus.Text = "No se pudo actualizar Inicio. Se volverá a intentar automáticamente.";
+            App.WriteError("discovery.log", "Cargar Inicio", error);
+            discoveryTimer!.Interval = TimeSpan.FromMinutes(5);
+            DiscoveryStatus.Text = "No se pudo actualizar Inicio. Volveremos a intentarlo en cinco minutos.";
         }
         finally { loadingDiscovery = false; }
     }

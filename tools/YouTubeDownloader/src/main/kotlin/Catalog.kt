@@ -189,9 +189,15 @@ private fun musicRows(root: JsonElement?) =
 private suspend fun publicHome(client: InnerTube, http: HttpClient): JsonObject = supervisorScope {
     val model = YouTubeClient.WEB_REMIX
     suspend fun browse(id: String, globalCharts: Boolean = false): JsonElement {
+        if (!globalCharts) {
+            val response = client.browse(model, browseId = id, setLogin = false)
+            check(response.status.value == 200) { "HTTP ${response.status.value}" }
+            return Json.parseToJsonElement(response.bodyAsText()).also { check(it.get("error") == null) }
+        }
         // BrowseBody in InnerTubeX does not expose the charts country selector.
         val response = http.post("https://music.youtube.com/youtubei/v1/browse") {
             contentType(ContentType.Application.Json)
+            header("User-Agent", model.userAgent)
             header("Origin", "https://music.youtube.com")
             header("X-YouTube-Client-Name", model.clientId)
             header("X-YouTube-Client-Version", model.clientVersion)
@@ -202,7 +208,6 @@ private suspend fun publicHome(client: InnerTube, http: HttpClient): JsonObject 
                         put("clientName", model.clientName)
                         put("clientVersion", model.clientVersion)
                         put("hl", "en")
-                        put("gl", "ZZ")
                     }
                 }
                 if (globalCharts) putJsonObject("formData") {
@@ -210,24 +215,31 @@ private suspend fun publicHome(client: InnerTube, http: HttpClient): JsonObject 
                 }
             })
         }
-        check(response.status.value == 200)
+        check(response.status.value == 200) { "HTTP ${response.status.value}" }
         return Json.parseToJsonElement(response.bodyAsText()).also { check(it.get("error") == null) }
     }
 
-    suspend fun <T> optional(load: suspend () -> T): T? =
-        try { load() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    val failures = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    suspend fun <T> optional(section: String, load: suspend () -> T): T? =
+        try { withTimeoutOrNull(12000) { load() }.also { if (it == null) failures.add("$section: timeout") } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val status = e.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) }
+            failures.add("$section: ${status ?: e.javaClass.simpleName}")
+            null
+        }
 
     fun encode(items: Sequence<Result>) = JsonArray(items.distinctBy { it.id }.map(Result::json).toList())
 
-    val home = async { optional { browse("FEmusic_home") } }
-    val newest = async { optional { browse("FEmusic_new_releases_videos") } }
+    val home = async { optional("Inicio") { browse("FEmusic_home") } }
+    val newest = async { optional("Videos nuevos") { browse("FEmusic_new_releases_videos") } }
     val charts = async {
-        val root = optional { browse("FEmusic_charts", globalCharts = true) }
+        val root = optional("Tendencias mundiales") { browse("FEmusic_charts", globalCharts = true) }
         val direct = musicRows(root).mapNotNull { parseRow(it, "video") }.toList()
         val playlists = musicRows(root).mapNotNull { parseRow(it, "playlist") }.distinctBy { it.id }.take(4).toList()
         val entries = playlists.map { playlist ->
             async {
-                optional {
+                optional("Playlist de tendencias") {
                     val result = client.browse(model, browseId = playlist.id, setLogin = false)
                     check(result.status.value == 200)
                     val list = Json.parseToJsonElement(result.bodyAsText())
@@ -245,8 +257,13 @@ private suspend fun publicHome(client: InnerTube, http: HttpClient): JsonObject 
         shelf.get("header").valuesOf("title").any { it.label().contains("community", ignoreCase = true) }
     }.flatMap(::musicRows)
     val trending = charts.await()
+    val quick = encode(rows.mapNotNull { parseRow(it, "playlist") ?: parseRow(it, "song") }.take(24))
+    val fallback = if (quick.isEmpty()) optional("Accesos rápidos") {
+        catalog(client, arrayOf("--search", "playlist", "music mixes")) as JsonArray
+    } ?: JsonArray(emptyList()) else JsonArray(emptyList())
     buildJsonObject {
-        put("quick", encode(rows.mapNotNull { parseRow(it, "playlist") ?: parseRow(it, "song") }.take(24)))
+        put("quick", if (quick.isEmpty()) JsonArray(fallback.take(24)) else quick)
+        put("failures", JsonArray(failures.map(::JsonPrimitive)))
         put("mixes", encode(rows.mapNotNull { parseRow(it, "song") }.take(24)))
         put("community", encode(communityRows.mapNotNull { parseRow(it, "playlist") }.take(30)))
         put("trending", encode(trending.asSequence()))

@@ -56,7 +56,7 @@ internal static partial class YouTubeDownload
     }
 
     internal sealed record Discovery(YouTubeCatalogEntry[] Quick, YouTubeCatalogEntry[] Mixes,
-        YouTubeCatalogEntry[] Community, YouTubeCatalogEntry[] Trending, YouTubeCatalogEntry[] NewVideos);
+        YouTubeCatalogEntry[] Community, YouTubeCatalogEntry[] Trending, YouTubeCatalogEntry[] NewVideos, string[]? Failures = null);
 
     internal static async Task<Discovery> DiscoveryAsync(CancellationToken token)
     {
