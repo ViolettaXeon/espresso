@@ -21,7 +21,7 @@ on:
       key_password_secret:
         description: Nombre del secreto con la contraseña de la clave
         type: string
-        default: ANDROID_KEY_PASSWORDa
+        default: ANDROID_KEY_PASSWORD
         required: true
 
 permissions:
