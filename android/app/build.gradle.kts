@@ -1,0 +1,45 @@
+plugins {
+    id("com.android.application") version "8.13.2"
+    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
+}
+
+android {
+    namespace = "app.espresso.mixer"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.espresso.mixer"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    val releaseKeystore = providers.environmentVariable("ESPRESSO_SIGNING_STORE_FILE").orNull
+    if (releaseKeystore != null) {
+        val releaseSigning = signingConfigs.create("espressoRelease") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("ESPRESSO_SIGNING_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("ESPRESSO_SIGNING_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("ESPRESSO_SIGNING_KEY_PASSWORD").get()
+        }
+        buildTypes.getByName("release").signingConfig = releaseSigning
+    }
+
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha08")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+}
