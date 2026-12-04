@@ -21,7 +21,8 @@ data class MixSettings(
     val seconds: Int = 8,
     val outgoingOffset: Int = 0,
     val incomingOffset: Int = 0,
-    val curve: MixCurve = MixCurve.Smooth
+    val curve: MixCurve = MixCurve.Smooth,
+    val syncTempo: Boolean = true
 )
 
 @OptIn(UnstableApi::class)
@@ -37,7 +38,7 @@ class MixPreview(context: Context) : AutoCloseable {
         setHandleAudioBecomingNoisy(true)
     }
 
-    suspend fun play(first: Track, second: Track, settings: MixSettings, progress: (Float) -> Unit) {
+    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, progress: (Float) -> Unit) {
         try {
             outgoing.volume = 0f
             incoming.volume = 0f
@@ -49,10 +50,11 @@ class MixPreview(context: Context) : AutoCloseable {
 
             val end = outgoing.duration - settings.outgoingOffset * 1000L
             val start = settings.incomingOffset * 1000L
-            val overlap = minOf(settings.seconds * 1000L, end, incoming.duration - start)
+            val overlap = minOf(settings.seconds * 1000L, end, ((incoming.duration - start) / incomingSpeed).toLong())
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
             outgoing.seekTo(end - overlap)
             incoming.seekTo(start)
+            incoming.setPlaybackSpeed(incomingSpeed)
             awaitReady()
             var elapsed = 0L
             outgoing.volume = 1f

@@ -24,6 +24,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -63,6 +64,24 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     var previewError by mutableStateOf<String?>(null)
         private set
     private var previewJob: Job? = null
+    private val analyzed = mutableMapOf<String, AudioAnalysis>()
+
+    suspend fun analyze(track: Track): AudioAnalysis? {
+        analyzed[track.uri]?.let { return it }
+        val result = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(15_000) {
+                try {
+                    TempoAnalysis.read(context, Uri.parse(track.uri))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        if (result != null) analyzed[track.uri] = result
+        return result
+    }
 
     private fun mixKey(playlist: Playlist, first: Track, second: Track) =
         "mix:" + JSONArray(listOf(playlist.id, first.uri, second.uri)).toString()
@@ -73,7 +92,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             saved.optInt("seconds", 8).coerceIn(1, 30),
             saved.optInt("outgoingOffset").coerceIn(0, 30),
             saved.optInt("incomingOffset").coerceIn(0, 30),
-            MixCurve.valueOf(saved.optString("curve", MixCurve.Smooth.name))
+            MixCurve.valueOf(saved.optString("curve", MixCurve.Smooth.name)),
+            saved.optBoolean("syncTempo", true)
         )
     }.getOrDefault(MixSettings())
 
@@ -81,6 +101,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         preferences.edit().putString(mixKey(playlist, first, second), JSONObject()
             .put("seconds", settings.seconds).put("outgoingOffset", settings.outgoingOffset)
             .put("incomingOffset", settings.incomingOffset).put("curve", settings.curve.name)
+            .put("syncTempo", settings.syncTempo)
             .toString()).apply()
     }
 
@@ -92,7 +113,9 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             previewProgress = 0f
             previewError = null
             try {
-                MixPreview(context).use { preview -> preview.play(first, second, settings) { previewProgress = it } }
+                val speed = if (settings.syncTempo)
+                    TempoAnalysis.matchingSpeed(analyzed[first.uri]?.bpm, analyzed[second.uri]?.bpm) else 1f
+                MixPreview(context).use { preview -> preview.play(first, second, settings, speed) { previewProgress = it } }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
