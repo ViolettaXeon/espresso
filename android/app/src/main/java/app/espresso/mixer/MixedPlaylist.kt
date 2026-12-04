@@ -22,8 +22,9 @@ internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
 internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-    private val players = List(2) { index ->
-        ExoPlayer.Builder(context).build().apply {
+    private val processors = List(2) { TransitionAudioProcessor() }
+    private val players = processors.mapIndexed { index, processor ->
+        transitionPlayer(context, processor).apply {
             setAudioAttributes(audio, index == 0)
             setHandleAudioBecomingNoisy(true)
         }
@@ -31,6 +32,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
     var active = players[0]
         private set
     private val next get() = players.first { it !== active }
+    private fun processor(player: ExoPlayer) = processors[players.indexOf(player)]
     var index = 0
         private set
     private var preparedIndex = -1
@@ -65,6 +67,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
     suspend fun run(
         settingsFor: (Int, Int) -> MixSettings,
         speedFor: (Int, Int, MixSettings) -> Float,
+        bpmFor: (Int) -> Int?,
         repeat: () -> Boolean,
         changed: () -> Unit,
         failed: () -> Unit
@@ -87,6 +90,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 preparedIndex = upcoming
                 val settings = settingsFor(index, upcoming)
                 next.volume = 0f
+                processor(next).treatment = settings.treatment(0f, incoming = true, bpmFor(index))
                 next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), settings.incomingOffset * 1000L)
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
@@ -116,6 +120,8 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 fadeStart?.let { start ->
                     val fraction = ((position - start).toFloat() / fadeDuration).coerceIn(0f, 1f)
                     val (outgoing, incoming) = settings.curve.gains(fraction)
+                    processor(active).treatment = settings.treatment(fraction, incoming = false, bpmFor(index))
+                    processor(next).treatment = settings.treatment(fraction, incoming = true, bpmFor(index))
                     active.volume = outgoing
                     next.volume = incoming
                     if (fraction >= 1f) handOff(upcoming, changed)
@@ -138,6 +144,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
         fadeStart = null
         // Keep the incoming decoder and output open across the hand-off.
         outgoing.stop()
+        processor(active).treatment = AudioTreatment()
         outgoing.setAudioAttributes(audio, false)
         active.setAudioAttributes(audio, true)
         active.volume = 1f
@@ -152,6 +159,8 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
         next.setPlaybackSpeed(1f)
         preparedIndex = -1
         fadeStart = null
+        processor(active).treatment = AudioTreatment()
+        processor(next).treatment = AudioTreatment()
         active.volume = 1f
         active.setPlaybackSpeed(1f)
     }

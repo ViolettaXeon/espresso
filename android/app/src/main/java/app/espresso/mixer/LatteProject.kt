@@ -23,13 +23,19 @@ internal fun MixSettings.toJson() = JSONObject()
     .put("incomingOffset", incomingOffset)
     .put("curve", curve.name)
     .put("syncTempo", syncTempo)
+    .put("eq", eq.name)
+    .put("filter", filter.name)
+    .put("effect", effect.name)
 
 internal fun JSONObject.mixSettings() = MixSettings(
     optInt("seconds", 8).coerceIn(1, 30),
     optInt("outgoingOffset").coerceIn(0, 30),
     optInt("incomingOffset").coerceIn(0, 30),
     MixCurve.entries.find { it.name == optString("curve") } ?: MixCurve.Smooth,
-    optBoolean("syncTempo", true)
+    optBoolean("syncTempo", true),
+    MixEq.entries.find { it.name == optString("eq") } ?: MixEq.None,
+    MixFilter.entries.find { it.name == optString("filter") } ?: MixFilter.None,
+    MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None
 )
 
 internal fun LatteProject.encode() = JSONObject()
@@ -94,6 +100,21 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
             5 -> MixCurve.Cut
             else -> MixCurve.Smooth
         },
-        syncTempo = settings.optBoolean("Sync", true)
+        syncTempo = settings.optBoolean("Sync", true),
+        eq = if (settings.optInt("Eq") in 1..6) MixEq.BassSwap else MixEq.None,
+        filter = when (settings.optInt("Filter")) {
+            1 -> MixFilter.LowOutgoing
+            2 -> MixFilter.LowIncoming
+            3 -> MixFilter.LowBoth
+            4, 8 -> MixFilter.Split
+            5, 7, 9 -> MixFilter.HighOutgoing
+            6 -> MixFilter.HighIncoming
+            else -> MixFilter.None
+        },
+        effect = when (settings.optInt("Effect")) {
+            in 1..3 -> MixEffect.Reverb
+            in 4..11 -> MixEffect.Echo
+            else -> MixEffect.None
+        }
     )
 }

@@ -24,6 +24,9 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var curve by rememberSaveable { mutableStateOf(initial.curve) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var syncTempo by rememberSaveable { mutableStateOf(initial.syncTempo) }
+    var eq by rememberSaveable { mutableStateOf(initial.eq) }
+    var filter by rememberSaveable { mutableStateOf(initial.filter) }
+    var effect by rememberSaveable { mutableStateOf(initial.effect) }
     var firstAnalysis by remember(first.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var secondAnalysis by remember(second.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var analyzing by remember { mutableStateOf(true) }
@@ -37,7 +40,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         analyzing = false
     }
-    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo)
+    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect)
     val leave = {
         library.stopMixPreview()
         close()
@@ -67,6 +70,9 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     FilterChip(selected = curve == option, onClick = { curve = option }, enabled = preview == null,
                         label = { Text(option.label) })
                 }
+                EffectSelector("Ecualización", MixEq.entries, eq, MixEq::label, preview == null) { eq = it }
+                EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, preview == null) { filter = it }
+                EffectSelector("Efecto", MixEffect.entries, effect, MixEffect::label, preview == null) { effect = it }
                 Text("Duración · $seconds s")
                 Slider(seconds.toFloat(), { seconds = it.roundToInt() }, valueRange = 1f..30f, steps = 28,
                     enabled = preview == null)
@@ -114,6 +120,25 @@ private fun TrackWaveform(track: Track, analysis: AudioAnalysis?) {
             val half = size.height * amplitude.coerceAtLeast(.05f) / 2
             drawLine(color, Offset(x, center.y - half), Offset(x, center.y + half),
                 strokeWidth = spacing * .55f, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun <T> EffectSelector(label: String, options: List<T>, selected: T, title: (T) -> String,
+    enabled: Boolean, select: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+            Text("$label · ${title(selected)}")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(title(option)) }, onClick = {
+                    select(option)
+                    expanded = false
+                })
+            }
         }
     }
 }

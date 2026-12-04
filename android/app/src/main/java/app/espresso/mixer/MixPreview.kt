@@ -7,7 +7,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
@@ -20,24 +19,31 @@ data class MixSettings(
     val outgoingOffset: Int = 0,
     val incomingOffset: Int = 0,
     val curve: MixCurve = MixCurve.Smooth,
-    val syncTempo: Boolean = true
+    val syncTempo: Boolean = true,
+    val eq: MixEq = MixEq.None,
+    val filter: MixFilter = MixFilter.None,
+    val effect: MixEffect = MixEffect.None
 )
 
 @OptIn(UnstableApi::class)
 class MixPreview(context: Context) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-    private val outgoing = ExoPlayer.Builder(context).build().apply {
+    private val outgoingProcessor = TransitionAudioProcessor()
+    private val incomingProcessor = TransitionAudioProcessor()
+    private val outgoing = transitionPlayer(context, outgoingProcessor).apply {
         setAudioAttributes(audio, true)
         setHandleAudioBecomingNoisy(true)
     }
-    private val incoming = ExoPlayer.Builder(context).build().apply {
+    private val incoming = transitionPlayer(context, incomingProcessor).apply {
         setAudioAttributes(audio, false)
         setHandleAudioBecomingNoisy(true)
     }
 
-    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, progress: (Float) -> Unit) {
+    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, progress: (Float) -> Unit) {
         try {
+            outgoingProcessor.treatment = settings.treatment(0f, incoming = false, bpm)
+            incomingProcessor.treatment = settings.treatment(0f, incoming = true, bpm)
             outgoing.volume = 0f
             incoming.volume = 0f
             outgoing.setMediaItem(MediaItem.fromUri(first.uri))
@@ -73,6 +79,8 @@ class MixPreview(context: Context) : AutoCloseable {
                     elapsed = (outgoing.currentPosition - (end - overlap)).coerceIn(0, overlap)
                     val fraction = elapsed.toFloat() / overlap
                     val (a, b) = settings.curve.gains(fraction)
+                    outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm)
+                    incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm)
                     outgoing.volume = a
                     incoming.volume = b
                     progress(fraction)

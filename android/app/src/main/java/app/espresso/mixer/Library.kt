@@ -250,7 +250,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             try {
                 val speed = if (settings.syncTempo)
                     TempoAnalysis.matchingSpeed(analyzed[first.uri]?.bpm, analyzed[second.uri]?.bpm) else 1f
-                MixPreview(context).use { preview -> preview.play(first, second, settings, speed) { previewProgress = it } }
+                MixPreview(context).use { preview -> preview.play(first, second, settings, speed, analyzed[first.uri]?.bpm) { previewProgress = it } }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -355,6 +355,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                         if (config.syncTempo) TempoAnalysis.matchingSpeed(analyzed[entries[from].uri]?.bpm,
                             analyzed[entries[to].uri]?.bpm) else 1f
                     },
+                    bpmFor = { index -> analyzed[entries[index].uri]?.bpm },
                     repeat = { repeat },
                     changed = { showMixPlayer(mix) },
                     failed = { message = "No se pudo reproducir una pista de la mezcla." }
