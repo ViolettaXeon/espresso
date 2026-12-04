@@ -35,7 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: android-port
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
