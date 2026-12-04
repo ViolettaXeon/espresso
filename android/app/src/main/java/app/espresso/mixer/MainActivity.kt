@@ -239,10 +239,11 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
     var query by rememberSaveable(playlist.id) { mutableStateOf("") }
     var alphabetical by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var editing by rememberSaveable(playlist.id) { mutableStateOf(false) }
+    var mixing by rememberSaveable(playlist.id) { mutableStateOf<String?>(null) }
     val tracksByUri = library.tracks.associateBy(Track::uri)
-    val queue = playlist.trackIds.mapNotNull(tracksByUri::get).let { tracks ->
-        if (alphabetical) tracks.sortedBy { it.title.lowercase(Locale.getDefault()) } else tracks
-    }
+    val original = playlist.trackIds.mapNotNull(tracksByUri::get)
+    val nextTrack = original.zipWithNext().associate { (first, second) -> first.uri to second }
+    val queue = if (alphabetical) original.sortedBy { it.title.lowercase(Locale.getDefault()) } else original
     val visible = queue.filter { it.matches(query.trim()) }
 
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -262,9 +263,17 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
             label = { Text(if (alphabetical) "Título (A–Z)" else "Orden de lista") }) }
         item { SearchField(query, { query = it }, "Buscar en la playlist") }
         if (visible.isEmpty()) item { Text(if (queue.isEmpty()) "Agrega canciones de tu biblioteca." else "Sin coincidencias.") }
-        items(visible, key = Track::uri) { track -> TrackRow(track) { library.play(queue, queue.indexOf(track)) } }
+        items(visible, key = Track::uri) { track ->
+            val editMix: (() -> Unit)? = if (track.uri in nextTrack) ({ mixing = track.uri }) else null
+            TrackRow(track, editMix = editMix) { library.play(queue, queue.indexOf(track)) }
+        }
     }
     if (editing) PlaylistEditor(playlist, library) { editing = false }
+    val first = mixing?.let(tracksByUri::get)
+    val second = mixing?.let(nextTrack::get)
+    if (first != null && second != null) {
+        MixDialog(playlist, first, second, library) { mixing = null }
+    }
 }
 
 @Composable
@@ -275,13 +284,24 @@ private fun PlaylistEditor(playlist: Playlist, library: Library, close: () -> Un
         text = {
             LazyColumn(Modifier.heightIn(max = 300.dp)) {
                 if (library.tracks.isEmpty()) item { Text("Importa audio desde Biblioteca.") }
-                items(library.tracks, key = Track::uri) { track ->
-                    val checked = track.uri in selected
+                val tracksByUri = library.tracks.associateBy(Track::uri)
+                val ordered = selected.mapNotNull(tracksByUri::get) + library.tracks.filter { it.uri !in selected }
+                items(ordered, key = Track::uri) { track ->
+                    val position = selected.indexOf(track.uri)
+                    val checked = position >= 0
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked, { include ->
                             selected = ArrayList(if (include) selected + track.uri else selected - track.uri)
                         })
-                        Text(track.title)
+                        Text(track.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (checked) {
+                            IconButton(enabled = position > 0, onClick = {
+                                selected = ArrayList(selected).apply { add(position - 1, removeAt(position)) }
+                            }) { Icon(Icons.Rounded.KeyboardArrowUp, "Subir ${track.title}") }
+                            IconButton(enabled = position < selected.lastIndex, onClick = {
+                                selected = ArrayList(selected).apply { add(position + 1, removeAt(position)) }
+                            }) { Icon(Icons.Rounded.KeyboardArrowDown, "Bajar ${track.title}") }
+                        }
                     }
                 }
             }
@@ -292,7 +312,7 @@ private fun PlaylistEditor(playlist: Playlist, library: Library, close: () -> Un
 }
 
 @Composable
-private fun TrackRow(track: Track, play: () -> Unit) {
+private fun TrackRow(track: Track, editMix: (() -> Unit)? = null, play: () -> Unit) {
     Surface(onClick = play, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -301,6 +321,9 @@ private fun TrackRow(track: Track, play: () -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (editMix != null) IconButton(onClick = editMix) {
+                Icon(Icons.Rounded.Tune, "Editar transición")
             }
             Icon(Icons.Rounded.PlayArrow, null)
         }

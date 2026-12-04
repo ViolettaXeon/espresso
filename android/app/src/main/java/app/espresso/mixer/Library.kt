@@ -17,7 +17,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -53,6 +57,58 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         private set
     var message by mutableStateOf<String?>(null)
         private set
+
+    var previewProgress by mutableStateOf<Float?>(null)
+        private set
+    var previewError by mutableStateOf<String?>(null)
+        private set
+    private var previewJob: Job? = null
+
+    private fun mixKey(playlist: Playlist, first: Track, second: Track) =
+        "mix:" + JSONArray(listOf(playlist.id, first.uri, second.uri)).toString()
+
+    fun mixSettings(playlist: Playlist, first: Track, second: Track): MixSettings = runCatching {
+        val saved = JSONObject(preferences.getString(mixKey(playlist, first, second), null) ?: "{}")
+        MixSettings(
+            saved.optInt("seconds", 8).coerceIn(1, 30),
+            saved.optInt("outgoingOffset").coerceIn(0, 30),
+            saved.optInt("incomingOffset").coerceIn(0, 30),
+            MixCurve.valueOf(saved.optString("curve", MixCurve.Smooth.name))
+        )
+    }.getOrDefault(MixSettings())
+
+    fun saveMix(playlist: Playlist, first: Track, second: Track, settings: MixSettings) {
+        preferences.edit().putString(mixKey(playlist, first, second), JSONObject()
+            .put("seconds", settings.seconds).put("outgoingOffset", settings.outgoingOffset)
+            .put("incomingOffset", settings.incomingOffset).put("curve", settings.curve.name)
+            .toString()).apply()
+    }
+
+    fun previewMix(first: Track, second: Track, settings: MixSettings) {
+        player.pause()
+        val previous = previewJob
+        previewJob = viewModelScope.launch {
+            previous?.cancelAndJoin()
+            previewProgress = 0f
+            previewError = null
+            try {
+                MixPreview(context).use { preview -> preview.play(first, second, settings) { previewProgress = it } }
+            } catch (error: TimeoutCancellationException) {
+                previewError = "La vista previa tardó demasiado en cargar."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                previewError = error.message ?: "No se pudo reproducir la transición."
+            } finally {
+                previewProgress = null
+            }
+        }
+    }
+
+    fun stopMixPreview() {
+        previewJob?.cancel()
+        previewError = null
+    }
 
     fun importAudio(uris: List<Uri>) {
         if (importing || uris.isEmpty()) return
@@ -102,6 +158,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun play(queue: List<Track>, index: Int = 0, shuffled: Boolean = false) {
         if (index !in queue.indices) return
+        stopMixPreview()
         player.shuffleModeEnabled = shuffled
         player.setMediaItems(queue.map { track ->
             MediaItem.Builder().setUri(track.uri).setMediaId(track.uri)
@@ -113,6 +170,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     }
 
     fun togglePlay() {
+        stopMixPreview()
         if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
         if (player.playWhenReady) player.pause() else player.play()
     }

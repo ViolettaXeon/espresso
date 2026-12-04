@@ -1,0 +1,105 @@
+package app.espresso.mixer
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class MixCurve(val label: String) {
+    Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central")
+}
+
+data class MixSettings(
+    val seconds: Int = 8,
+    val outgoingOffset: Int = 0,
+    val incomingOffset: Int = 0,
+    val curve: MixCurve = MixCurve.Smooth
+)
+
+@OptIn(UnstableApi::class)
+class MixPreview(context: Context) : AutoCloseable {
+    private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+    private val outgoing = ExoPlayer.Builder(context).build().apply {
+        setAudioAttributes(audio, true)
+        setHandleAudioBecomingNoisy(true)
+    }
+    private val incoming = ExoPlayer.Builder(context).build().apply {
+        setAudioAttributes(audio, false)
+        setHandleAudioBecomingNoisy(true)
+    }
+
+    suspend fun play(first: Track, second: Track, settings: MixSettings, progress: (Float) -> Unit) {
+        try {
+            outgoing.volume = 0f
+            incoming.volume = 0f
+            outgoing.setMediaItem(MediaItem.fromUri(first.uri))
+            incoming.setMediaItem(MediaItem.fromUri(second.uri))
+            outgoing.prepare()
+            incoming.prepare()
+            awaitReady()
+
+            val end = outgoing.duration - settings.outgoingOffset * 1000L
+            val start = settings.incomingOffset * 1000L
+            val overlap = minOf(settings.seconds * 1000L, end, incoming.duration - start)
+            require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
+            outgoing.seekTo(end - overlap)
+            incoming.seekTo(start)
+            awaitReady()
+            var elapsed = 0L
+            outgoing.volume = 1f
+            outgoing.play()
+            withTimeout(10_000) {
+                while (!outgoing.isPlaying) {
+                    outgoing.playerError?.let { throw it }
+                    delay(20)
+                }
+            }
+            incoming.play()
+
+            withTimeout(overlap + 15_000) {
+                while (elapsed < overlap && outgoing.playWhenReady && incoming.playWhenReady) {
+                    outgoing.playerError?.let { throw it }
+                    incoming.playerError?.let { throw it }
+                    if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
+                    elapsed = (outgoing.currentPosition - (end - overlap)).coerceIn(0, overlap)
+                    val fraction = elapsed.toFloat() / overlap
+                    val (a, b) = when (settings.curve) {
+                        MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
+                        MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
+                        MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
+                    }
+                    outgoing.volume = a
+                    incoming.volume = b
+                    progress(fraction)
+                    delay(20)
+                }
+            }
+        } finally {
+            outgoing.stop()
+            incoming.stop()
+        }
+    }
+
+    private suspend fun awaitReady() = withTimeout(15_000) {
+        while (outgoing.playbackState != Player.STATE_READY || incoming.playbackState != Player.STATE_READY) {
+            outgoing.playerError?.let { throw it }
+            incoming.playerError?.let { throw it }
+            delay(20)
+        }
+        require(outgoing.duration > 0 && incoming.duration > 0) { "No se pudo leer la duración de las pistas." }
+    }
+
+    override fun close() {
+        outgoing.release()
+        incoming.release()
+    }
+}

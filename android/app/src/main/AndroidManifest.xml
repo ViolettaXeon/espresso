@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Espresso" android:icon="@drawable/ic_espresso" android:theme="@style/Theme.Espresso" android:allowBackup="false">
+    <application android:label="Espresso" android:icon="@mipmap/ic_espresso" android:roundIcon="@mipmap/ic_espresso" android:theme="@style/Theme.Espresso" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
