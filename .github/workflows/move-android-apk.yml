@@ -1,0 +1,24 @@
+name: Mover el APK a Midnightly 90
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  move:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Mover el APK y comprobar su integridad
+        run: |
+          name=Espresso-midnightly-90-android.apk
+          gh release download midnightly-88 -p 'Espresso-midnightly-88-android.apk'
+          mv Espresso-midnightly-88-android.apk "$name"
+          echo "e2549a40631f6fa419d152498b48525b4e01773bb14293b82f4238b491e48aaa  $name" | sha256sum --check
+          gh release upload midnightly-90 "$name"
+          mkdir verify
+          gh release download midnightly-90 -p "$name" -D verify
+          cmp "$name" "verify/$name"
+          gh release delete-asset midnightly-88 Espresso-midnightly-88-android.apk --yes

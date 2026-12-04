@@ -1,6 +1,7 @@
 name: Firmar Espresso para Android
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       keystore_secret:
@@ -49,10 +50,10 @@ jobs:
       - name: Compilar y firmar APK
         working-directory: android
         env:
-          KEYSTORE_BASE64: ${{ secrets[inputs.keystore_secret] }}
-          ESPRESSO_SIGNING_STORE_PASSWORD: ${{ secrets[inputs.store_password_secret] }}
-          ESPRESSO_SIGNING_KEY_ALIAS: ${{ secrets[inputs.key_alias_secret] }}
-          ESPRESSO_SIGNING_KEY_PASSWORD: ${{ secrets[inputs.key_password_secret] }}
+          KEYSTORE_BASE64: ${{ secrets[inputs.keystore_secret || 'ANDROID_KEYSTORE_BASE64'] }}
+          ESPRESSO_SIGNING_STORE_PASSWORD: ${{ secrets[inputs.store_password_secret || 'ANDROID_KEYSTORE_PASSWORD'] }}
+          ESPRESSO_SIGNING_KEY_ALIAS: ${{ secrets[inputs.key_alias_secret || 'ANDROID_KEY_ALIAS'] }}
+          ESPRESSO_SIGNING_KEY_PASSWORD: ${{ secrets[inputs.key_password_secret || 'ANDROID_KEY_PASSWORD'] }}
         shell: bash
         run: |
           for name in KEYSTORE_BASE64 ESPRESSO_SIGNING_STORE_PASSWORD ESPRESSO_SIGNING_KEY_ALIAS ESPRESSO_SIGNING_KEY_PASSWORD; do

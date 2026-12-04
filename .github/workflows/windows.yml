@@ -133,9 +133,16 @@ jobs:
           path: artifacts/Espresso/
           if-no-files-found: error
 
+  android:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/android-release.yml
+    secrets: inherit
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
-    needs: winui
+    if: >-
+      !cancelled() && needs.winui.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || needs.android.result == 'success')
+    needs: [winui, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -150,6 +157,11 @@ jobs:
         run: |
           mv Espresso-win-x64 "Espresso-$RELEASE_TAG-win-x64"
           zip -qr "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-win-x64"
+      - uses: actions/download-artifact@v8.0.2
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: Espresso-Android-release
+          path: Espresso-Android-release
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +169,8 @@ jobs:
           RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && format('midnightly-{0}', github.run_number) || github.ref_name }}
         run: |
           if [[ "$RELEASE_TAG" == midnightly-* ]]; then
-            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --target "$GITHUB_SHA" --prerelease --latest=false --title "Espresso $RELEASE_TAG" --notes "Compilación de prueba de main para Windows x64. Extrae el ZIP completo y abre Espresso.exe."
+            mv Espresso-Android-release/app-release.apk "Espresso-$RELEASE_TAG-android.apk"
+            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-android.apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "Espresso $RELEASE_TAG" --notes "Compilación de prueba de main para Windows x64 y Android. En Windows, extrae el ZIP completo y abre Espresso.exe. En Android, instala el APK firmado."
             exit
           fi
           gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Espresso $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Espresso.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."
