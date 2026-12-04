@@ -45,7 +45,7 @@ jobs:
       - name: Preparar SDK de Android
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
 
-      - name: Compilar y firmar APK y AAB
+      - name: Compilar y firmar APK
         working-directory: android
         env:
           KEYSTORE_BASE64: ${{ secrets[inputs.keystore_secret] }}
@@ -67,7 +67,7 @@ jobs:
           trap 'rm -f -- "$ESPRESSO_SIGNING_STORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ESPRESSO_SIGNING_STORE_FILE"
           unset KEYSTORE_BASE64
-          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+          ./gradlew --no-daemon :app:assembleRelease
 
       - name: Verificar artefactos
         working-directory: android
@@ -77,13 +77,11 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           "$sdk_tools/apksigner" verify "$apk"
           "$sdk_tools/aapt2" dump packagename "$apk" | grep -Fx 'app.espresso.mixer'
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -F 'jar verified.'
 
-      - name: Guardar APK y AAB
+      - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: Espresso-Android-release
           path: |
             android/app/build/outputs/apk/release/app-release.apk
-            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
