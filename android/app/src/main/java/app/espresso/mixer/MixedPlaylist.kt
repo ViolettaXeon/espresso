@@ -1,0 +1,162 @@
+package app.espresso.mixer
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
+
+internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
+    MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
+    MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
+    MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
+}
+
+@OptIn(UnstableApi::class)
+internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoCloseable {
+    private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+    private val players = List(2) { index ->
+        ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(audio, index == 0)
+            setHandleAudioBecomingNoisy(true)
+        }
+    }
+    var active = players[0]
+        private set
+    private val next get() = players.first { it !== active }
+    var index = 0
+        private set
+    private var preparedIndex = -1
+    private var fadeStart: Long? = null
+    private var fadeDuration = 0L
+
+    fun playAt(position: Int) {
+        index = position
+        resetUpcoming()
+        active.setMediaItem(MediaItem.fromUri(items[position].uri))
+        active.prepare()
+        active.play()
+    }
+
+    fun pauseOrResume() {
+        if (active.playbackState == Player.STATE_ENDED) {
+            playAt(index)
+        } else if (active.playWhenReady) {
+            active.pause()
+            next.pause()
+        } else {
+            active.play()
+            if (fadeStart != null) next.play()
+        }
+    }
+
+    fun seek(position: Long) {
+        if (fadeStart != null) resetUpcoming()
+        active.seekTo(position)
+    }
+
+    suspend fun run(
+        settingsFor: (Int, Int) -> MixSettings,
+        speedFor: (Int, Int, MixSettings) -> Float,
+        repeat: () -> Boolean,
+        changed: () -> Unit,
+        failed: () -> Unit
+    ) {
+        while (true) {
+            val upcoming = if (index < items.lastIndex) index + 1 else if (repeat()) 0 else -1
+            if (active.playerError != null) {
+                active.pause()
+                resetUpcoming()
+                failed()
+                return
+            }
+            if (upcoming < 0) {
+                if (preparedIndex >= 0) resetUpcoming()
+                delay(100)
+                continue
+            }
+            if (preparedIndex != upcoming) {
+                resetUpcoming()
+                preparedIndex = upcoming
+                val settings = settingsFor(index, upcoming)
+                next.volume = 0f
+                next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), settings.incomingOffset * 1000L)
+                next.setPlaybackSpeed(speedFor(index, upcoming, settings))
+                next.prepare()
+            }
+
+            if (active.playWhenReady && active.playbackState == Player.STATE_ENDED) {
+                if (next.playbackState == Player.STATE_READY) handOff(upcoming, changed)
+                else if (next.playerError != null || next.playbackState == Player.STATE_ENDED) {
+                    playAt(upcoming)
+                    changed()
+                }
+            } else if (active.isPlaying && next.playbackState == Player.STATE_READY && next.playerError == null) {
+                val settings = settingsFor(index, upcoming)
+                val speed = speedFor(index, upcoming, settings)
+                if (fadeStart == null && next.playbackParameters.speed != speed) next.setPlaybackSpeed(speed)
+                if (fadeStart != null && !next.playWhenReady) next.play()
+                val end = active.duration - settings.outgoingOffset * 1000L
+                val available = ((next.duration - next.currentPosition) / next.playbackParameters.speed).toLong()
+                val length = minOf(settings.seconds * 1000L, end, available)
+                val position = active.currentPosition
+                if (fadeStart == null && active.duration > 0 && next.duration > 0 && length >= 500 &&
+                    position >= end - length && position < end) {
+                    fadeStart = position
+                    fadeDuration = (end - position).coerceAtLeast(1)
+                    next.play()
+                }
+                fadeStart?.let { start ->
+                    val fraction = ((position - start).toFloat() / fadeDuration).coerceIn(0f, 1f)
+                    val (outgoing, incoming) = settings.curve.gains(fraction)
+                    active.volume = outgoing
+                    next.volume = incoming
+                    if (fraction >= 1f) handOff(upcoming, changed)
+                }
+            } else if (fadeStart != null && (next.playerError != null ||
+                    next.playbackState == Player.STATE_ENDED || !active.playWhenReady && next.playWhenReady)) {
+                resetUpcoming()
+            } else if (fadeStart != null && !active.isPlaying && next.isPlaying) {
+                next.pause()
+            }
+            delay(25)
+        }
+    }
+
+    private fun handOff(position: Int, changed: () -> Unit) {
+        val outgoing = active
+        active = next
+        index = position
+        preparedIndex = -1
+        fadeStart = null
+        // Keep the incoming decoder and output open across the hand-off.
+        outgoing.stop()
+        outgoing.setAudioAttributes(audio, false)
+        active.setAudioAttributes(audio, true)
+        active.volume = 1f
+        active.setPlaybackSpeed(1f)
+        active.play()
+        changed()
+    }
+
+    private fun resetUpcoming() {
+        next.stop()
+        next.clearMediaItems()
+        next.setPlaybackSpeed(1f)
+        preparedIndex = -1
+        fadeStart = null
+        active.volume = 1f
+        active.setPlaybackSpeed(1f)
+    }
+
+    override fun close() {
+        players.forEach { it.release() }
+    }
+}

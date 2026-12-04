@@ -77,6 +77,12 @@ private fun Espresso(library: Library) {
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    val collections = remember { mutableStateListOf<MusicEntry>() }
+    val collection = collections.lastOrNull()
+    val external = rememberOpenMusic { library.notify("No hay una aplicación para abrir YouTube Music.") }
+    val openMusic: (MusicEntry) -> Unit = { entry ->
+        if (entry.playable) external(entry) else collections.add(entry)
+    }
     val playlist = library.playlists.find { it.id == playlistId }
     val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), library::importAudio)
     val import = { openAudio.launch(arrayOf("audio/*")) }
@@ -88,10 +94,17 @@ private fun Espresso(library: Library) {
     LaunchedEffect(library.message) {
         library.message?.let { snackbar.showSnackbar(it); library.clearMessage() }
     }
-    BackHandler(fullPlayer || playlist != null || section != Section.Home) {
+    LaunchedEffect(section) {
+        if (section == Section.Home) while (true) {
+            library.loadDiscovery()
+            delay(2 * 60 * 60 * 1000L)
+        }
+    }
+    BackHandler(fullPlayer || playlist != null || collection != null || section != Section.Home) {
         when {
             fullPlayer -> fullPlayer = false
             playlist != null -> playlistId = null
+            collection != null -> collections.removeAt(collections.lastIndex)
             else -> section = Section.Home
         }
     }
@@ -106,6 +119,7 @@ private fun Espresso(library: Library) {
                         NavigationBarItem(selected = section == item, onClick = {
                             section = item
                             playlistId = null
+                            collections.clear()
                         }, icon = { Icon(item.icon, null) }, label = { Text(item.label) })
                     }
                 }
@@ -117,10 +131,12 @@ private fun Espresso(library: Library) {
             when {
                 fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
-                section == Section.Home -> HomePage(library, import, { section = Section.Library }, page)
+                collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
+                    openMusic, external, page)
+                section == Section.Home -> HomePage(library, import, { section = Section.Library }, openMusic, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
-                else -> SearchPage(library, page)
+                else -> SearchPage(library, openMusic, page)
             }
             if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
@@ -146,7 +162,7 @@ private fun PageHeader(title: String, subtitle: String? = null) {
 }
 
 @Composable
-private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Unit, modifier: Modifier) {
+private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Unit, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeader("Espresso") }
         item {
@@ -174,6 +190,8 @@ private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Un
                 }
             }
         }
+        discoveryShelves(library.discovery, library.discoveryLoading, library.discoveryFailed,
+            { library.loadDiscovery(retry = true) }, openMusic)
         if (library.tracks.isNotEmpty()) {
             item {
                 FilledTonalButton(onClick = { library.play(library.tracks, library.tracks.indices.random(), shuffled = true) }) {
@@ -233,7 +251,20 @@ private fun SearchField(value: String, change: (String) -> Unit, label: String) 
 private fun Track.matches(query: String) = title.contains(query, true) || artist.contains(query, true)
 
 @Composable
-private fun SearchPage(library: Library, modifier: Modifier) {
+private fun SearchPage(library: Library, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
+    var online by rememberSaveable { mutableStateOf(false) }
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!online, { online = false }, label = { Text("Biblioteca") })
+            FilterChip(online, { online = true }, label = { Text("YouTube Music") })
+        }
+        if (online) OnlineSearch(openMusic, Modifier.weight(1f))
+        else LocalSearch(library, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun LocalSearch(library: Library, modifier: Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     val results = library.tracks.filter { it.matches(query.trim()) }
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -270,6 +301,13 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
                 FilledTonalIconButton(onClick = { library.play(queue, queue.indices.random(), shuffled = true) },
                     enabled = queue.isNotEmpty()) { Icon(Icons.Rounded.Shuffle, "Reproducir al azar") }
                 TextButton(onClick = { editing = true }) { Text("Editar canciones") }
+            }
+        }
+        item {
+            FilledTonalButton(onClick = { library.playMixed(playlist, original) }, enabled = original.size >= 2) {
+                Icon(Icons.Rounded.Tune, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Reproducir mezcla")
             }
         }
         item {
@@ -359,7 +397,7 @@ private fun MiniPlayer(track: Track, library: Library, onOpen: () -> Unit) {
                 Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
             FilledIconButton(onClick = library::togglePlay) { PlayIcon(library.playing) }
-            IconButton(onClick = { library.player.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
+            IconButton(onClick = { library.skip(next = true) }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
         }
     }
 }
@@ -375,6 +413,7 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
     var duration by remember { mutableLongStateOf(0) }
     var seeking by remember { mutableStateOf<Float?>(null) }
     val player = library.player
+    var showQueue by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
             duration = player.duration.takeUnless { it == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
@@ -404,7 +443,7 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
         }
         Slider(value = (seeking ?: position.toFloat()).coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
             onValueChange = { seeking = it }, onValueChangeFinished = {
-                seeking?.let { player.seekTo(it.toLong()) }
+                seeking?.let { library.seekTo(it.toLong()) }
                 seeking = null
             }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = duration > 0)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -412,18 +451,34 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
             Text(formatTime(duration))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = { player.seekToPrevious() }) { Icon(Icons.Rounded.SkipPrevious, "Anterior") }
+            FilledTonalIconButton(onClick = { library.skip(next = false) }) { Icon(Icons.Rounded.SkipPrevious, "Anterior") }
             FilledIconButton(onClick = library::togglePlay, modifier = Modifier.size(76.dp)) { PlayIcon(library.playing) }
-            FilledTonalIconButton(onClick = { player.seekToNextMediaItem() }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
+            FilledTonalIconButton(onClick = { library.skip(next = true) }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalIconToggleButton(checked = library.shuffle, onCheckedChange = { library.toggleShuffle() }) {
+            FilledTonalIconButton(onClick = { showQueue = true }, enabled = library.queue.isNotEmpty()) {
+                Icon(Icons.Rounded.QueueMusic, "Cola")
+            }
+            FilledTonalIconToggleButton(checked = library.shuffle, enabled = !library.mixingPlaylist,
+                onCheckedChange = { library.toggleShuffle() }) {
                 Icon(Icons.Rounded.Shuffle, "Aleatorio")
             }
             FilledTonalIconToggleButton(checked = library.repeat, onCheckedChange = { library.toggleRepeat() }) {
                 Icon(Icons.Rounded.Repeat, "Repetir cola")
             }
         }
+    }
+    if (showQueue) {
+        AlertDialog(onDismissRequest = { showQueue = false }, title = { Text("Cola") }, text = {
+            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(library.queue.size) { index ->
+                    TrackRow(library.queue[index]) {
+                        library.jumpToQueue(index)
+                        showQueue = false
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Cerrar") } })
     }
 }
 

@@ -1,0 +1,197 @@
+package app.espresso.mixer
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+internal enum class MusicKind(val label: String, val filter: String? = null) {
+    All("Todo"), Song("Canciones", "EgWKAQIIAWoKEAkQChAFEAMQBA=="),
+    Video("Videos", "EgWKAQIQAWoKEAkQChAFEAMQBA=="),
+    Album("Álbumes", "EgWKAQIYAWoKEAkQChAFEAMQBA=="),
+    Artist("Artistas", "EgWKAQIgAWoKEAkQChAFEAMQBA=="),
+    Playlist("Playlists", "EgWKAQIoAWoKEAkQChAFEAMQBA==")
+}
+
+internal data class MusicEntry(val id: String, val title: String, val subtitle: String, val kind: MusicKind) {
+    val link: String
+        get() = when (kind) {
+            MusicKind.Playlist -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+            MusicKind.Album, MusicKind.Artist -> "https://music.youtube.com/browse/$id"
+            else -> "https://music.youtube.com/watch?v=$id"
+        }
+    val playable get() = kind == MusicKind.Song || kind == MusicKind.Video
+}
+
+internal data class Discovery(val quick: List<MusicEntry>, val mixes: List<MusicEntry>,
+    val community: List<MusicEntry>, val trending: List<MusicEntry>, val recent: List<MusicEntry>) {
+    val empty get() = quick.isEmpty() && mixes.isEmpty() && community.isEmpty() && trending.isEmpty() && recent.isEmpty()
+}
+
+internal object MusicCatalog {
+    private const val clientVersion = "1.20260707.12.00"
+    private val idPattern = Regex("[A-Za-z0-9_-]{11}")
+    private val collectionPattern = Regex("(VL|MPRE|UC)[A-Za-z0-9_-]{2,128}")
+
+    suspend fun search(query: String, kind: MusicKind): List<MusicEntry> {
+        val body = JSONObject().put("query", query)
+        kind.filter?.let { body.put("params", it) }
+        return rows(request("search", body), kind)
+    }
+
+    suspend fun browse(entry: MusicEntry): List<MusicEntry> {
+        require(collectionPattern.matches(entry.id))
+        val items = mutableListOf<MusicEntry>()
+        val seen = mutableSetOf<String>()
+        var token: String? = null
+        repeat(10) {
+            val body = JSONObject()
+            if (token == null) body.put("browseId", entry.id) else body.put("continuation", token)
+            val root = request("browse", body)
+            items += rows(root, if (entry.kind == MusicKind.Artist) MusicKind.All else MusicKind.Song)
+                .filter { it.id != entry.id }
+            token = root.find("nextContinuationData").firstOrNull().obj()?.optString("continuation")
+                ?.takeIf { it.isNotBlank() }
+                ?: root.find("continuationCommand").firstOrNull().obj()?.optString("token")?.takeIf { it.isNotBlank() }
+            if (token == null || !seen.add(token.orEmpty())) return items.distinctBy(MusicEntry::id)
+        }
+        return items.distinctBy(MusicEntry::id)
+    }
+
+    suspend fun discover(): Discovery = supervisorScope {
+        val home = async { loadShelf("FEmusic_home") }
+        val recent = async { loadShelf("FEmusic_new_releases_videos") }
+        val charts = async {
+            val root = loadShelf("FEmusic_charts", worldwide = true)
+            val direct = rows(root, MusicKind.Video)
+            val lists = rows(root, MusicKind.Playlist).take(4)
+            val expanded = lists.map { list ->
+                async { try { browse(list) } catch (_: IOException) { emptyList() } }
+            }.flatMap { it.await() }
+            (direct + expanded).distinctBy(MusicEntry::id).take(100)
+        }
+        val root = home.await()
+        val playlists = rows(root, MusicKind.Playlist)
+        val mixes = rows(root, MusicKind.Song)
+        val community = root.find("musicCarouselShelfRenderer").filter { shelf ->
+            shelf.obj()?.optJSONObject("header").find("title").any { it.obj().label().contains("community", ignoreCase = true) }
+        }.flatMap { rows(it.obj(), MusicKind.Playlist) }.distinctBy(MusicEntry::id).take(24).toList()
+        val quick = (playlists + mixes).take(24).ifEmpty {
+            try { search("music mixes", MusicKind.Playlist).take(24) }
+            catch (_: IOException) { emptyList() }
+        }
+        Discovery(quick, mixes.take(24), community, charts.await(), rows(recent.await(), MusicKind.Video).take(24))
+    }
+
+    private suspend fun loadShelf(id: String, worldwide: Boolean = false): JSONObject? = try {
+        val body = JSONObject().put("browseId", id)
+        if (worldwide) body.put("formData", JSONObject().put("selectedValues", JSONArray().put("ZZ")))
+        request("browse", body)
+    } catch (_: IOException) {
+        null
+    }
+
+    private suspend fun request(operation: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val origin = "https://music.youtube.com"
+        val link = URL("$origin/youtubei/v1/$operation?prettyPrint=false")
+        val connection = (link.openConnection() as HttpsURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            instanceFollowRedirects = false
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Origin", origin)
+            setRequestProperty("X-YouTube-Client-Name", "67")
+            setRequestProperty("X-YouTube-Client-Version", clientVersion)
+        }
+        try {
+            body.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX")
+                .put("clientVersion", clientVersion).put("hl", "en").put("gl", "US")))
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (connection.responseCode != 200) throw IOException("YouTube Music devolvió HTTP ${connection.responseCode}.")
+            val text = connection.inputStream.bufferedReader().use { reader ->
+                val output = StringBuilder()
+                val chars = CharArray(8192)
+                while (true) {
+                    val count = reader.read(chars)
+                    if (count < 0) break
+                    if (output.length + count > 4 * 1024 * 1024) throw IOException("La respuesta de YouTube Music es demasiado grande.")
+                    output.append(chars, 0, count)
+                }
+                output.toString()
+            }
+            val root = try { JSONObject(text) } catch (error: org.json.JSONException) {
+                throw IOException("YouTube Music devolvió datos inválidos.", error)
+            }
+            if (root.has("error")) throw IOException("YouTube Music devolvió un error.")
+            root
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun rows(root: JSONObject?, kind: MusicKind): List<MusicEntry> =
+        (root.find("musicResponsiveListItemRenderer") + root.find("musicTwoRowItemRenderer"))
+            .mapNotNull { parse(it.obj(), kind) }.distinctBy(MusicEntry::id).take(100).toList()
+
+    private fun parse(row: JSONObject?, wanted: MusicKind): MusicEntry? {
+        if (row == null) return null
+        val columns = row.optJSONArray("flexColumns")
+        val title = columns?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+            ?.optJSONObject("text") ?: row.optJSONObject("title")
+        val subtitle = columns?.optJSONObject(1)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+            ?.optJSONObject("text") ?: row.optJSONObject("subtitle")
+        val name = title.label().take(500)
+        if (name.isBlank()) return null
+        val firstEndpoint = title?.optJSONArray("runs")?.optJSONObject(0)?.optJSONObject("navigationEndpoint")
+        val endpoints = listOfNotNull(row.optJSONObject("navigationEndpoint"), firstEndpoint,
+            row.find("playNavigationEndpoint").firstOrNull().obj())
+        val browse = endpoints.firstNotNullOfOrNull { endpoint ->
+            endpoint.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf(collectionPattern::matches)
+        }
+        val track = row.optJSONObject("playlistItemData")?.optString("videoId")?.takeIf(idPattern::matches)
+            ?: endpoints.firstNotNullOfOrNull { endpoint ->
+                endpoint.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf(idPattern::matches)
+            }
+        val kind = when {
+            wanted != MusicKind.All -> wanted
+            browse?.startsWith("VL") == true -> MusicKind.Playlist
+            browse?.startsWith("MPRE") == true -> MusicKind.Album
+            browse?.startsWith("UC") == true -> MusicKind.Artist
+            row.find("musicVideoType").firstOrNull() in setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC") -> MusicKind.Video
+            else -> MusicKind.Song
+        }
+        val id = when (kind) {
+            MusicKind.Playlist -> browse?.takeIf { it.startsWith("VL") }
+            MusicKind.Album -> browse?.takeIf { it.startsWith("MPRE") }
+            MusicKind.Artist -> browse?.takeIf { it.startsWith("UC") }
+            else -> track
+        } ?: return null
+        return MusicEntry(id, name, subtitle.label().take(500), kind)
+    }
+
+    private fun Any?.obj() = this as? JSONObject
+
+    private fun JSONObject?.label(): String {
+        val runs = this?.optJSONArray("runs")
+        return if (runs == null) this?.optString("simpleText").orEmpty()
+        else (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
+    }
+
+    private fun Any?.find(key: String, depth: Int = 0): Sequence<Any> = sequence {
+        if (depth >= 50) return@sequence
+        when (val node = this@find) {
+            is JSONObject -> for (name in node.keys()) {
+                val child = node.get(name)
+                if (name == key) yield(child) else yieldAll(child.find(key, depth + 1))
+            }
+            is JSONArray -> for (index in 0 until node.length()) yieldAll(node.get(index).find(key, depth + 1))
+        }
+    }
+}

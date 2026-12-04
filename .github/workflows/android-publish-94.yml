@@ -1,4 +1,4 @@
-name: Actualizar APK de Midnightly 92
+name: Actualizar APK de Midnightly 94
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: espresso-android-midnightly-92
+  group: espresso-android-midnightly-94
   cancel-in-progress: false
 
 jobs:
@@ -26,15 +26,15 @@ jobs:
       - uses: actions/download-artifact@v8.0.2
         with:
           name: Espresso-Android-release
-      - name: Reemplazar el APK firmado de Midnightly 92
+      - name: Reemplazar el APK firmado de Midnightly 94
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          release=midnightly-92
-          name=Espresso-midnightly-92-android.apk
+          release=midnightly-94
+          name=Espresso-midnightly-94-android.apk
           mv app-release.apk "$name"
           mkdir backup
           gh release download "$release" --pattern "$name" --dir backup

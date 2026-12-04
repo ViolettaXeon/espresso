@@ -10,8 +10,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class MixCurve(val label: String) {
     Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central")
@@ -74,11 +72,7 @@ class MixPreview(context: Context) : AutoCloseable {
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
                     elapsed = (outgoing.currentPosition - (end - overlap)).coerceIn(0, overlap)
                     val fraction = elapsed.toFloat() / overlap
-                    val (a, b) = when (settings.curve) {
-                        MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
-                        MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
-                        MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
-                    }
+                    val (a, b) = settings.curve.gains(fraction)
                     outgoing.volume = a
                     incoming.volume = b
                     progress(fraction)
