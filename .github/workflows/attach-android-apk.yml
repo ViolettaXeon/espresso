@@ -1,0 +1,24 @@
+name: Adjuntar APK a Midnightly 88
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Espresso-Android-release
+          repository: ${{ github.repository }}
+          run-id: 47423583102
+          github-token: ${{ github.token }}
+      - name: Adjuntar APK firmado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-release.apk Espresso-midnightly-88-android.apk
+          gh release upload midnightly-88 Espresso-midnightly-88-android.apk
