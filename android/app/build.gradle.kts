@@ -16,6 +16,17 @@ android {
         versionName = "0.1.0"
     }
 
+    val releaseKeystore = providers.environmentVariable("ESPRESSO_SIGNING_STORE_FILE").orNull
+    if (releaseKeystore != null) {
+        val releaseSigning = signingConfigs.create("espressoRelease") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("ESPRESSO_SIGNING_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("ESPRESSO_SIGNING_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("ESPRESSO_SIGNING_KEY_PASSWORD").get()
+        }
+        buildTypes.getByName("release").signingConfig = releaseSigning
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
