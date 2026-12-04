@@ -1,0 +1,89 @@
+name: Firmar Espresso para Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      keystore_secret:
+        description: Nombre del secreto con el keystore codificado en Base64
+        type: string
+        default: ANDROID_KEYSTORE_BASE64
+        required: true
+      store_password_secret:
+        description: Nombre del secreto con la contraseña del keystore
+        type: string
+        default: ANDROID_KEYSTORE_PASSWORD
+        required: true
+      key_alias_secret:
+        description: Nombre del secreto con el alias de la clave
+        type: string
+        default: ANDROID_KEY_ALIAS
+        required: true
+      key_password_secret:
+        description: Nombre del secreto con la contraseña de la clave
+        type: string
+        default: ANDROID_KEY_PASSWORD
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: android-port
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar SDK de Android
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+
+      - name: Compilar y firmar APK y AAB
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets[inputs.keystore_secret] }}
+          ESPRESSO_SIGNING_STORE_PASSWORD: ${{ secrets[inputs.store_password_secret] }}
+          ESPRESSO_SIGNING_KEY_ALIAS: ${{ secrets[inputs.key_alias_secret] }}
+          ESPRESSO_SIGNING_KEY_PASSWORD: ${{ secrets[inputs.key_password_secret] }}
+        shell: bash
+        run: |
+          for name in KEYSTORE_BASE64 ESPRESSO_SIGNING_STORE_PASSWORD ESPRESSO_SIGNING_KEY_ALIAS ESPRESSO_SIGNING_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Falta el secreto de firma correspondiente a $name. Revisa los nombres indicados al iniciar el workflow."
+              exit 1
+            fi
+          done
+
+          umask 077
+          export ESPRESSO_SIGNING_STORE_FILE
+          ESPRESSO_SIGNING_STORE_FILE="$(mktemp "$RUNNER_TEMP/espresso-keystore.XXXXXXXX")"
+          trap 'rm -f -- "$ESPRESSO_SIGNING_STORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ESPRESSO_SIGNING_STORE_FILE"
+          unset KEYSTORE_BASE64
+          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+
+      - name: Verificar artefactos
+        working-directory: android
+        shell: bash
+        run: |
+          sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$sdk_tools/apksigner" verify "$apk"
+          "$sdk_tools/aapt2" dump packagename "$apk" | grep -Fx 'app.espresso.mixer'
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -F 'jar verified.'
+
+      - name: Guardar APK y AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Espresso-Android-release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
