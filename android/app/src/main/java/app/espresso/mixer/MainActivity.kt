@@ -80,6 +80,9 @@ private fun Espresso(library: Library) {
     val playlist = library.playlists.find { it.id == playlistId }
     val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), library::importAudio)
     val import = { openAudio.launch(arrayOf("audio/*")) }
+    val openProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(library::importProject)
+    }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(library.message) {
@@ -115,7 +118,8 @@ private fun Espresso(library: Library) {
                 fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 section == Section.Home -> HomePage(library, import, { section = Section.Library }, page)
-                section == Section.Library -> LibraryPage(library, import, { newPlaylist = true }, { playlistId = it }, page)
+                section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
+                    { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
                 else -> SearchPage(library, page)
             }
             if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -186,7 +190,10 @@ private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Un
 }
 
 @Composable
-private fun LibraryPage(library: Library, import: () -> Unit, create: () -> Unit, open: (String) -> Unit, modifier: Modifier) {
+private fun LibraryPage(
+    library: Library, import: () -> Unit, create: () -> Unit, importProject: () -> Unit,
+    open: (String) -> Unit, modifier: Modifier
+) {
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { PageHeader("Biblioteca") }
         item {
@@ -194,6 +201,9 @@ private fun LibraryPage(library: Library, import: () -> Unit, create: () -> Unit
                 Button(onClick = import, enabled = !library.importing) { Text("Importar audio") }
                 FilledTonalButton(onClick = create) { Text("Nueva playlist") }
             }
+        }
+        item {
+            OutlinedButton(onClick = importProject, enabled = !library.importing) { Text("Abrir proyecto .latte") }
         }
         if (library.playlists.isNotEmpty()) item { Text("Playlists", style = MaterialTheme.typography.titleLarge) }
         items(library.playlists, key = Playlist::id) { playlist ->
@@ -240,6 +250,9 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
     var alphabetical by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var editing by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var mixing by rememberSaveable(playlist.id) { mutableStateOf<String?>(null) }
+    val saveProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let { library.exportProject(playlist, it) }
+    }
     val tracksByUri = library.tracks.associateBy(Track::uri)
     val original = playlist.trackIds.mapNotNull(tracksByUri::get)
     val nextTrack = original.zipWithNext().associate { (first, second) -> first.uri to second }
@@ -258,6 +271,12 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
                     enabled = queue.isNotEmpty()) { Icon(Icons.Rounded.Shuffle, "Reproducir al azar") }
                 TextButton(onClick = { editing = true }) { Text("Editar canciones") }
             }
+        }
+        item {
+            OutlinedButton(onClick = {
+                val name = playlist.title.map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("")
+                saveProject.launch("$name.latte")
+            }, enabled = !library.importing) { Text("Guardar proyecto .latte") }
         }
         item { FilterChip(alphabetical, { alphabetical = !alphabetical },
             label = { Text(if (alphabetical) "Título (A–Z)" else "Orden de lista") }) }

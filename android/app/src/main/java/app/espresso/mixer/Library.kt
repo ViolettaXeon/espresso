@@ -27,9 +27,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlinx.coroutines.ensureActive
 
-data class Track(val uri: String, val title: String, val artist: String)
+data class Track(val uri: String, val title: String, val artist: String, val filename: String = "")
 data class Playlist(val id: String, val title: String, val trackIds: List<String>)
 
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
@@ -86,24 +88,116 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private fun mixKey(playlist: Playlist, first: Track, second: Track) =
         "mix:" + JSONArray(listOf(playlist.id, first.uri, second.uri)).toString()
 
-    fun mixSettings(playlist: Playlist, first: Track, second: Track): MixSettings = runCatching {
-        val saved = JSONObject(preferences.getString(mixKey(playlist, first, second), null) ?: "{}")
-        MixSettings(
-            saved.optInt("seconds", 8).coerceIn(1, 30),
-            saved.optInt("outgoingOffset").coerceIn(0, 30),
-            saved.optInt("incomingOffset").coerceIn(0, 30),
-            MixCurve.valueOf(saved.optString("curve", MixCurve.Smooth.name)),
-            saved.optBoolean("syncTempo", true)
-        )
-    }.getOrDefault(MixSettings())
+    fun mixSettings(playlist: Playlist, first: Track, second: Track): MixSettings =
+        savedMix(playlist, first, second) ?: MixSettings()
+
+    private fun savedMix(playlist: Playlist, first: Track, second: Track): MixSettings? = runCatching {
+        preferences.getString(mixKey(playlist, first, second), null)?.let { JSONObject(it).mixSettings() }
+    }.getOrNull()
 
     fun saveMix(playlist: Playlist, first: Track, second: Track, settings: MixSettings) {
-        preferences.edit().putString(mixKey(playlist, first, second), JSONObject()
-            .put("seconds", settings.seconds).put("outgoingOffset", settings.outgoingOffset)
-            .put("incomingOffset", settings.incomingOffset).put("curve", settings.curve.name)
-            .put("syncTempo", settings.syncTempo)
-            .toString()).apply()
+        preferences.edit().putString(mixKey(playlist, first, second), settings.toJson().toString()).apply()
     }
+
+    fun importProject(uri: Uri) {
+        if (importing) return
+        importing = true
+        viewModelScope.launch {
+            try {
+                val available = tracks
+                val (project, matches) = withContext(Dispatchers.IO) {
+                    val document = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            ensureActive()
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            require(output.size() + read <= maxProjectBytes) { "El archivo de proyecto es demasiado grande." }
+                            output.write(buffer, 0, read)
+                        }
+                        decodeLatteProject(output.toString(Charsets.UTF_8.name()))
+                    } ?: error("No se pudo abrir el archivo de proyecto.")
+                    val byFilename = available.groupBy { filename(it).lowercase() }
+                    val resolved = document.tracks.associate { entry ->
+                        val track = byFilename[entry.filename.lowercase()]?.singleOrNull()
+                            ?: error("Importa una copia con un nombre único de «${entry.filename}» en Biblioteca.")
+                        entry.id to track
+                    }
+                    require(resolved.values.distinctBy(Track::uri).size == resolved.size) {
+                        "Esta playlist repite un archivo. Android admite una entrada por archivo en la misma lista."
+                    }
+                    document to resolved
+                }
+
+                val playlist = Playlist(UUID.randomUUID().toString(), project.title,
+                    project.tracks.map { matches.getValue(it.id).uri })
+                val editor = preferences.edit()
+                for (mix in project.mixes) {
+                    val key = mixKey(playlist, matches.getValue(mix.from), matches.getValue(mix.to))
+                    editor.putString(key, mix.settings.toJson().toString())
+                }
+                playlists = playlists + playlist
+                save(editor)
+                message = if (project.windows && project.mixes.isNotEmpty())
+                    "Playlist importada. Los ajustes avanzados de Windows se adaptaron a los controles disponibles en Android."
+                else "Proyecto importado en Biblioteca."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                message = error.message ?: "No se pudo importar el proyecto."
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    fun exportProject(playlist: Playlist, uri: Uri) {
+        if (importing) return
+        importing = true
+        viewModelScope.launch {
+            try {
+                val byUri = tracks.associateBy(Track::uri)
+                val entries = playlist.trackIds.map(byUri::getValue)
+                val ids = entries.associate { it.uri to UUID.randomUUID().toString() }
+                require(entries.size <= 2_000) { "La playlist excede el límite de 2.000 pistas." }
+                val mixPrefix = "mix:[\"${playlist.id}\","
+                val mixes = preferences.all.mapNotNull { (key, value) ->
+                    if (!key.startsWith(mixPrefix) || value !is String) return@mapNotNull null
+                    val pair = JSONArray(key.removePrefix("mix:"))
+                    val from = ids[pair.getString(1)] ?: return@mapNotNull null
+                    val to = ids[pair.getString(2)] ?: return@mapNotNull null
+                    ProjectMix(from, to, JSONObject(value).mixSettings())
+                }
+                require(mixes.size <= 2_000) { "El proyecto contiene demasiadas transiciones." }
+                withContext(Dispatchers.IO) {
+                    val files = entries.map { ProjectTrack(ids.getValue(it.uri), filename(it)) }
+                    require(files.none { it.filename.isBlank() }) { "Hay archivos sin un nombre disponible." }
+                    require(files.distinctBy { it.filename.lowercase() }.size == files.size) {
+                        "El proyecto necesita un nombre de archivo distinto por pista."
+                    }
+                    val encoded = LatteProject(playlist.title, files, mixes).encode().toByteArray()
+                    require(encoded.size <= maxProjectBytes) { "El proyecto excede el tamaño permitido." }
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encoded) }
+                        ?: error("No se pudo abrir el archivo de destino.")
+                }
+                message = "Proyecto guardado."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                message = error.message ?: "No se pudo guardar el proyecto."
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    private fun filename(track: Track): String =
+        track.filename.ifBlank { documentFilename(Uri.parse(track.uri)) }
+
+    private fun documentFilename(uri: Uri): String =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
 
     fun previewMix(first: Track, second: Track, settings: MixSettings) {
         player.pause()
@@ -150,8 +244,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private fun readDocument(uri: Uri): Track? = runCatching {
         val resolver = context.contentResolver
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val filename = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        val filename = documentFilename(uri)
         val metadata = MediaMetadataRetriever()
         try {
             metadata.setDataSource(context, uri)
@@ -159,7 +252,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             val artist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             Track(uri.toString(), title?.takeIf(String::isNotBlank)
                 ?: filename.substringBeforeLast('.').ifBlank { "Audio sin título" },
-                artist?.takeIf(String::isNotBlank) ?: "Archivo local")
+                artist?.takeIf(String::isNotBlank) ?: "Archivo local", filename)
         } catch (error: Exception) {
             resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             throw error
@@ -216,7 +309,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     fun clearMessage() { message = null }
 
     private fun readTracks(): List<Track> = readArray("tracks") { item ->
-        Track(item.getString("uri"), item.getString("title"), item.getString("artist"))
+        Track(item.getString("uri"), item.getString("title"), item.getString("artist"), item.optString("filename"))
     }
 
     private fun readPlaylists(): List<Playlist> = readArray("playlists") { item ->
@@ -229,9 +322,9 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         List(array.length()) { decode(array.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
-    private fun save() {
-        preferences.edit().putString("tracks", JSONArray(tracks.map {
-            JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist)
+    private fun save(editor: android.content.SharedPreferences.Editor = preferences.edit()) {
+        editor.putString("tracks", JSONArray(tracks.map {
+            JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist).put("filename", it.filename)
         }).toString()).putString("playlists", JSONArray(playlists.map {
             JSONObject().put("id", it.id).put("title", it.title).put("tracks", JSONArray(it.trackIds))
         }).toString()).apply()
