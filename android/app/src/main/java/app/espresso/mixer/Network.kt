@@ -33,13 +33,15 @@ internal object Network {
         else null
 }
 
-internal fun fallbackDns(system: Dns, alternate: () -> Dns): Dns = Dns { hostname ->
-    try {
+private val fallbackHosts = setOf("api.github.com", "github.com", "youtubei.googleapis.com",
+    "music.youtube.com", "www.youtube.com", "i.ytimg.com", "youtube.com")
+
+internal fun fallbackDns(system: Dns, alternate: () -> Dns): Dns = object : Dns {
+    override fun lookup(hostname: String): List<InetAddress> = try {
         system.lookup(hostname)
     } catch (error: UnknownHostException) {
-        if (hostname !in setOf("api.github.com", "github.com", "youtubei.googleapis.com", "music.youtube.com",
-                "www.youtube.com", "i.ytimg.com", "youtube.com") &&
-            !hostname.endsWith(".githubusercontent.com") && !hostname.endsWith(".googlevideo.com")) throw error
+        if (hostname !in fallbackHosts && !hostname.endsWith(".githubusercontent.com") &&
+            !hostname.endsWith(".googlevideo.com")) throw error
         try {
             alternate().lookup(hostname).takeIf { it.isNotEmpty() } ?: throw error
         } catch (alternateError: UnknownHostException) {
