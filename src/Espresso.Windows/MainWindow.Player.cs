@@ -26,6 +26,7 @@ public sealed partial class MainWindow
             PlayerArtwork.Content = PlaybackArtwork(42);
             if (fullPlayer) FullPlayerArtwork.Content = PlaybackArtwork(300);
         }
+        SyncCanvas();
         UpdatePlayerPosition();
     }
 
@@ -104,6 +105,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(PlayerActions, enabled ? 0 : 2);
         Grid.SetColumnSpan(PlayerActions, enabled ? 3 : 1);
         PlayerActions.HorizontalAlignment = enabled ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        SyncCanvas();
         TransportPlay.Focus(FocusState.Programmatic);
     }
 

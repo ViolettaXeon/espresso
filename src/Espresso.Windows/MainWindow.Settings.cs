@@ -43,7 +43,8 @@ public sealed partial class MainWindow
     }
 
 
-    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true, bool MacTitleBar = false);
+    private sealed record WindowSettings(bool Acrylic = true, bool Compact = true, bool AutoUpdate = true, bool? Midnightly = null, DateTimeOffset? LastCheck = null, bool UpdateNotices = true, bool MacTitleBar = false,
+        bool CanvasEnabled = false, bool CanvasWifiOnly = true, int CanvasSize = 256);
     private bool settingsReady;
     private static string WindowSettingsPath => Path.Combine(YouTubeSession.DataFolder, "window-settings.json");
 
@@ -67,6 +68,9 @@ public sealed partial class MainWindow
         AutoUpdateSetting.IsOn = preferences.AutoUpdate;
         UpdateNoticeSetting.IsOn = preferences.UpdateNotices;
         UpdateChannelSetting.SelectedIndex = (preferences.Midnightly ?? UpdateBuild is not null) ? 1 : 0;
+        CanvasEnabledSetting.IsOn = preferences.CanvasEnabled;
+        CanvasWifiSetting.IsOn = preferences.CanvasWifiOnly;
+        CanvasSizeSetting.SelectedIndex = preferences.CanvasSize switch { 64 => 0, 128 => 1, 512 => 3, _ => 2 };
         lastUpdateCheck = preferences.LastCheck;
         if (lastUpdateCheck is { } date) UpdateLastCheck.Text = date.ToLocalTime().ToString("g");
         SetRailExpanded(!preferences.Compact, animate: false);
@@ -93,7 +97,8 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(YouTubeSession.DataFolder);
             var temporary = WindowSettingsPath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new WindowSettings(
-                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.SelectedIndex == 1, lastUpdateCheck, UpdateNoticeSetting.IsOn, MacTitleBarSetting.IsOn)));
+                AcrylicSetting.IsOn, CompactSetting.IsOn, AutoUpdateSetting.IsOn, UpdateChannelSetting.SelectedIndex == 1, lastUpdateCheck, UpdateNoticeSetting.IsOn, MacTitleBarSetting.IsOn,
+                CanvasEnabledSetting.IsOn, CanvasWifiSetting.IsOn, CanvasCacheSize)));
             File.Move(temporary, WindowSettingsPath, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -122,11 +127,14 @@ public sealed partial class MainWindow
 
     private void SettingsSectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (AppearanceSettings is null || UpdateSettings is null ||
+        if (AppearanceSettings is null || UpdateSettings is null || CanvasSettings is null ||
             SettingsSections.SelectedItem is not ListBoxItem item) return;
         var updates = item.Tag as string == "updates";
-        SettingsTitle.Text = updates ? "Actualizaciones" : "Apariencia";
-        AppearanceSettings.Visibility = updates ? Visibility.Collapsed : Visibility.Visible;
+        var canvas = item.Tag as string == "canvas";
+        SettingsTitle.Text = canvas ? "Canvas" : updates ? "Actualizaciones" : "Apariencia";
+        AppearanceSettings.Visibility = updates || canvas ? Visibility.Collapsed : Visibility.Visible;
+        CanvasSettings.Visibility = canvas ? Visibility.Visible : Visibility.Collapsed;
+        if (canvas && settingsReady) _ = UpdateCanvasUsageAsync(CanvasCacheSize * CanvasClips.MiB);
         UpdateSettings.Visibility = updates ? Visibility.Visible : Visibility.Collapsed;
     }
 

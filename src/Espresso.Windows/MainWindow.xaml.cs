@@ -45,7 +45,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Espresso.ico"));
         AppWindow.Resize(new SizeInt32(1140, 850));
         AppWindow.Closing += WindowClosing;
-        Closed += (_, _) => { updateCancellation.Cancel(); updateTimer?.Stop(); StopPreview(); };
+        Closed += (_, _) => { updateCancellation.Cancel(); updateTimer?.Stop(); StopCanvas(); StopPreview(); };
         playbackTimer.Tick += (_, _) => { UpdatePlayhead(); UpdatePlayerPosition(); };
 
         Presets.ItemsSource = Options.Presets;

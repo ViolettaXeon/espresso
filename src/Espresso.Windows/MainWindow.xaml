@@ -349,6 +349,18 @@
                                     </Border>
                                 </ListBoxItem>
                                 <ListBoxItem IsEnabled="False" Tag="heading" Background="Transparent" Padding="16,16,0,8"><TextBlock Text="Aplicación" Foreground="#F0B5CF" FontWeight="SemiBold"  /></ListBoxItem>
+                                <ListBoxItem Tag="canvas" Margin="0,2" Padding="0" HorizontalContentAlignment="Stretch" CornerRadius="18" Background="#28202A">
+                                    <Border Padding="18,12" CornerRadius="18">
+                                        <Grid ColumnSpacing="18" MinHeight="42">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <SymbolIcon Symbol="Video" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                                <TextBlock Text="Canvas" FontSize="16" />
+                                                <TextBlock Text="Portadas animadas y caché" FontSize="13" Opacity=".78" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </ListBoxItem>
                                 <ListBoxItem Tag="updates" Margin="0,2" Padding="0" HorizontalContentAlignment="Stretch" CornerRadius="18" Background="#28202A">
                                     <Border Padding="18,12" CornerRadius="18" Background="Transparent">
                                         <Grid ColumnSpacing="18" MinHeight="42">
@@ -383,6 +395,20 @@
                                     <Border Background="#2A202D" Padding="16" CornerRadius="12">
                                         <ToggleSwitch x:Name="MacTitleBarSetting" Header="Barra de título estilo macOS" Toggled="AppearanceSettingChanged" />
                                     </Border>
+                                </StackPanel>
+                                <StackPanel x:Name="CanvasSettings" Spacing="12" Visibility="Collapsed">
+                                    <ToggleSwitch x:Name="CanvasEnabledSetting" Header="Usar Canvas" Toggled="CanvasSettingChanged" />
+                                    <TextBlock Text="BetterLyrics busca clips por canción y artista para el reproductor a pantalla completa." TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="CanvasWifiSetting" Header="Descargar solo por Wi-Fi" Toggled="CanvasSettingChanged" />
+                                    <TextBlock Text="Los clips guardados se pueden reproducir sin conexión." TextWrapping="Wrap" />
+                                    <ComboBox x:Name="CanvasSizeSetting" Header="Tamaño máximo de caché" SelectionChanged="CanvasSizeChanged">
+                                        <ComboBoxItem Content="64 MB" Tag="64" />
+                                        <ComboBoxItem Content="128 MB" Tag="128" />
+                                        <ComboBoxItem Content="256 MB" Tag="256" />
+                                        <ComboBoxItem Content="512 MB" Tag="512" />
+                                    </ComboBox>
+                                    <TextBlock x:Name="CanvasUsage" />
+                                    <Button Content="Limpiar caché" Click="ClearCanvasClick" />
                                 </StackPanel>
                                 <StackPanel x:Name="UpdateSettings" Spacing="8" Visibility="Collapsed">
                                     <Border Background="#302530" Padding="22" CornerRadius="18">
@@ -734,7 +760,11 @@
             <Grid.KeyboardAccelerators><KeyboardAccelerator Key="Escape" Invoked="ExitFullPlayer" /></Grid.KeyboardAccelerators>
             <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center">
                 <StackPanel MaxWidth="500" MinWidth="350" HorizontalAlignment="Stretch" Padding="20,40" Spacing="26">
-                    <ContentControl x:Name="FullPlayerArtwork" HorizontalAlignment="Center" />
+                    <Grid Width="300" Height="300" HorizontalAlignment="Center" CornerRadius="12">
+                        <ContentControl x:Name="FullPlayerArtwork" />
+                        <MediaPlayerElement x:Name="CanvasVideo" Opacity="0" Stretch="UniformToFill"
+                                            AreTransportControlsEnabled="False" IsHitTestVisible="False" />
+                    </Grid>
                     <ContentControl x:Name="FullPlayerHost" HorizontalContentAlignment="Stretch" />
                 </StackPanel>
             </ScrollViewer>
