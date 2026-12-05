@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,10 +43,10 @@ internal fun MixStudio(back: () -> Unit) {
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                FilledTonalButton(onClick = { importAudio.launch(arrayOf("audio/*")) }, enabled = !library.importing, modifier = Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()) {
+                FilledTonalButton(onClick = { importAudio.launch(arrayOf("audio/*")) }, enabled = !library.importing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp)) {
                     Text("Importar audio")
                 }
-                FilledTonalButton(onClick = { importProject.launch(arrayOf("*/*")) }, enabled = !library.importing, modifier = Modifier.weight(1f), shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()) {
+                FilledTonalButton(onClick = { importProject.launch(arrayOf("*/*")) }, enabled = !library.importing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 28.dp, bottomEnd = 28.dp)) {
                     Text("Abrir .latte")
                 }
             }
