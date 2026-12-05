@@ -3,6 +3,7 @@ package app.espresso.mixer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -124,10 +125,20 @@ internal object MusicCatalog {
     }
 
     private suspend fun request(operation: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        try {
+            requestOnHost("youtubei.googleapis.com", operation, body, fallbackClientVersion, emptyMap())
+        } catch (_: IOException) {
+            ensureActive()
+            val profile = YouTubePlayback.clientProfile()
+            requestOnHost("music.youtube.com", operation, body, profile?.first ?: fallbackClientVersion,
+                profile?.second.orEmpty())
+        }
+    }
+
+    private fun requestOnHost(host: String, operation: String, body: JSONObject, version: String,
+        headers: Map<String, List<String>>): JSONObject {
         val origin = "https://music.youtube.com"
-        val profile = YouTubePlayback.clientProfile()
-        val version = profile?.first ?: fallbackClientVersion
-        val link = URI.create("$origin/youtubei/v1/$operation?prettyPrint=false").toURL()
+        val link = URI.create("https://$host/youtubei/v1/$operation?prettyPrint=false").toURL()
         val connection = (link.openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
@@ -135,14 +146,14 @@ internal object MusicCatalog {
             instanceFollowRedirects = false
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
-            profile?.second?.forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
+            headers.forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
             setRequestProperty("Origin", origin)
             setRequestProperty("Referer", "$origin/")
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             setRequestProperty("X-YouTube-Client-Name", "67")
             setRequestProperty("X-YouTube-Client-Version", version)
         }
-        try {
+        return try {
             body.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX")
                 .put("clientVersion", version).put("hl", "en").put("gl", "US")))
             connection.outputStream.use { it.write(body.toString().toByteArray()) }

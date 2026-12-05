@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { EspressoTheme { Espresso(viewModel()) } }
+        setContent { EspressoTheme { Espresso(viewModel(), viewModel()) } }
     }
 }
 
@@ -72,11 +72,15 @@ private enum class Section(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun Espresso(library: Library) {
+private fun Espresso(library: Library, updates: AndroidUpdates) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var updatePage by rememberSaveable { mutableStateOf(false) }
+    UpdateInstaller(updates, library::notify)
+    LaunchedEffect(Unit) { updates.checkOnLaunch() }
     val collections = remember { mutableStateListOf<MusicEntry>() }
     val collection = collections.lastOrNull()
     val external = rememberOpenMusic { library.notify("No hay una aplicación para abrir YouTube Music.") }
@@ -100,9 +104,11 @@ private fun Espresso(library: Library) {
             delay(2 * 60 * 60 * 1000L)
         }
     }
-    BackHandler(fullPlayer || playlist != null || collection != null || section != Section.Home) {
+    BackHandler(fullPlayer || settings || updatePage || playlist != null || collection != null || section != Section.Home) {
         when {
             fullPlayer -> fullPlayer = false
+            updatePage -> updatePage = false
+            settings -> settings = false
             playlist != null -> playlistId = null
             collection != null -> collections.removeAt(collections.lastIndex)
             else -> section = Section.Home
@@ -111,8 +117,18 @@ private fun Espresso(library: Library) {
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            if (!fullPlayer && !settings && !updatePage) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = { settings = true }) {
+                        Icon(Icons.Rounded.Settings, "Configuración")
+                    }
+                }
+            }
+        },
         bottomBar = {
-            if (!fullPlayer) Column {
+            if (!fullPlayer && !settings && !updatePage) Column {
                 library.current?.let { MiniPlayer(it, library, onOpen = { fullPlayer = true }) }
                 NavigationBar {
                     Section.entries.forEach { item ->
@@ -130,6 +146,8 @@ private fun Espresso(library: Library) {
             val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
             when {
                 fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
+                updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
+                settings -> SettingsScreen({ updatePage = true }, { settings = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
                     openMusic, external, library::downloadOnline, page)
@@ -145,6 +163,14 @@ private fun Espresso(library: Library) {
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
+    }
+    if (!updatePage && updates.active && updates.progress != null) {
+        AlertDialog(onDismissRequest = {}, title = { Text("Actualizando Espresso") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(updates.status)
+                UpdateProgress(updates.progress)
+            }
+        }, confirmButton = {})
     }
     if (newPlaylist) {
         var name by rememberSaveable { mutableStateOf("") }
