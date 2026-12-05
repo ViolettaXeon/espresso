@@ -1,0 +1,44 @@
+[
+  {
+    "Id": "espresso_gta_vi",
+    "Name": "GTA VI",
+    "Author": "Espresso",
+    "Source": "espresso_gta_vi_material3.png"
+  },
+  {
+    "Id": "espresso_paradise",
+    "Name": "Paradise",
+    "Author": "Espresso",
+    "Source": "espresso_paradise_material3.png"
+  },
+  {
+    "Id": "espresso_lust_for_life",
+    "Name": "Lust For Life",
+    "Author": "Espresso",
+    "Source": "espresso_lust_for_life_material3.png"
+  },
+  {
+    "Id": "espresso_rogue_gambit_plush",
+    "Name": "Rogue & Gambit Plush",
+    "Author": "Espresso",
+    "Source": "espresso_rogue_gambit_plush_material3.png"
+  },
+  {
+    "Id": "espresso_bayonetta_luka_umbra",
+    "Name": "Bayonetta & Luka Umbra",
+    "Author": "Espresso",
+    "Source": "espresso_bayonetta_luka_umbra_material3.png"
+  },
+  {
+    "Id": "espresso_ssj4",
+    "Name": "SSJ4",
+    "Author": "Espresso",
+    "Source": "espresso_ssj4_material3.png"
+  },
+  {
+    "Id": "espresso_sailor_v_mask",
+    "Name": "Sailor V Mask",
+    "Author": "Espresso",
+    "Source": "espresso_sailor_v_mask_material3.png"
+  }
+]

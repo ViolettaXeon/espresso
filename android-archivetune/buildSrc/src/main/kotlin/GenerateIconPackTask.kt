@@ -41,7 +41,7 @@ abstract class GenerateIconPackTask : DefaultTask() {
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val svgDirectory: DirectoryProperty
+    abstract val sourceDirectory: DirectoryProperty
 
     @get:Input
     abstract val applicationId: Property<String>
@@ -100,6 +100,24 @@ abstract class GenerateIconPackTask : DefaultTask() {
                 }
 
                 val sourceFile = resolveSource(source)
+                val drawableName = "icon_pack_$hash"
+                val targetFile = File(resourcesDirectory, "drawable-nodpi/$drawableName.png")
+                targetFile.parentFile.mkdirs()
+                val catalogEntry = mapOf(
+                    "id" to id,
+                    "name" to name,
+                    "author" to author,
+                    "link" to link,
+                    "githubAuthorUrl" to githubAuthorUrl,
+                    "source" to source,
+                    "drawableResourceName" to drawableName,
+                    "aliasClassName" to "${applicationId.get()}.launcher.IconAlias$hash",
+                )
+                if (sourceFile.extension.equals("png", ignoreCase = true)) {
+                    sourceFile.copyTo(targetFile, overwrite = true)
+                    return@mapIndexed catalogEntry
+                }
+
                 val analysis = analyzeSvg(sourceFile)
                 val hasIntegratedBackground =
                     when (backgroundMode.lowercase()) {
@@ -122,9 +140,6 @@ abstract class GenerateIconPackTask : DefaultTask() {
                             )
                         }
                     }
-                val drawableName = "icon_pack_$hash"
-                val targetFile = File(resourcesDirectory, "drawable-nodpi/$drawableName.png")
-                targetFile.parentFile.mkdirs()
                 rasterizeSvg(sourceFile, targetFile)
                 val backgroundColor =
                     if (configuredBackgroundColor.isEmpty()) {
@@ -142,22 +157,14 @@ abstract class GenerateIconPackTask : DefaultTask() {
                             )
                     }
 
-                mapOf(
-                    "id" to id,
-                    "name" to name,
-                    "author" to author,
-                    "link" to link,
-                    "githubAuthorUrl" to githubAuthorUrl,
-                    "source" to source,
-                    "drawableResourceName" to drawableName,
+                catalogEntry + mapOf(
                     "adaptiveIconResourceName" to drawableName,
                     "roundAdaptiveIconResourceName" to "${drawableName}_round",
                     "backgroundColor" to backgroundColor,
-                    "aliasClassName" to "${applicationId.get()}.launcher.IconAlias$hash",
                 )
             }
 
-        writeAdaptiveIconResources(resourcesDirectory, catalog)
+        writeAdaptiveIconResources(resourcesDirectory, catalog.filter { "adaptiveIconResourceName" in it })
         File(assetsDirectory, CatalogAssetPath).apply {
             parentFile.mkdirs()
             val runtimeCatalog =
@@ -186,14 +193,14 @@ abstract class GenerateIconPackTask : DefaultTask() {
     }
 
     private fun resolveSource(source: String): File {
-        if (!source.endsWith(".svg", ignoreCase = true) ||
+        if (File(source).extension.lowercase() !in setOf("svg", "png") ||
             source.contains('/') ||
             source.contains('\\')
         ) {
-            throw GradleException("IconPack Source \"$source\" must be an SVG basename.")
+            throw GradleException("IconPack Source \"$source\" must be an SVG or PNG basename.")
         }
 
-        val root = svgDirectory.get().asFile.canonicalFile
+        val root = sourceDirectory.get().asFile.canonicalFile
         val sourceFile = File(root, source).canonicalFile
         if (sourceFile.parentFile != root || !sourceFile.isFile) {
             throw GradleException("IconPack Source \"$source\" is missing from ${root.path}.")
@@ -475,16 +482,17 @@ abstract class GenerateIconPackTask : DefaultTask() {
         val aliases =
             catalog.joinToString(separator = System.lineSeparator()) { entry ->
                 val aliasClassName = entry.getValue("aliasClassName")
-                val adaptiveIconResourceName = entry.getValue("adaptiveIconResourceName")
-                val roundAdaptiveIconResourceName = entry.getValue("roundAdaptiveIconResourceName")
+                val preview = "@drawable/${entry.getValue("drawableResourceName")}"
+                val launcherIcon = entry["adaptiveIconResourceName"]?.let { "@mipmap/$it" } ?: preview
+                val roundIcon = entry["roundAdaptiveIconResourceName"]?.let { "@mipmap/$it" } ?: preview
                 """
         <activity-alias
             android:name="$aliasClassName"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/$adaptiveIconResourceName"
+            android:icon="$launcherIcon"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/$roundAdaptiveIconResourceName"
+            android:roundIcon="$roundIcon"
             android:targetActivity="${targetActivityClassName.get()}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -504,9 +512,9 @@ abstract class GenerateIconPackTask : DefaultTask() {
             android:name="$packageName.launcher.DefaultIconAlias"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_espresso"
+            android:icon="@drawable/espresso_icon_preview"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_espresso"
+            android:roundIcon="@drawable/espresso_icon_preview"
             android:targetActivity="${targetActivityClassName.get()}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
