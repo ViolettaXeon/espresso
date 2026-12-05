@@ -1,0 +1,6 @@
+Espresso Android incorporates NewPipeExtractor v0.27.1 for public YouTube Music
+search and media resolution. Copyright Team NewPipe and its contributors.
+NewPipeExtractor is available under GPL-3.0-or-later.
+
+Espresso source: https://github.com/ViolettaXeon/espresso
+NewPipeExtractor source: https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.1

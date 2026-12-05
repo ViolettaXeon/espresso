@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.ensureActive
 
@@ -100,6 +101,76 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     }
 
     fun notify(message: String) { this.message = message }
+
+    internal var openingOnline by mutableStateOf(false)
+        private set
+    internal var downloadingOnline by mutableStateOf(false)
+        private set
+    internal var downloadProgress by mutableStateOf<Float?>(null)
+        private set
+    private var onlineJob: Job? = null
+
+    internal fun playOnline(entry: MusicEntry) {
+        if (!entry.playable) return
+        onlineJob?.cancel()
+        onlineJob = viewModelScope.launch {
+            openingOnline = true
+            try {
+                val existing = downloadedTrack(entry)
+                val track = existing ?: YouTubePlayback.resolve(entry.id).let { stream ->
+                    Track(stream.url, entry.title, entry.subtitle)
+                }
+                startQueue(listOf(track), 0, false)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "No se pudo reproducir esta pista. Puedes abrirla en YouTube Music desde su menú."
+            } finally {
+                openingOnline = false
+            }
+        }
+    }
+
+    internal fun downloadOnline(entry: MusicEntry) {
+        if (!entry.playable || downloadingOnline) return
+        if (downloadedTrack(entry) != null) {
+            message = "La pista ya está en Biblioteca."
+            return
+        }
+        downloadingOnline = true
+        downloadProgress = null
+        viewModelScope.launch {
+            try {
+                val stream = YouTubePlayback.resolve(entry.id)
+                val extension = if (stream.mime == "audio/mp4") "m4a" else "webm"
+                val folder = File(context.filesDir, "youtube-audio")
+                check(folder.isDirectory || folder.mkdirs())
+                val file = File(folder, "${entry.id}.$extension")
+                YouTubePlayback.download(stream, file) { done, total ->
+                    downloadProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                }
+                tracks = tracks + Track(file.toURI().toString(), entry.title, entry.subtitle,
+                    "${entry.title.take(100)}.$extension")
+                save()
+                message = "Audio descargado en Biblioteca."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "No se pudo descargar el audio completo de esta pista."
+            } finally {
+                downloadingOnline = false
+                downloadProgress = null
+            }
+        }
+    }
+
+    private fun downloadedTrack(entry: MusicEntry): Track? {
+        val folder = File(context.filesDir, "youtube-audio")
+        return listOf("m4a", "webm").firstNotNullOfOrNull { extension ->
+            val file = File(folder, "${entry.id}.$extension")
+            if (file.isFile) tracks.firstOrNull { it.uri == file.toURI().toString() } else null
+        }
+    }
 
     var previewProgress by mutableStateOf<Float?>(null)
         private set
@@ -315,6 +386,11 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun play(queue: List<Track>, index: Int = 0, shuffled: Boolean = false) {
         if (index !in queue.indices) return
+        onlineJob?.cancel()
+        startQueue(queue, index, shuffled)
+    }
+
+    private fun startQueue(queue: List<Track>, index: Int, shuffled: Boolean) {
         stopMixPreview()
         stopMixedPlaylist()
         this.queue = queue
@@ -330,6 +406,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun playMixed(playlist: Playlist, entries: List<Track>) {
         if (entries.size < 2) return
+        onlineJob?.cancel()
         stopMixPreview()
         stopMixedPlaylist()
         casualPlayer.pause()
@@ -430,7 +507,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     override fun onRepeatModeChanged(repeatMode: Int) { repeat = repeatMode != Player.REPEAT_MODE_OFF }
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         if (mixingPlaylist) return
-        current = tracks.firstOrNull { it.uri == mediaItem?.mediaId }
+        current = queue.firstOrNull { it.uri == mediaItem?.mediaId }
     }
     override fun onPlayerError(error: PlaybackException) {
         message = "No se pudo reproducir el archivo. Comprueba que siga disponible."

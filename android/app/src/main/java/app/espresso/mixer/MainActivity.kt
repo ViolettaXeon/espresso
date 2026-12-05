@@ -81,7 +81,7 @@ private fun Espresso(library: Library) {
     val collection = collections.lastOrNull()
     val external = rememberOpenMusic { library.notify("No hay una aplicación para abrir YouTube Music.") }
     val openMusic: (MusicEntry) -> Unit = { entry ->
-        if (entry.playable) external(entry) else collections.add(entry)
+        if (entry.playable) library.playOnline(entry) else collections.add(entry)
     }
     val playlist = library.playlists.find { it.id == playlistId }
     val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), library::importAudio)
@@ -132,13 +132,18 @@ private fun Espresso(library: Library) {
                 fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
-                    openMusic, external, page)
+                    openMusic, external, library::downloadOnline, page)
                 section == Section.Home -> HomePage(library, import, { section = Section.Library }, openMusic, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
-                else -> SearchPage(library, openMusic, page)
+                else -> SearchPage(library, openMusic, external, page)
             }
-            if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (library.downloadingOnline || library.openingOnline || library.importing) {
+                val progress = library.downloadProgress
+                if (library.downloadingOnline && progress != null) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                } else LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
         }
     }
     if (newPlaylist) {
@@ -251,14 +256,14 @@ private fun SearchField(value: String, change: (String) -> Unit, label: String) 
 private fun Track.matches(query: String) = title.contains(query, true) || artist.contains(query, true)
 
 @Composable
-private fun SearchPage(library: Library, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
+private fun SearchPage(library: Library, openMusic: (MusicEntry) -> Unit, external: (MusicEntry) -> Unit, modifier: Modifier) {
     var online by rememberSaveable { mutableStateOf(false) }
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!online, { online = false }, label = { Text("Biblioteca") })
             FilterChip(online, { online = true }, label = { Text("YouTube Music") })
         }
-        if (online) OnlineSearch(openMusic, Modifier.weight(1f))
+        if (online) OnlineSearch(openMusic, external, library::downloadOnline, Modifier.weight(1f))
         else LocalSearch(library, Modifier.weight(1f))
     }
 }

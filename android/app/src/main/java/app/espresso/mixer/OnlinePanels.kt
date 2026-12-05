@@ -85,7 +85,8 @@ internal fun LazyListScope.discoveryShelves(
 }
 
 @Composable
-internal fun OnlineSearch(open: (MusicEntry) -> Unit, modifier: Modifier) {
+internal fun OnlineSearch(open: (MusicEntry) -> Unit, external: (MusicEntry) -> Unit,
+    download: (MusicEntry) -> Unit, modifier: Modifier) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(MusicKind.All) }
@@ -134,13 +135,13 @@ internal fun OnlineSearch(open: (MusicEntry) -> Unit, modifier: Modifier) {
         }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (status.isNotBlank()) item { Text(status) }
-        items(results, key = MusicEntry::id) { entry -> OnlineRow(entry) { open(entry) } }
+        items(results, key = MusicEntry::id) { entry -> OnlineRow(entry, external, download) { open(entry) } }
     }
 }
 
 @Composable
 internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicEntry) -> Unit,
-    external: (MusicEntry) -> Unit, modifier: Modifier) {
+    external: (MusicEntry) -> Unit, download: (MusicEntry) -> Unit, modifier: Modifier) {
     var results by remember(entry.id) { mutableStateOf<List<MusicEntry>>(emptyList()) }
     var status by remember(entry.id) { mutableStateOf("") }
     var loading by remember(entry.id) { mutableStateOf(true) }
@@ -171,12 +172,14 @@ internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicE
         item { FilterChip(sorted, { sorted = !sorted }, label = { Text(if (sorted) "Título (A–Z)" else "Orden de lista") }) }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (status.isNotBlank()) item { Text(status) }
-        items(visible, key = MusicEntry::id) { item -> OnlineRow(item) { open(item) } }
+        items(visible, key = MusicEntry::id) { item -> OnlineRow(item, external, download) { open(item) } }
     }
 }
 
 @Composable
-private fun OnlineRow(entry: MusicEntry, open: () -> Unit) {
+private fun OnlineRow(entry: MusicEntry, external: (MusicEntry) -> Unit,
+    download: (MusicEntry) -> Unit, open: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     Surface(onClick = open, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -186,8 +189,21 @@ private fun OnlineRow(entry: MusicEntry, open: () -> Unit) {
                 Text(entry.subtitle.ifBlank { entry.kind.label }, style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(if (entry.playable) Icons.Rounded.OpenInNew else Icons.Rounded.ChevronRight,
-                if (entry.playable) "Abrir en YouTube Music" else "Ver colección")
+            if (entry.playable) {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Más opciones") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Descargar audio") }, onClick = {
+                            menu = false
+                            download(entry)
+                        })
+                        DropdownMenuItem(text = { Text("Abrir en YouTube Music") }, onClick = {
+                            menu = false
+                            external(entry)
+                        })
+                    }
+                }
+            } else Icon(Icons.Rounded.ChevronRight, "Ver colección")
         }
     }
 }

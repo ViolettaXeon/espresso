@@ -1,5 +1,6 @@
 package app.espresso.mixer
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
@@ -7,7 +8,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.URL
+import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 
 internal enum class MusicKind(val label: String, val filter: String? = null) {
@@ -22,7 +23,9 @@ internal data class MusicEntry(val id: String, val title: String, val subtitle: 
     val link: String
         get() = when (kind) {
             MusicKind.Playlist -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-            MusicKind.Album, MusicKind.Artist -> "https://music.youtube.com/browse/$id"
+            MusicKind.Album -> if (id.startsWith("VL"))
+                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}" else "https://music.youtube.com/browse/$id"
+            MusicKind.Artist -> "https://music.youtube.com/browse/$id"
             else -> "https://music.youtube.com/watch?v=$id"
         }
     val playable get() = kind == MusicKind.Song || kind == MusicKind.Video
@@ -34,17 +37,41 @@ internal data class Discovery(val quick: List<MusicEntry>, val mixes: List<Music
 }
 
 internal object MusicCatalog {
-    private const val clientVersion = "1.20260707.12.00"
+    private const val fallbackClientVersion = "1.20260707.12.00"
     private val idPattern = Regex("[A-Za-z0-9_-]{11}")
     private val collectionPattern = Regex("(VL|MPRE|UC)[A-Za-z0-9_-]{2,128}")
 
     suspend fun search(query: String, kind: MusicKind): List<MusicEntry> {
         val body = JSONObject().put("query", query)
         kind.filter?.let { body.put("params", it) }
-        return rows(request("search", body), kind)
+        return withFallback({ rows(request("search", body), kind) }) { YouTubePlayback.search(query, kind) }
     }
 
-    suspend fun browse(entry: MusicEntry): List<MusicEntry> {
+    suspend fun browse(entry: MusicEntry): List<MusicEntry> =
+        withFallback({ browseMusic(entry) }) { YouTubePlayback.collection(entry) }
+
+    private suspend fun withFallback(primary: suspend () -> List<MusicEntry>,
+        alternate: suspend () -> List<MusicEntry>): List<MusicEntry> {
+        val failure = try {
+            val result = primary()
+            if (result.isNotEmpty()) return result
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error
+        }
+        return try {
+            alternate()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (failure != null) throw IOException("No se pudo consultar YouTube Music.", failure)
+            emptyList()
+        }
+    }
+
+    private suspend fun browseMusic(entry: MusicEntry): List<MusicEntry> {
         require(collectionPattern.matches(entry.id))
         val items = mutableListOf<MusicEntry>()
         val seen = mutableSetOf<String>()
@@ -98,7 +125,8 @@ internal object MusicCatalog {
 
     private suspend fun request(operation: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val origin = "https://music.youtube.com"
-        val link = URL("$origin/youtubei/v1/$operation?prettyPrint=false")
+        val version = try { YouTubePlayback.clientVersion() } catch (_: Exception) { fallbackClientVersion }
+        val link = URI.create("$origin/youtubei/v1/$operation?prettyPrint=false").toURL()
         val connection = (link.openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
@@ -106,13 +134,16 @@ internal object MusicCatalog {
             instanceFollowRedirects = false
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+            YouTubePlayback.clientHeaders().forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
             setRequestProperty("Origin", origin)
+            setRequestProperty("Referer", "$origin/")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             setRequestProperty("X-YouTube-Client-Name", "67")
-            setRequestProperty("X-YouTube-Client-Version", clientVersion)
+            setRequestProperty("X-YouTube-Client-Version", version)
         }
         try {
             body.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX")
-                .put("clientVersion", clientVersion).put("hl", "en").put("gl", "US")))
+                .put("clientVersion", version).put("hl", "en").put("gl", "US")))
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
             if (connection.responseCode != 200) throw IOException("YouTube Music devolvió HTTP ${connection.responseCode}.")
             val text = connection.inputStream.bufferedReader().use { reader ->
