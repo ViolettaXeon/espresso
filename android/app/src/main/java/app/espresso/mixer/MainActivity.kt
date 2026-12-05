@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,11 +32,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -143,14 +148,10 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
         bottomBar = {
             if (!fullPlayer && !settings && !updatePage) Column {
                 library.current?.let { MiniPlayer(it, library, onOpen = { fullPlayer = true }) }
-                NavigationBar {
-                    Section.entries.forEach { item ->
-                        NavigationBarItem(selected = section == item, onClick = {
-                            section = item
-                            playlistId = null
-                            collections.clear()
-                        }, icon = { Icon(item.icon, null) }, label = { Text(item.label) })
-                    }
+                FloatingNavigation(section) { item ->
+                    section = item
+                    playlistId = null
+                    collections.clear()
                 }
             }
         }
@@ -194,6 +195,47 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
                 enabled = name.isNotBlank()) { Text("Crear") } },
             dismissButton = { TextButton(onClick = { newPlaylist = false }) { Text("Cancelar") } }
         )
+    }
+}
+
+@Composable
+private fun FloatingNavigation(selected: Section, navigate: (Section) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 8.dp) {
+            Row(Modifier.padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                listOf(Section.Home, Section.Library).forEach { item ->
+                    val active = selected == item
+                    Row(
+                        Modifier.height(48.dp).clip(CircleShape)
+                            .background(if (active) colors.secondaryContainer else Color.Transparent)
+                            .selectable(selected = active, role = Role.Tab, onClick = { navigate(item) })
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
+                        if (active) Icon(item.icon, null, Modifier.size(20.dp), tint = tint)
+                        Text(item.label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                }
+            }
+        }
+        val searching = selected == Section.Search
+        Surface(shape = CircleShape, shadowElevation = 8.dp,
+            color = if (searching) colors.secondaryContainer else colors.surfaceContainerHigh) {
+            Box(Modifier.size(58.dp)
+                .selectable(selected = searching, role = Role.Tab, onClick = { navigate(Section.Search) }),
+                contentAlignment = Alignment.Center) {
+                Icon(Section.Search.icon, Section.Search.label,
+                    tint = if (searching) colors.onSecondaryContainer else colors.onSurface)
+            }
+        }
     }
 }
 
