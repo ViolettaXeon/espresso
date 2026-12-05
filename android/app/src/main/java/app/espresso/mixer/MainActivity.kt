@@ -71,8 +71,8 @@ private fun EspressoTheme(content: @Composable () -> Unit) {
 
 private enum class Section(val label: String, val icon: ImageVector) {
     Home("Inicio", Icons.Rounded.Home),
-    Library("Biblioteca", Icons.Rounded.LibraryMusic),
-    Search("Buscar", Icons.Rounded.Search)
+    Search("Buscar", Icons.Rounded.Search),
+    Library("Biblioteca", Icons.Rounded.LibraryMusic)
 }
 
 @Composable
@@ -164,7 +164,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
                     openMusic, external, library::downloadOnline, page)
-                section == Section.Home -> HomePage(library, import, { section = Section.Library }, openMusic, page)
+                section == Section.Home -> HomePage(library, openMusic, external, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
                 else -> SearchPage(library, openMusic, external, page)
@@ -206,36 +206,11 @@ private fun PageHeader(title: String, subtitle: String? = null) {
 }
 
 @Composable
-private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Unit, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
+private fun HomePage(library: Library, openMusic: (MusicEntry) -> Unit, external: (MusicEntry) -> Unit, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            val colors = MaterialTheme.colorScheme
-            Surface(shape = RoundedCornerShape(32.dp), color = colors.primaryContainer) {
-                Box(Modifier.fillMaxWidth()) {
-                    Canvas(Modifier.matchParentSize()) {
-                        val unit = size.minDimension
-                        val center = Offset(size.width * .87f, size.height * .4f)
-                        for (ring in 1..7) drawCircle(colors.primary.copy(alpha = .12f),
-                            unit * (.12f + ring * .06f), center,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                        drawCircle(colors.primary.copy(alpha = .24f), unit * .12f, center)
-                    }
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Tu música", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        Text(if (library.tracks.isEmpty()) "Importa archivos para empezar." else
-                            "${library.tracks.size} canciones en tu biblioteca")
-                        Button(onClick = if (library.tracks.isEmpty()) import else openLibrary) {
-                            Icon(if (library.tracks.isEmpty()) Icons.Rounded.Add else Icons.Rounded.LibraryMusic, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (library.tracks.isEmpty()) "Importar audio" else "Abrir biblioteca")
-                        }
-                    }
-                }
-            }
-        }
         discoveryShelves(library.discovery, library.discoveryLoading, library.discoveryError,
-            { library.loadDiscovery(retry = true) }, openMusic)
+            { library.loadDiscovery(retry = true) }, openMusic, external, library::downloadOnline)
         if (library.tracks.isNotEmpty()) {
             item {
                 FilledTonalButton(onClick = { library.play(library.tracks, library.tracks.indices.random(), shuffled = true) }) {

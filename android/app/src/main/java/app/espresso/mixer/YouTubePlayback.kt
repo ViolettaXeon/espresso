@@ -140,21 +140,22 @@ internal object YouTubePlayback {
         val url = item.url.toHttpUrlOrNull() ?: return null
         val title = item.name?.take(500).orEmpty()
         if (title.isBlank()) return null
+        val artwork = item.thumbnails.firstOrNull { it.url.startsWith("https://") }?.url
         return when (item) {
             is StreamInfoItem -> {
                 val id = url.queryParameter("v") ?: url.pathSegments.lastOrNull().orEmpty()
                 if (!videoId.matches(id)) return null
-                MusicEntry(id, title, item.uploaderName.orEmpty(), if (kind == MusicKind.Video) kind else MusicKind.Song)
+                MusicEntry(id, title, item.uploaderName.orEmpty(), if (kind == MusicKind.Video) kind else MusicKind.Song, artwork)
             }
             is PlaylistInfoItem -> {
                 val id = url.queryParameter("list") ?: return null
                 if (!listId.matches(id)) return null
-                MusicEntry("VL$id", title, item.uploaderName.orEmpty(), if (kind == MusicKind.Album) kind else MusicKind.Playlist)
+                MusicEntry("VL$id", title, item.uploaderName.orEmpty(), if (kind == MusicKind.Album) kind else MusicKind.Playlist, artwork)
             }
             is ChannelInfoItem -> {
                 val id = url.pathSegments.lastOrNull().orEmpty()
                 if (!channelId.matches(id)) return null
-                MusicEntry(id, title, "", MusicKind.Artist)
+                MusicEntry(id, title, "", MusicKind.Artist, artwork)
             }
             else -> null
         }

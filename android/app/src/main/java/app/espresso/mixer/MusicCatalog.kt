@@ -21,7 +21,7 @@ internal enum class MusicKind(val label: String, val filter: String? = null) {
     Playlist("Playlists", "EgWKAQIoAWoKEAkQChAFEAMQBA==")
 }
 
-internal data class MusicEntry(val id: String, val title: String, val subtitle: String, val kind: MusicKind) {
+internal data class MusicEntry(val id: String, val title: String, val subtitle: String, val kind: MusicKind, val artwork: String? = null) {
     val link: String
         get() = when (kind) {
             MusicKind.Playlist -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
@@ -114,7 +114,9 @@ internal object MusicCatalog {
             try { search("music mixes", MusicKind.Playlist).take(24) }
             catch (_: IOException) { emptyList() }
         }
-        Discovery(quick, mixes.take(24), community, charts.await(), rows(recent.await(), MusicKind.Video).take(24))
+        val trending = charts.await()
+        val songs = mixes.ifEmpty { trending.filter(MusicEntry::playable) }
+        Discovery(quick, songs.take(24), community, trending, rows(recent.await(), MusicKind.Video).take(24))
     }
 
     private suspend fun loadShelf(id: String, worldwide: Boolean = false): JSONObject? = try {
@@ -198,7 +200,14 @@ internal object MusicCatalog {
             MusicKind.Artist -> browse?.takeIf { it.startsWith("UC") }
             else -> track
         } ?: return null
-        return MusicEntry(id, name, subtitle.label().take(500), kind)
+        val artwork = row.optJSONObject("thumbnail").find("thumbnails")
+            .filterIsInstance<JSONArray>().firstOrNull()?.let { thumbnails ->
+                (0 until thumbnails.length()).asSequence().mapNotNull(thumbnails::optJSONObject)
+                    .filter { it.optString("url").startsWith("https://") }
+                    .minByOrNull { kotlin.math.abs(it.optInt("width", 240) - 240) }
+                    ?.optString("url")
+            }
+        return MusicEntry(id, name, subtitle.label().take(500), kind, artwork)
     }
 
     private fun Any?.obj() = this as? JSONObject

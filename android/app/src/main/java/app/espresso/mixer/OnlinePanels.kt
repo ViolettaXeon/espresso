@@ -6,8 +6,6 @@ import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -38,48 +37,6 @@ internal fun rememberOpenMusic(showError: () -> Unit): (MusicEntry) -> Unit {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.link)))
         } catch (_: ActivityNotFoundException) {
             showError()
-        }
-    }
-}
-
-internal fun LazyListScope.discoveryShelves(
-    discovery: Discovery?, loading: Boolean, error: String?, retry: () -> Unit, open: (MusicEntry) -> Unit
-) {
-    if (loading && discovery == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-    if (error != null) item {
-        Text(error)
-        TextButton(onClick = retry) { Text("Reintentar") }
-    }
-    if (discovery == null) return
-    val shelves = listOf("Accesos rápidos" to discovery.quick, "Mixes de canciones" to discovery.mixes,
-        "Playlists populares de la comunidad" to discovery.community, "Tendencias mundiales" to discovery.trending,
-        "Videos musicales nuevos" to discovery.recent)
-    for ((title, entries) in shelves) if (entries.isNotEmpty()) {
-        item(key = title) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (title == "Accesos rápidos" && discovery.trending.isNotEmpty()) {
-                        item {
-                            FilledTonalIconButton(onClick = { open(discovery.trending.random()) },
-                                modifier = Modifier.size(60.dp)) {
-                                Icon(Icons.Rounded.Casino, "Abrir una tendencia al azar")
-                            }
-                        }
-                    }
-                    items(entries, key = MusicEntry::id) { entry ->
-                        Surface(onClick = { open(entry) }, color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(22.dp), modifier = Modifier.width(166.dp)) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon(if (entry.playable) Icons.Rounded.MusicNote else Icons.Rounded.LibraryMusic, null)
-                                Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                                Text(entry.subtitle.ifBlank { entry.kind.label }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -177,13 +134,14 @@ internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicE
 }
 
 @Composable
-private fun OnlineRow(entry: MusicEntry, external: (MusicEntry) -> Unit,
-    download: (MusicEntry) -> Unit, open: () -> Unit) {
+internal fun OnlineRow(entry: MusicEntry, external: (MusicEntry) -> Unit,
+    download: (MusicEntry) -> Unit, compact: Boolean = false, open: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Surface(onClick = open, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+    Surface(onClick = open, color = if (compact) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(if (compact) 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(if (entry.playable) Icons.Rounded.MusicNote else Icons.Rounded.LibraryMusic, null)
+            MusicArtwork(entry, Modifier.size(48.dp))
             Column(Modifier.weight(1f)) {
                 Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(entry.subtitle.ifBlank { entry.kind.label }, style = MaterialTheme.typography.bodySmall,
