@@ -32,8 +32,10 @@ jobs:
           ESPRESSO_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ESPRESSO_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ESPRESSO_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          GITHUB_REPO: ViolettaXeon/espresso
-          RELEASE_GITHUB_REPO: ViolettaXeon/espresso
+          GITHUB_OWNER: ViolettaXeon
+          GITHUB_REPO: espresso
+          RELEASE_GITHUB_OWNER: ViolettaXeon
+          RELEASE_GITHUB_REPO: espresso
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64"
@@ -42,7 +44,6 @@ jobs:
           trap 'rm -f -- "$ESPRESSO_SIGNING_STORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ESPRESSO_SIGNING_STORE_FILE"
           unset KEYSTORE_BASE64
-          python scripts/generate_translation_contributors.py
           bash gradlew --no-daemon :app:assembleGmsMobileUniversalRelease
           cp "$(find app/build/outputs/apk -name 'app-gms-mobile-universal-release.apk' -print -quit)" "$RUNNER_TEMP/Espresso-midnightly-12-android.apk"
           sdk_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -n 1)"
