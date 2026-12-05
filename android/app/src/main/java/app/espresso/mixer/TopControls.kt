@@ -33,15 +33,16 @@ internal fun CollectionControls(close: () -> Unit, content: @Composable RowScope
 
 @Composable
 internal fun DownloadControl(library: Library, open: () -> Unit) {
+    if (!library.downloadingOnline) return
     val downloading = library.audioDownloads.firstOrNull { it.state == DownloadState.Downloading }
     IconButton(onClick = open) {
         Box(contentAlignment = Alignment.Center) {
             val modifier = Modifier.size(35.dp)
             val progress = downloading?.progress
-            if (downloading != null && progress == null) {
+            if (progress == null) {
                 CircularProgressIndicator(modifier, strokeWidth = 2.dp)
             } else {
-                CircularProgressIndicator(progress = { progress ?: 0f }, modifier = modifier, strokeWidth = 2.dp,
+                CircularProgressIndicator(progress = { progress }, modifier = modifier, strokeWidth = 2.dp,
                     trackColor = MaterialTheme.colorScheme.outlineVariant)
             }
             Icon(Icons.Rounded.Download, "Descargas", Modifier.size(21.dp))

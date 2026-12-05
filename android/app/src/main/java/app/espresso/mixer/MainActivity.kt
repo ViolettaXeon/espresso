@@ -188,75 +188,82 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            if (!fullPlayer && !showDownloads && !showHistory && !settings && !updatePage && playlist == null && collection == null) {
-                val showWordmark = section == Section.Home
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp),
-                    horizontalArrangement = if (showWordmark) Arrangement.SpaceBetween else Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (showWordmark) {
-                        Image(
-                            painter = painterResource(R.drawable.espresso_wordmark),
-                            contentDescription = "Espresso",
-                            modifier = Modifier.width(148.dp).aspectRatio(1672f / 941f).semantics { heading() }
-                        )
+    var miniArtwork by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (!showDownloads && !showHistory && !settings && !updatePage && playlist == null && collection == null) {
+                    val showWordmark = section == Section.Home
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp),
+                        horizontalArrangement = if (showWordmark) Arrangement.SpaceBetween else Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (showWordmark) {
+                            Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Image(
+                                    painter = painterResource(R.drawable.espresso_wordmark),
+                                    contentDescription = "Espresso",
+                                    modifier = Modifier.widthIn(max = 148.dp).fillMaxWidth()
+                                        .aspectRatio(1672f / 941f).semantics { heading() }
+                                )
+                            }
+                        }
+                        if (section == Section.Library) {
+                            Text("Biblioteca", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TopControlCapsule {
+                            IconButton(onClick = { showHistory = true }) { Icon(Icons.Rounded.History, "Historial") }
+                            IconButton(onClick = {}, enabled = false) { Icon(Icons.Rounded.Groups, "Together") }
+                            DownloadControl(library) { showDownloads = true }
+                            AccountControl { accountMenu = true }
+                        }
                     }
-                    if (section == Section.Library) {
-                        Text("Biblioteca", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold)
-                    }
-                    TopControlCapsule {
-                        IconButton(onClick = { showHistory = true }) { Icon(Icons.Rounded.History, "Historial") }
-                        DownloadControl(library) { showDownloads = true }
-                        AccountControl { accountMenu = true }
+                }
+            },
+            bottomBar = {
+                if (!showHistory && !settings && !updatePage) Column {
+                    library.current?.let { MiniPlayer(it, library, { bounds -> miniArtwork = bounds }, onOpen = { fullPlayer = true }) }
+                    FloatingNavigation(section) { item ->
+                        showDownloads = false
+                        section = item
+                        playlistId = null
+                        collections.clear()
                     }
                 }
             }
-        },
-        bottomBar = {
-            if (!fullPlayer && !showHistory && !settings && !updatePage) Column {
-                library.current?.let { MiniPlayer(it, library, onOpen = { fullPlayer = true }) }
-                FloatingNavigation(section) { item ->
-                    showDownloads = false
-                    section = item
-                    playlistId = null
-                    collections.clear()
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
+                when {
+                    showDownloads -> DownloadScreen(library, { showDownloads = false }, page)
+                    showHistory -> HistoryPage(library, { showHistory = false }, page)
+                    updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
+                    canvasPage -> CanvasSettings(canvas, { canvasPage = false }, page)
+                    permissionsPage -> PermissionsScreen({ permissionsPage = false }, page)
+                    iconsPage -> LauncherIconsScreen(appearance, { iconsPage = false }, page)
+                    appearancePage -> AppearanceScreen(appearance, supports90Hz, { iconsPage = true },
+                        { appearancePage = false }, page)
+                    settings -> SettingsScreen({ updatePage = true }, { canvasPage = true },
+                        { permissionsPage = true }, { appearancePage = true }, { settings = false }, page)
+                    playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, { showDownloads = true }, page)
+                    collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
+                        openMusic, external, library::downloadOnline, { entries ->
+                            library.enqueueDownloads(entries)
+                            showDownloads = true
+                        }, library::playOnlineCollection, page,
+                        downloadControl = { DownloadControl(library) { showDownloads = true } })
+                    section == Section.Home -> HomePage(library, openMusic, external, page)
+                    section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
+                        { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
+                    else -> OnlineSearch(openMusic, external, library::downloadOnline,
+                        library.discovery?.quick.orEmpty(), page)
                 }
-            }
-        }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
-            when {
-                fullPlayer -> PlayerPage(library, canvas, { fullPlayer = false }, page)
-                showDownloads -> DownloadScreen(library, { showDownloads = false }, page)
-                showHistory -> HistoryPage(library, { showHistory = false }, page)
-                updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
-                canvasPage -> CanvasSettings(canvas, { canvasPage = false }, page)
-                permissionsPage -> PermissionsScreen({ permissionsPage = false }, page)
-                iconsPage -> LauncherIconsScreen(appearance, { iconsPage = false }, page)
-                appearancePage -> AppearanceScreen(appearance, supports90Hz, { iconsPage = true },
-                    { appearancePage = false }, page)
-                settings -> SettingsScreen({ updatePage = true }, { canvasPage = true },
-                    { permissionsPage = true }, { appearancePage = true }, { settings = false }, page)
-                playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, { showDownloads = true }, page)
-                collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
-                    openMusic, external, library::downloadOnline, { entries ->
-                        library.enqueueDownloads(entries)
-                        showDownloads = true
-                    }, library::playOnlineCollection, page,
-                    downloadControl = { DownloadControl(library) { showDownloads = true } })
-                section == Section.Home -> HomePage(library, openMusic, external, page)
-                section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
-                    { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
-                else -> OnlineSearch(openMusic, external, library::downloadOnline,
-                    library.discovery?.quick.orEmpty(), page)
-            }
-            if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
 
+            }
         }
+        PlayerOverlay(fullPlayer, library, canvas, miniArtwork, { fullPlayer = false })
     }
     updates.offeredRelease?.let { UpdateOffer(updates, it) }
     if (!updatePage && updates.active && updates.progress != null) {

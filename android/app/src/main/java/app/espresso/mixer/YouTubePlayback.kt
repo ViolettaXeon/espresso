@@ -98,6 +98,28 @@ internal object YouTubePlayback {
         OnlineAudio(audio.content, requireNotNull(audio.format).mimeType)
     }
 
+    suspend fun bufferForPlayback(cache: File, id: String): File = withContext(Dispatchers.IO) {
+        require(videoId.matches(id))
+        val folder = File(cache, "online-playback")
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No se pudo preparar la caché.")
+        val target = File(folder, "$id.audio")
+        if (target.isFile && target.length() > 0) {
+            target.setLastModified(System.currentTimeMillis())
+            return@withContext target
+        }
+        val stream = resolve(id)
+        download(stream, target) { _, _ -> }
+        val clips = folder.listFiles { file -> file.extension == "audio" }.orEmpty()
+        var size = clips.sumOf(File::length)
+        for (clip in clips.sortedBy(File::lastModified)) {
+            if (size <= 160L * 1024 * 1024) break
+            if (clip == target) continue
+            val bytes = clip.length()
+            if (clip.delete()) size -= bytes
+        }
+        target
+    }
+
     suspend fun download(audio: OnlineAudio, target: File, progress: suspend (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val pending = File.createTempFile("audio-", ".part", target.parentFile)
         try {

@@ -253,7 +253,7 @@ internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicE
         if (album) item {
             val colors = MaterialTheme.colorScheme
             Box(Modifier.fillMaxWidth().heightIn(max = 520.dp).aspectRatio(1.05f)) {
-                MusicArtwork(entry, Modifier.matchParentSize(), rounded = false)
+                MusicArtwork(entry, Modifier.matchParentSize(), rounded = false, highResolution = true)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0.16f to Color.Transparent, 1f to colors.surface
                 )))

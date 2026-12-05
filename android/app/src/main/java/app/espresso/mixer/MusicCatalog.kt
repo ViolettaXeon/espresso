@@ -100,19 +100,52 @@ internal object MusicCatalog {
         val items = mutableListOf<MusicEntry>()
         val seen = mutableSetOf<String>()
         var token: String? = null
+        var browseId = entry.id
         repeat(10) {
             val body = JSONObject()
-            if (token == null) body.put("browseId", entry.id) else body.put("continuation", token)
+            if (token == null) body.put("browseId", browseId) else body.put("continuation", token)
             val root = request("browse", body)
             val kind = if (entry.kind == MusicKind.Artist) MusicKind.All else MusicKind.Song
             val pageRoot = if (entry.kind == MusicKind.Album) albumTrackShelf(root) else root
-            items += rows(pageRoot, kind).filter { it.id != entry.id && it.kind != MusicKind.Video }
+            val page = if (entry.kind == MusicKind.Album) albumRows(pageRoot)
+                else rows(pageRoot, kind).filter { it.id != entry.id && it.kind != MusicKind.Video }
+            if (entry.kind == MusicKind.Album && browseId != entry.id && token == null && page.isNotEmpty()) items.clear()
+            items += page
+            if (entry.kind == MusicKind.Album && page.size <= 1 && browseId == entry.id && token == null) {
+                val playlist = albumPlaylistId(root)
+                if (playlist != null && playlist != browseId) {
+                    browseId = playlist
+                    token = null
+                    return@repeat
+                }
+            }
             token = pageRoot.find("nextContinuationData").firstOrNull().obj()?.optString("continuation")
                 ?.takeIf { it.isNotBlank() }
                 ?: pageRoot.find("continuationCommand").firstOrNull().obj()?.optString("token")?.takeIf { it.isNotBlank() }
             if (token == null || !seen.add(token.orEmpty())) return items.distinctBy(MusicEntry::id)
         }
         return items.distinctBy(MusicEntry::id)
+    }
+
+    private fun albumPlaylistId(root: JSONObject): String? =
+        (root.find("watchPlaylistEndpoint").mapNotNull { it.obj()?.optString("playlistId") } +
+            root.find("watchEndpoint").mapNotNull { it.obj()?.optString("playlistId") } +
+            root.find("browseEndpoint").mapNotNull { it.obj()?.optString("browseId") })
+            .map { it.removePrefix("VL") }
+            .firstOrNull { it.startsWith("OLAK5uy_") && collectionPattern.matches("VL$it") }
+            ?.let { "VL$it" }
+
+    private fun albumRows(shelf: JSONObject?): List<MusicEntry> {
+        val contents = shelf?.optJSONArray("contents") ?: shelf?.optJSONArray("continuationItems")
+            ?: return emptyList()
+        return (0 until contents.length()).mapNotNull { index ->
+            val row = contents.optJSONObject(index)?.optJSONObject("musicResponsiveListItemRenderer")
+                ?: return@mapNotNull null
+            // Use the album's registered item ID. Overlay endpoints can refer to a companion video.
+            val registered = row.optJSONObject("playlistItemData")?.optString("videoId")
+                ?.takeIf(idPattern::matches)
+            parse(row, MusicKind.Song, albumItemId = registered)
+        }
     }
 
     private fun albumTrackShelf(root: JSONObject): JSONObject? {
@@ -204,7 +237,7 @@ internal object MusicCatalog {
         (root.find("musicResponsiveListItemRenderer") + root.find("musicTwoRowItemRenderer"))
             .mapNotNull { parse(it.obj(), kind) }.distinctBy(MusicEntry::id).take(100).toList()
 
-    private fun parse(row: JSONObject?, wanted: MusicKind): MusicEntry? {
+    private fun parse(row: JSONObject?, wanted: MusicKind, albumItemId: String? = null): MusicEntry? {
         if (row == null) return null
         val columns = row.optJSONArray("flexColumns")
         val title = columns?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
@@ -228,7 +261,7 @@ internal object MusicCatalog {
             .mapNotNull { it.find("musicVideoType").firstOrNull() as? String }
             .firstOrNull { it in audioTypes || it in videoTypes }
         val isVideo = videoType in videoTypes
-        if (track != null && (wanted == MusicKind.Song && isVideo ||
+        if (track != null && (wanted == MusicKind.Song && isVideo && albumItemId == null ||
                 wanted == MusicKind.Video && videoType in audioTypes)) return null
         val kind = when {
             wanted != MusicKind.All -> wanted
@@ -248,7 +281,7 @@ internal object MusicCatalog {
             .filterIsInstance<JSONArray>().firstOrNull()?.let { thumbnails ->
                 (0 until thumbnails.length()).asSequence().mapNotNull(thumbnails::optJSONObject)
                     .filter { it.optString("url").startsWith("https://") || it.optString("url").startsWith("//") }
-                    .minByOrNull { kotlin.math.abs(it.optInt("width", 240) - 240) }
+                    .minByOrNull { kotlin.math.abs(it.optInt("width", 240) - if (kind == MusicKind.Album) 900 else 480) }
                     ?.optString("url")?.let { if (it.startsWith("//")) "https:$it" else it }
             }
         val duration = row.optJSONArray("fixedColumns")?.optJSONObject(0)

@@ -51,13 +51,18 @@ data class PlayHistory(val track: Track, val times: Int)
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
     private val context = application
     private val preferences = context.getSharedPreferences("library", 0)
+    private val streamFallbacks = java.util.concurrent.ConcurrentHashMap<String, File>()
+    private var streamRecovery: Job? = null
+    private var recoveringTrack: String? = null
     private val casualPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(
             DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Network.client))
         ) { request ->
             val id = request.uri.takeIf { it.scheme == "espresso-youtube" }?.lastPathSegment
             if (id == null) request else try {
-                request.withUri(Uri.parse(runBlocking { YouTubePlayback.resolve(id).url }))
+                val cached = streamFallbacks[id]?.takeIf(File::isFile)
+                request.withUri(if (cached != null) Uri.fromFile(cached)
+                    else Uri.parse(runBlocking { YouTubePlayback.resolve(id).url }))
             } catch (error: Exception) {
                 throw java.io.IOException("No se pudo resolver el audio de YouTube Music.", error)
             }
@@ -483,6 +488,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     }
 
     private fun startQueue(queue: List<Track>, index: Int, shuffled: Boolean) {
+        streamRecovery?.cancel()
+        recoveringTrack = null
         stopMixPreview()
         stopMixedPlaylist()
         this.queue = queue
@@ -608,6 +615,35 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         if (player.isPlaying) rememberPlayback()
     }
     override fun onPlayerError(error: PlaybackException) {
+        val track = current
+        val id = track?.uri?.takeIf { it.startsWith("espresso-youtube:///") }?.substringAfterLast('/')
+        if (player === casualPlayer && id != null && streamFallbacks[id]?.isFile != true) {
+            if (recoveringTrack == id) return
+            streamRecovery?.cancel()
+            recoveringTrack = id
+            val index = player.currentMediaItemIndex
+            val position = player.currentPosition
+            val resume = player.playWhenReady
+            streamRecovery = viewModelScope.launch {
+                try {
+                    val file = YouTubePlayback.bufferForPlayback(context.cacheDir, id)
+                    streamFallbacks[id] = file
+                    if (player === casualPlayer && current?.uri == track?.uri && player.currentMediaItemIndex == index) {
+                        player.seekTo(index, position)
+                        player.prepare()
+                        player.playWhenReady = resume
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (current?.uri == track?.uri) message = Network.failureMessage(failure, "YouTube Music")
+                        ?: "No se pudo reproducir esta canción en línea. Inténtalo de nuevo."
+                } finally {
+                    if (recoveringTrack == id) recoveringTrack = null
+                }
+            }
+            return
+        }
         message = Network.failureMessage(error, "YouTube Music")
             ?: "No se pudo reproducir el archivo. Comprueba que siga disponible."
     }

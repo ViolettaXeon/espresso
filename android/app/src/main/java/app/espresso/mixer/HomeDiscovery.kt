@@ -170,12 +170,23 @@ private fun CoverTile(entry: MusicEntry, modifier: Modifier, open: () -> Unit) {
     }
 }
 
+internal fun largeArtwork(url: String?): String? {
+    if (url == null) return null
+    val host = android.net.Uri.parse(url).host ?: return url
+    if (!(host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com"))) return url
+    return url.replace(Regex("=w[0-9]+-h[0-9]+"), "=w1024-h1024")
+        .replace(Regex("=s[0-9]+(?=-|$)"), "=s1024")
+}
+
 @Composable
 internal fun MusicArtwork(entry: MusicEntry, modifier: Modifier, rounded: Boolean = true,
-    collectionTracks: List<MusicEntry>? = null) {
+    collectionTracks: List<MusicEntry>? = null, highResolution: Boolean = false) {
     val frame = if (rounded) modifier.clip(RoundedCornerShape(12.dp)) else modifier
     val fallback = if (entry.playable) "https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg" else null
-    var source by remember(entry.id, entry.artwork) { mutableStateOf(entry.artwork ?: fallback) }
+    val original = entry.artwork
+    var source by remember(entry.id, original, highResolution) {
+        mutableStateOf((if (highResolution) largeArtwork(original) else original) ?: fallback)
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val loader = remember(context.applicationContext) { ArtworkLoader.get(context.applicationContext) }
     val covers by produceState(emptyList<MusicEntry>(), entry.id, source, collectionTracks) {
@@ -193,7 +204,13 @@ internal fun MusicArtwork(entry: MusicEntry, modifier: Modifier, rounded: Boolea
         val cover = source
         when {
             cover != null -> AsyncImage(cover, null, imageLoader = loader, modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop, onError = { source = fallback.takeUnless { it == cover } })
+                contentScale = ContentScale.Crop, onError = {
+                    source = when (cover) {
+                        fallback -> null
+                        original -> fallback
+                        else -> original ?: fallback
+                    }
+                })
             covers.size == 4 -> Column(Modifier.matchParentSize()) {
                 covers.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth().weight(1f)) {

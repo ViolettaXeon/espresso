@@ -1,0 +1,56 @@
+name: Reemplazar APK de Midnightly 101
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/android-release.yml
+    secrets: inherit
+  replace:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: Espresso-Android-release
+          path: fresh
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+      - name: Verificar y publicar el APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=midnightly-101
+          name=Espresso-midnightly-101-android.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir previous
+          gh release download "$tag" --pattern "$name" --dir previous
+          old=previous/"$name"
+          fresh=fresh/"$name"
+          mv fresh/app-release.apk "$fresh"
+          printf '%s  %s\n' 40302d9e177f1e7ce0e7c0c6a26726fbd2e1f891ca554e0130fa198baf6f5099 "$old" | sha256sum -c -
+          signer() {
+            "$tools/apksigner" verify --print-certs "$1" | awk -F ': ' '/certificate SHA-256 digest/ {print $2}'
+          }
+          old_signer=$(signer "$old")
+          new_signer=$(signer "$fresh")
+          [[ -n "$old_signer" && "$new_signer" == "$old_signer" ]]
+          badging=$("$tools/aapt" dump badging "$fresh")
+          [[ "$badging" == *"package: name='app.espresso.mixer' versionCode='16' versionName='0.1.15'"* ]]
+          digest="sha256:$(sha256sum "$fresh" | cut -d' ' -f1)"
+          asset_digest() {
+            gh api "repos/$GH_REPO/releases/tags/$tag" --jq ".assets[] | select(.name == \"$name\") | .digest"
+          }
+          if ! gh release upload "$tag" "$fresh" --clobber || [[ "$(asset_digest)" != "$digest" ]]; then
+            gh release upload "$tag" "$old" --clobber
+            exit 1
+          fi
+          printf 'APK 0.1.15 publicado y verificado: %s\n' "$digest"
