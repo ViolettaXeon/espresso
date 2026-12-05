@@ -152,7 +152,7 @@ object DiscordImageResolver {
             }
 
             "appicon" -> {
-                "https://raw.githubusercontent.com/rukamori/ArchiveTune/main/fastlane/metadata/android/en-US/images/icon.png"
+                "https://raw.githubusercontent.com/ViolettaXeon/espresso/midnightly/android-archivetune/app/src/main/res/mipmap-xxxhdpi/ic_espresso.png"
             }
 
             "custom" -> {
