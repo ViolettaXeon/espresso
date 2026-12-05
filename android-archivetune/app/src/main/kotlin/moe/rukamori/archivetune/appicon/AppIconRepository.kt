@@ -142,7 +142,7 @@ class AppIconRepository
                         author = null,
                         githubAuthorUrl = null,
                         sourceUrl = null,
-                        previewDrawableResId = R.mipmap.ic_espresso,
+                        previewDrawableResId = R.drawable.espresso_icon_preview,
                         isDefault = true,
                     ),
                 )
