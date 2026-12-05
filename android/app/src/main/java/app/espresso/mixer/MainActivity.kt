@@ -123,8 +123,17 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             if (!fullPlayer && !settings && !updatePage) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.End) {
+                val showWordmark = section == Section.Home && playlist == null && collection == null
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp),
+                    horizontalArrangement = if (showWordmark) Arrangement.SpaceBetween else Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (showWordmark) {
+                        Image(
+                            painter = painterResource(R.drawable.espresso_wordmark),
+                            contentDescription = "Espresso",
+                            modifier = Modifier.width(148.dp).aspectRatio(1672f / 941f).semantics { heading() }
+                        )
+                    }
                     IconButton(onClick = { settings = true }) {
                         Icon(Icons.Rounded.Settings, "Configuración")
                     }
@@ -198,14 +207,8 @@ private fun PageHeader(title: String, subtitle: String? = null) {
 
 @Composable
 private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Unit, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
-    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Image(
-                painter = painterResource(R.drawable.espresso_wordmark),
-                contentDescription = "Espresso",
-                modifier = Modifier.width(180.dp).aspectRatio(1672f / 941f).semantics { heading() }
-            )
-        }
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             val colors = MaterialTheme.colorScheme
             Surface(shape = RoundedCornerShape(32.dp), color = colors.primaryContainer) {
@@ -231,7 +234,7 @@ private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Un
                 }
             }
         }
-        discoveryShelves(library.discovery, library.discoveryLoading, library.discoveryFailed,
+        discoveryShelves(library.discovery, library.discoveryLoading, library.discoveryError,
             { library.loadDiscovery(retry = true) }, openMusic)
         if (library.tracks.isNotEmpty()) {
             item {

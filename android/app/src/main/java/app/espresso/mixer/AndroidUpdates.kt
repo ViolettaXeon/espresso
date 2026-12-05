@@ -93,7 +93,7 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                status = Network.failureMessage(error, "GitHub") ?: "No se pudo comprobar o descargar la actualización. Inténtalo de nuevo."
+                status = Network.connectionMessage(app) ?: Network.failureMessage(error, "GitHub") ?: "No se pudo comprobar o descargar la actualización. Inténtalo de nuevo."
             } catch (_: Exception) {
                 status = "No se pudo comprobar la actualización."
             } finally {

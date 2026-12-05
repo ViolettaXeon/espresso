@@ -43,11 +43,11 @@ internal fun rememberOpenMusic(showError: () -> Unit): (MusicEntry) -> Unit {
 }
 
 internal fun LazyListScope.discoveryShelves(
-    discovery: Discovery?, loading: Boolean, failed: Boolean, retry: () -> Unit, open: (MusicEntry) -> Unit
+    discovery: Discovery?, loading: Boolean, error: String?, retry: () -> Unit, open: (MusicEntry) -> Unit
 ) {
     if (loading && discovery == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-    if (failed) item {
-        Text("YouTube Music no está disponible en este momento.")
+    if (error != null) item {
+        Text(error)
         TextButton(onClick = retry) { Text("Reintentar") }
     }
     if (discovery == null) return

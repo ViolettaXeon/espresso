@@ -81,7 +81,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         private set
     internal var discoveryLoading by mutableStateOf(false)
         private set
-    internal var discoveryFailed by mutableStateOf(false)
+    internal var discoveryError by mutableStateOf<String?>(null)
         private set
     private var lastDiscovery: Long? = null
 
@@ -90,16 +90,18 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         if (discoveryLoading || (!retry && lastDiscovery?.let { now - it < 2 * 60 * 60 * 1000L } == true)) return
         lastDiscovery = now
         discoveryLoading = true
-        discoveryFailed = false
+        discoveryError = null
         viewModelScope.launch {
             try {
                 val result = withTimeoutOrNull(30_000) { MusicCatalog.discover() }
-                discoveryFailed = result == null || result.empty
+                if (result == null || result.empty) discoveryError = Network.connectionMessage(context)
+                    ?: "YouTube Music no devolvió contenido. Inténtalo de nuevo."
                 if (result != null && !result.empty) discovery = result
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                discoveryFailed = true
+            } catch (error: Exception) {
+                discoveryError = Network.connectionMessage(context) ?: Network.failureMessage(error, "YouTube Music")
+                    ?: "No se pudo abrir YouTube Music. Inténtalo de nuevo."
             } finally {
                 discoveryLoading = false
             }
