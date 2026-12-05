@@ -98,7 +98,7 @@ internal object YouTubePlayback {
         OnlineAudio(audio.content, requireNotNull(audio.format).mimeType)
     }
 
-    suspend fun download(audio: OnlineAudio, target: File, progress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(audio: OnlineAudio, target: File, progress: suspend (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val pending = File.createTempFile("audio-", ".part", target.parentFile)
         try {
             mediaHttp.newCall(okhttp3.Request.Builder().url(audio.url).build()).execute().use { response ->

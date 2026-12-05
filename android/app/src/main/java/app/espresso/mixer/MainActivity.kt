@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -122,6 +123,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var accountMenu by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -135,6 +137,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             fullPlayer = false
             accountMenu = false
             showHistory = false
+            showDownloads = false
             settings = true
             canvasPage = false
             permissionsPage = false
@@ -168,9 +171,10 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             delay(2 * 60 * 60 * 1000L)
         }
     }
-    BackHandler(fullPlayer || showHistory || settings || canvasPage || updatePage || playlist != null || collection != null || section != Section.Home) {
+    BackHandler(fullPlayer || showDownloads || showHistory || settings || canvasPage || updatePage || playlist != null || collection != null || section != Section.Home) {
         when {
             fullPlayer -> fullPlayer = false
+            showDownloads -> showDownloads = false
             showHistory -> showHistory = false
             updatePage -> updatePage = false
             canvasPage -> canvasPage = false
@@ -187,7 +191,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (!fullPlayer && !showHistory && !settings && !updatePage && playlist == null && collection == null) {
+            if (!fullPlayer && !showDownloads && !showHistory && !settings && !updatePage && playlist == null && collection == null) {
                 val showWordmark = section == Section.Home
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp),
                     horizontalArrangement = if (showWordmark) Arrangement.SpaceBetween else Arrangement.End,
@@ -203,12 +207,10 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
                         Text("Biblioteca", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
                     }
-                    Row {
+                    TopControlCapsule {
                         IconButton(onClick = { showHistory = true }) { Icon(Icons.Rounded.History, "Historial") }
-                        IconButton(onClick = {}, enabled = false) { Icon(Icons.Rounded.Groups, "Together") }
-                        IconButton(onClick = { accountMenu = true }) {
-                            Icon(Icons.Rounded.AccountCircle, "Menú de cuenta")
-                        }
+                        DownloadControl(library) { showDownloads = true }
+                        AccountControl { accountMenu = true }
                     }
                 }
             }
@@ -217,6 +219,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             if (!fullPlayer && !showHistory && !settings && !updatePage) Column {
                 library.current?.let { MiniPlayer(it, library, onOpen = { fullPlayer = true }) }
                 FloatingNavigation(section) { item ->
+                    showDownloads = false
                     section = item
                     playlistId = null
                     collections.clear()
@@ -228,6 +231,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
             when {
                 fullPlayer -> PlayerPage(library, canvas, { fullPlayer = false }, page)
+                showDownloads -> DownloadScreen(library, { showDownloads = false }, page)
                 showHistory -> HistoryPage(library, { showHistory = false }, page)
                 updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
                 canvasPage -> CanvasSettings(canvas, { canvasPage = false }, page)
@@ -237,20 +241,21 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
                     { appearancePage = false }, page)
                 settings -> SettingsScreen({ updatePage = true }, { canvasPage = true },
                     { permissionsPage = true }, { appearancePage = true }, { settings = false }, page)
-                playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
+                playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, { showDownloads = true }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
-                    openMusic, external, library::downloadOnline, library::playOnlineCollection, page)
+                    openMusic, external, library::downloadOnline, { entries ->
+                        library.enqueueDownloads(entries)
+                        showDownloads = true
+                    }, library::playOnlineCollection, page,
+                    downloadControl = { DownloadControl(library) { showDownloads = true } })
                 section == Section.Home -> HomePage(library, openMusic, external, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
-                else -> OnlineSearch(openMusic, external, library::downloadOnline, page)
+                else -> OnlineSearch(openMusic, external, library::downloadOnline,
+                    library.discovery?.quick.orEmpty(), page)
             }
-            if (library.downloadingOnline || library.importing) {
-                val progress = library.downloadProgress
-                if (library.downloadingOnline && progress != null) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                } else LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
+            if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+
         }
     }
     updates.offeredRelease?.let { UpdateOffer(updates, it) }
@@ -359,7 +364,7 @@ private fun SearchField(value: String, change: (String) -> Unit, label: String) 
 private fun Track.matches(query: String) = title.contains(query, true) || artist.contains(query, true)
 
 @Composable
-private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit, modifier: Modifier) {
+private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit, openDownloads: () -> Unit, modifier: Modifier) {
     var query by rememberSaveable(playlist.id) { mutableStateOf("") }
     var alphabetical by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var editing by rememberSaveable(playlist.id) { mutableStateOf(false) }
@@ -376,21 +381,33 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
     var searching by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Opciones de la playlist") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Editar canciones") }, onClick = { menu = false; editing = true })
-                        DropdownMenuItem(text = { Text("Reproducir mezcla") }, enabled = original.size >= 2,
-                            onClick = { menu = false; library.playMixed(playlist, original) })
-                        DropdownMenuItem(text = { Text("Guardar proyecto .latte") }, enabled = !library.importing, onClick = {
-                            menu = false
-                            val name = playlist.title.map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("")
-                            saveProject.launch("$name.latte")
-                        })
+        stickyHeader {
+            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp)) {
+                Column {
+                    CollectionControls(back) {
+                        IconToggleButton(checked = searching, onCheckedChange = {
+                            searching = it
+                            if (!it) query = ""
+                        }) { Icon(Icons.Rounded.Search, "Buscar en la playlist") }
+                        IconToggleButton(checked = alphabetical, onCheckedChange = { alphabetical = it }) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, "Ordenar por título")
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Opciones de la playlist") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Editar canciones") }, onClick = { menu = false; editing = true })
+                                DropdownMenuItem(text = { Text("Reproducir mezcla") }, enabled = original.size >= 2,
+                                    onClick = { menu = false; library.playMixed(playlist, original) })
+                                DropdownMenuItem(text = { Text("Guardar proyecto .latte") }, enabled = !library.importing, onClick = {
+                                    menu = false
+                                    val name = playlist.title.map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("")
+                                    saveProject.launch("$name.latte")
+                                })
+                            }
+                        }
+                        DownloadControl(library, openDownloads)
                     }
+                    if (searching) SearchField(query, { query = it }, "Buscar en la playlist")
                 }
             }
         }
@@ -423,17 +440,6 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
                 }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(alphabetical, { alphabetical = !alphabetical },
-                    label = { Text(if (alphabetical) "Título (A–Z)" else "Orden de lista") })
-                FilledTonalIconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
-                    Icon(Icons.Rounded.Search, "Buscar en la playlist")
-                }
-            }
-        }
-        if (searching) item { SearchField(query, { query = it }, "Buscar en la playlist") }
         if (visible.isEmpty()) item { Text(if (queue.isEmpty()) "Agrega canciones de tu biblioteca." else "Sin coincidencias.") }
         items(visible, key = Track::uri) { track ->
             val editMix: (() -> Unit)? = if (track.uri in nextTrack) ({ mixing = track.uri }) else null

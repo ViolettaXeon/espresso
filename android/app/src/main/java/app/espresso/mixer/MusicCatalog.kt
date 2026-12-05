@@ -42,6 +42,8 @@ internal data class Discovery(val quick: List<MusicEntry>, val mixes: List<Music
 internal object MusicCatalog {
     private const val fallbackClientVersion = "1.20260707.12.00"
     private val durationPattern = Regex("(?:[0-9]+:)?[0-9]{1,2}:[0-9]{2}")
+    private val videoTypes = setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC", "MUSIC_VIDEO_TYPE_LIVE")
+    private val audioTypes = setOf("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_AUDIO")
     private val idPattern = Regex("[A-Za-z0-9_-]{11}")
     private val collectionPattern = Regex("(VL|MPRE|UC)[A-Za-z0-9_-]{2,128}")
 
@@ -53,6 +55,14 @@ internal object MusicCatalog {
             YouTubePlayback.search(query, kind)
                 .filter { (it.kind == MusicKind.Video) == (kind == MusicKind.Video) }
         }
+    }
+
+    suspend fun suggestions(query: String): List<String> {
+        if (query.length < 2) return emptyList()
+        val root = request("music/get_search_suggestions", JSONObject().put("input", query))
+        return root.find("searchSuggestionRenderer").mapNotNull {
+            it.obj()?.optJSONObject("suggestion").label().trim().takeIf(String::isNotEmpty)
+        }.distinct().take(8).toList()
     }
 
     suspend fun browse(entry: MusicEntry): List<MusicEntry> =
@@ -95,18 +105,28 @@ internal object MusicCatalog {
             if (token == null) body.put("browseId", entry.id) else body.put("continuation", token)
             val root = request("browse", body)
             val kind = if (entry.kind == MusicKind.Artist) MusicKind.All else MusicKind.Song
-            val page = if (entry.kind == MusicKind.Album && token == null) {
-                val shelf = (root.find("musicShelfRenderer") + root.find("musicPlaylistShelfRenderer"))
-                    .mapNotNull { it.obj() }.firstOrNull { it.optJSONArray("contents") != null }
-                rows(shelf ?: root, kind)
-            } else rows(root, kind)
-            items += page.filter { it.id != entry.id && it.kind != MusicKind.Video }
-            token = root.find("nextContinuationData").firstOrNull().obj()?.optString("continuation")
+            val pageRoot = if (entry.kind == MusicKind.Album) albumTrackShelf(root) else root
+            items += rows(pageRoot, kind).filter { it.id != entry.id && it.kind != MusicKind.Video }
+            token = pageRoot.find("nextContinuationData").firstOrNull().obj()?.optString("continuation")
                 ?.takeIf { it.isNotBlank() }
-                ?: root.find("continuationCommand").firstOrNull().obj()?.optString("token")?.takeIf { it.isNotBlank() }
+                ?: pageRoot.find("continuationCommand").firstOrNull().obj()?.optString("token")?.takeIf { it.isNotBlank() }
             if (token == null || !seen.add(token.orEmpty())) return items.distinctBy(MusicEntry::id)
         }
         return items.distinctBy(MusicEntry::id)
+    }
+
+    private fun albumTrackShelf(root: JSONObject): JSONObject? {
+        val trackShelves = sequenceOf("musicShelfRenderer", "musicPlaylistShelfRenderer", "musicShelfContinuation",
+            "musicPlaylistShelfContinuation", "appendContinuationItemsAction")
+            .flatMap { root.find(it) }.mapNotNull { it.obj() }.mapNotNull { shelf ->
+                val contents = shelf.optJSONArray("contents") ?: shelf.optJSONArray("continuationItems")
+                    ?: return@mapNotNull null
+                val trackCount = (0 until contents.length()).count {
+                    contents.optJSONObject(it)?.optJSONObject("musicResponsiveListItemRenderer") != null
+                }
+                (shelf to trackCount).takeIf { trackCount > 0 }
+            }
+        return trackShelves.maxByOrNull { it.second }?.first
     }
 
     suspend fun discover(): Discovery = supervisorScope {
@@ -203,12 +223,13 @@ internal object MusicCatalog {
             ?: endpoints.firstNotNullOfOrNull { endpoint ->
                 endpoint.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf(idPattern::matches)
             }
-        val videoType = endpoints.firstNotNullOfOrNull { endpoint ->
-            endpoint.optJSONObject("watchEndpoint")?.find("musicVideoType")?.firstOrNull() as? String
-        }
-        val isVideo = videoType != null && videoType !in setOf("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_AUDIO")
+        val videoType = endpoints.asSequence().mapNotNull { endpoint -> endpoint.optJSONObject("watchEndpoint") }
+            .filter { it.optString("videoId") == track }
+            .mapNotNull { it.find("musicVideoType").firstOrNull() as? String }
+            .firstOrNull { it in audioTypes || it in videoTypes }
+        val isVideo = videoType in videoTypes
         if (track != null && (wanted == MusicKind.Song && isVideo ||
-                wanted == MusicKind.Video && videoType != null && !isVideo)) return null
+                wanted == MusicKind.Video && videoType in audioTypes)) return null
         val kind = when {
             wanted != MusicKind.All -> wanted
             browse?.startsWith("VL") == true -> MusicKind.Playlist

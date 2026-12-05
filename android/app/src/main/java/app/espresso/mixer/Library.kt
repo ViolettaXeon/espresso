@@ -128,10 +128,11 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun notify(message: String) { this.message = message }
 
-    internal var downloadingOnline by mutableStateOf(false)
+    internal var audioDownloads by mutableStateOf<List<AudioDownload>>(emptyList())
         private set
-    internal var downloadProgress by mutableStateOf<Float?>(null)
-        private set
+    private var activeDownload: Job? = null
+    private var activeDownloadId: String? = null
+    internal val downloadingOnline get() = audioDownloads.any(AudioDownload::pending)
 
     internal fun playOnline(entry: MusicEntry) = playOnlineCollection(listOf(entry))
 
@@ -192,15 +193,40 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         }
     }
 
-    internal fun downloadOnline(entry: MusicEntry) {
-        if (!entry.playable || downloadingOnline) return
-        if (downloadedTrack(entry) != null) {
-            message = "La pista ya está en Biblioteca."
-            return
-        }
-        downloadingOnline = true
-        downloadProgress = null
-        viewModelScope.launch {
+    internal fun downloadOnline(entry: MusicEntry) = enqueueDownloads(listOf(entry))
+
+    internal fun enqueueDownloads(entries: List<MusicEntry>) {
+        val pending = audioDownloads.filter(AudioDownload::pending).map { it.entry.id }.toSet()
+        val requested = entries.distinctBy(MusicEntry::id)
+            .filter { it.playable && it.id !in pending && it.id != activeDownloadId && downloadedTrack(it) == null }
+        if (requested.isEmpty()) return
+        val ids = requested.map(MusicEntry::id).toSet()
+        audioDownloads = audioDownloads.filterNot { it.entry.id in ids } +
+            requested.map { AudioDownload(it, DownloadState.Queued) }
+        startDownload()
+    }
+
+    internal fun cancelDownload(id: String) {
+        val item = audioDownloads.firstOrNull { it.entry.id == id && it.pending } ?: return
+        updateDownload(id, DownloadState.Cancelled)
+        if (item.state == DownloadState.Downloading) activeDownload?.cancel()
+    }
+
+    internal fun cancelDownloads() {
+        audioDownloads = audioDownloads.map { if (it.pending) it.copy(state = DownloadState.Cancelled) else it }
+        activeDownload?.cancel()
+    }
+
+    private fun updateDownload(id: String, state: DownloadState, progress: Float? = null) {
+        audioDownloads = audioDownloads.map { if (it.entry.id == id) it.copy(state = state, progress = progress) else it }
+    }
+
+    private fun startDownload() {
+        if (activeDownload != null) return
+        val entry = audioDownloads.firstOrNull { it.state == DownloadState.Queued }?.entry ?: return
+        updateDownload(entry.id, DownloadState.Downloading)
+        activeDownloadId = entry.id
+        activeDownload = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val stream = YouTubePlayback.resolve(entry.id)
                 val extension = if (stream.mime == "audio/mp4") "m4a" else "webm"
@@ -208,21 +234,27 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 check(folder.isDirectory || folder.mkdirs())
                 val file = File(folder, "${entry.id}.$extension")
                 YouTubePlayback.download(stream, file) { done, total ->
-                    downloadProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                    withContext(Dispatchers.Main.immediate) {
+                        val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                        updateDownload(entry.id, DownloadState.Downloading, progress)
+                    }
                 }
                 tracks = tracks + Track(file.toURI().toString(), entry.title, entry.subtitle,
                     "${entry.title.take(100)}.$extension", entry.artwork)
                 save()
-                message = "Audio descargado en Biblioteca."
+                updateDownload(entry.id, DownloadState.Completed)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                message = "No se pudo descargar el audio completo de esta pista."
+                if (audioDownloads.any { it.entry.id == entry.id && it.state == DownloadState.Downloading })
+                    updateDownload(entry.id, DownloadState.Failed)
             } finally {
-                downloadingOnline = false
-                downloadProgress = null
+                activeDownload = null
+                activeDownloadId = null
+                if (viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true) startDownload()
             }
         }
+        activeDownload?.start()
     }
 
     private fun downloadedTrack(entry: MusicEntry): Track? {
