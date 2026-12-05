@@ -34,7 +34,7 @@ internal fun MixStudio(back: () -> Unit) {
         if (it != null && playlist != null) library.exportProject(playlist, it)
     }
     DisposableEffect(library) { onDispose { library.stopPlayback() } }
-    LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(LocalPlayerAwareWindowInsets),
+    LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
         contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             TextButton(onClick = back) { Text("Volver") }

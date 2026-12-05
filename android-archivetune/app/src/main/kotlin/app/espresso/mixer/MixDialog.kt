@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.espresso.mixer
 
 import androidx.compose.foundation.Canvas
@@ -54,7 +56,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         text = {
             Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${first.title} → ${second.title}")
+                Text("${first.title} → ${second.title}", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary)
                 if (analyzing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text("Analizando tempo…")
@@ -66,9 +69,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     Switch(checked = syncTempo, onCheckedChange = { syncTempo = it }, enabled = preview == null)
                     Text("Sincronizar tempos compatibles")
                 }
-                MixCurve.entries.forEach { option ->
-                    FilterChip(selected = curve == option, onClick = { curve = option }, enabled = preview == null,
-                        label = { Text(option.label) })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MixCurve.entries.forEach { option ->
+                        FilterChip(selected = curve == option, onClick = { curve = option },
+                            enabled = preview == null, label = { Text(option.label) })
+                    }
                 }
                 EffectSelector("Ecualización", MixEq.entries, eq, MixEq::label, preview == null) { eq = it }
                 EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, preview == null) { filter = it }
@@ -90,7 +95,10 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
             }
         },
         confirmButton = {
-            TextButton(onClick = { library.saveMix(playlist, first, second, settings); leave() }) { Text("Guardar") }
+            Button(shapes = ButtonDefaults.shapes(), onClick = {
+                library.saveMix(playlist, first, second, settings)
+                leave()
+            }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cerrar") } }
     )
