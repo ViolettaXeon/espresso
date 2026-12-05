@@ -48,7 +48,7 @@ internal fun LazyListScope.discoveryShelves(
     if (discovery == null) return
     val shelves = listOf("Accesos rápidos" to discovery.quick, "Mixes de canciones" to discovery.mixes,
         "Playlists populares de la comunidad" to discovery.community, "Tendencias mundiales" to discovery.trending,
-        "Videos musicales nuevos" to discovery.recent)
+        "Álbumes nuevos" to discovery.recent)
     for ((index, shelf) in shelves.withIndex()) {
         val (title, entries) = shelf
         if (entries.isEmpty() && (index != 0 || discovery.trending.isEmpty())) continue

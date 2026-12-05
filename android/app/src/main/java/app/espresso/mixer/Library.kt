@@ -135,12 +135,12 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     internal fun playOnline(entry: MusicEntry) = playOnlineCollection(listOf(entry))
 
-    internal fun playOnlineCollection(entries: List<MusicEntry>, shuffled: Boolean = false) {
+    internal fun playOnlineCollection(entries: List<MusicEntry>, shuffled: Boolean = false, start: Int = 0) {
         val songs = entries.filter(MusicEntry::playable)
         val queue = songs.map { entry ->
             downloadedTrack(entry) ?: Track("espresso-youtube:///${entry.id}", entry.title, entry.subtitle, artwork = entry.artwork)
         }
-        if (queue.isNotEmpty()) play(queue, if (shuffled) queue.indices.random() else 0, shuffled)
+        if (queue.isNotEmpty()) play(queue, if (shuffled) queue.indices.random() else start.coerceIn(queue.indices), shuffled)
     }
 
     var sleepMinutes by mutableStateOf<Int?>(null)

@@ -100,10 +100,17 @@ internal fun UpdateInstaller(updates: AndroidUpdates, notify: (String) -> Unit) 
 }
 
 @Composable
-internal fun SettingsScreen(openUpdates: () -> Unit, openCanvas: () -> Unit, back: () -> Unit, modifier: Modifier) {
-    Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+internal fun SettingsScreen(openUpdates: () -> Unit, openCanvas: () -> Unit, openPermissions: () -> Unit, openAppearance: () -> Unit, back: () -> Unit, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         BackButton(back)
         Text("Configuración", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+        Surface(onClick = openAppearance, color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(26.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Text("Apariencia", style = MaterialTheme.typography.titleMedium)
+                Text("Tema, icono y frecuencia de pantalla", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Surface(onClick = openUpdates, color = MaterialTheme.colorScheme.surfaceContainer,
             shape = RoundedCornerShape(26.dp)) {
             Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically,
@@ -120,6 +127,13 @@ internal fun SettingsScreen(openUpdates: () -> Unit, openCanvas: () -> Unit, bac
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
                 Text("Canvas", style = MaterialTheme.typography.titleMedium)
                 Text("Portadas animadas, Wi-Fi y caché", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Surface(onClick = openPermissions, color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(26.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Text("Permisos", style = MaterialTheme.typography.titleMedium)
+                Text("Notificaciones, archivos y actualizaciones", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

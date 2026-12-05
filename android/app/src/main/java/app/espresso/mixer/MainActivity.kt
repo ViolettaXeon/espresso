@@ -46,6 +46,14 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val appearance by lazy { Appearance(applicationContext) }
+    private var refreshMode by mutableIntStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        refreshMode = modeAt90Hz()
+    }
+
     private var updateRequest by mutableIntStateOf(0)
 
     override fun onNewIntent(intent: Intent) {
@@ -57,17 +65,35 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (intent.action == OPEN_UPDATES) updateRequest++
-        setContent { EspressoTheme { Espresso(viewModel(), viewModel(), viewModel(), updateRequest) } }
+        val welcome = getSharedPreferences("welcome", MODE_PRIVATE)
+        setContent {
+            SideEffect {
+                val mode = if (appearance.highRefresh) refreshMode else 0
+                val attributes = window.attributes
+                if (attributes.preferredDisplayModeId != mode) {
+                    attributes.preferredDisplayModeId = mode
+                    window.attributes = attributes
+                }
+            }
+            EspressoTheme(appearance) {
+                var completed by rememberSaveable { mutableStateOf(welcome.getBoolean("completed", false)) }
+                if (completed || updateRequest > 0) Espresso(viewModel(), viewModel(), viewModel(), appearance, refreshMode != 0, updateRequest)
+                else WelcomeScreen {
+                    welcome.edit().putBoolean("completed", true).apply()
+                    completed = true
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun EspressoTheme(content: @Composable () -> Unit) {
+private fun EspressoTheme(appearance: Appearance, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
+        appearance.dynamicColor && Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
+        appearance.dynamicColor && Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
         dark -> darkColorScheme(primary = Color(0xFFF4B8D4), onPrimary = Color(0xFF492638),
             surface = Color(0xFF1D141B), surfaceContainer = Color(0xFF2B1F27),
             primaryContainer = Color(0xFF5F3A50), onPrimaryContainer = Color(0xFFFFD8EA))
@@ -75,7 +101,12 @@ private fun EspressoTheme(content: @Composable () -> Unit) {
             surface = Color(0xFFFFF8FA), surfaceContainer = Color(0xFFF5E8EE),
             primaryContainer = Color(0xFFFFD8EA), onPrimaryContainer = Color(0xFF351326))
     }
-    MaterialExpressiveTheme(colorScheme = scheme, content = content)
+    MaterialExpressiveTheme(colorScheme = if (dark && appearance.oled) scheme.copy(
+        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF101010),
+        surfaceContainer = Color(0xFF171717), surfaceContainerHigh = Color(0xFF202020),
+        surfaceContainerHighest = Color(0xFF292929)
+    ) else scheme, content = content)
 }
 
 private enum class Section(val label: String, val icon: ImageVector) {
@@ -85,7 +116,8 @@ private enum class Section(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasArtwork, updateRequest: Int) {
+private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasArtwork,
+    appearance: Appearance, supports90Hz: Boolean, updateRequest: Int) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
@@ -93,6 +125,9 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var accountMenu by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var appearancePage by rememberSaveable { mutableStateOf(false) }
+    var iconsPage by rememberSaveable { mutableStateOf(false) }
+    var permissionsPage by rememberSaveable { mutableStateOf(false) }
     var canvasPage by rememberSaveable { mutableStateOf(false) }
     var updatePage by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(updateRequest) {
@@ -102,6 +137,9 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             showHistory = false
             settings = true
             canvasPage = false
+            permissionsPage = false
+            appearancePage = false
+            iconsPage = false
             updatePage = true
         }
     }
@@ -136,6 +174,9 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
             showHistory -> showHistory = false
             updatePage -> updatePage = false
             canvasPage -> canvasPage = false
+            permissionsPage -> permissionsPage = false
+            iconsPage -> iconsPage = false
+            appearancePage -> appearancePage = false
             settings -> settings = false
             playlist != null -> playlistId = null
             collection != null -> collections.removeAt(collections.lastIndex)
@@ -190,14 +231,19 @@ private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasAr
                 showHistory -> HistoryPage(library, { showHistory = false }, page)
                 updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
                 canvasPage -> CanvasSettings(canvas, { canvasPage = false }, page)
-                settings -> SettingsScreen({ updatePage = true }, { canvasPage = true }, { settings = false }, page)
+                permissionsPage -> PermissionsScreen({ permissionsPage = false }, page)
+                iconsPage -> LauncherIconsScreen(appearance, { iconsPage = false }, page)
+                appearancePage -> AppearanceScreen(appearance, supports90Hz, { iconsPage = true },
+                    { appearancePage = false }, page)
+                settings -> SettingsScreen({ updatePage = true }, { canvasPage = true },
+                    { permissionsPage = true }, { appearancePage = true }, { settings = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
                     openMusic, external, library::downloadOnline, library::playOnlineCollection, page)
                 section == Section.Home -> HomePage(library, openMusic, external, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
-                else -> SearchPage(library, openMusic, external, page)
+                else -> OnlineSearch(openMusic, external, library::downloadOnline, page)
             }
             if (library.downloadingOnline || library.importing) {
                 val progress = library.downloadProgress
@@ -311,31 +357,6 @@ private fun SearchField(value: String, change: (String) -> Unit, label: String) 
 }
 
 private fun Track.matches(query: String) = title.contains(query, true) || artist.contains(query, true)
-
-@Composable
-private fun SearchPage(library: Library, openMusic: (MusicEntry) -> Unit, external: (MusicEntry) -> Unit, modifier: Modifier) {
-    var online by rememberSaveable { mutableStateOf(false) }
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!online, { online = false }, label = { Text("Biblioteca") })
-            FilterChip(online, { online = true }, label = { Text("YouTube Music") })
-        }
-        if (online) OnlineSearch(openMusic, external, library::downloadOnline, Modifier.weight(1f))
-        else LocalSearch(library, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun LocalSearch(library: Library, modifier: Modifier) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val results = library.tracks.filter { it.matches(query.trim()) }
-    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { PageHeader("Buscar", "Encuentra canciones en tu biblioteca.") }
-        item { SearchField(query, { query = it }, "Canción o artista") }
-        if (results.isEmpty()) item { Text("Sin canciones para mostrar.") }
-        items(results, key = Track::uri) { track -> TrackRow(track) { library.play(results, results.indexOf(track)) } }
-    }
-}
 
 @Composable
 private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit, modifier: Modifier) {

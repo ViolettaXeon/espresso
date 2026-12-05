@@ -78,7 +78,7 @@ internal object YouTubePlayback {
     }
 
     suspend fun collection(entry: MusicEntry): List<MusicEntry> = withContext(Dispatchers.IO) {
-        if (entry.kind != MusicKind.Playlist && entry.kind != MusicKind.Album) return@withContext emptyList()
+        if (entry.kind != MusicKind.Playlist) return@withContext emptyList()
         val id = entry.id.removePrefix("VL")
         val extractor = service.getPlaylistExtractor("https://www.youtube.com/playlist?list=$id")
         extractor.fetchPage()
@@ -145,7 +145,10 @@ internal object YouTubePlayback {
             is StreamInfoItem -> {
                 val id = url.queryParameter("v") ?: url.pathSegments.lastOrNull().orEmpty()
                 if (!videoId.matches(id)) return null
-                MusicEntry(id, title, item.uploaderName.orEmpty(), if (kind == MusicKind.Video) kind else MusicKind.Song, artwork)
+                val seconds = item.duration
+                val duration = if (seconds > 0) java.lang.String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60) else null
+                MusicEntry(id, title, item.uploaderName.orEmpty(), if (kind == MusicKind.Video) kind else MusicKind.Song,
+                    artwork, duration)
             }
             is PlaylistInfoItem -> {
                 val id = url.queryParameter("list") ?: return null

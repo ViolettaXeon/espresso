@@ -21,7 +21,8 @@ internal enum class MusicKind(val label: String, val filter: String? = null) {
     Playlist("Playlists", "EgWKAQIoAWoKEAkQChAFEAMQBA==")
 }
 
-internal data class MusicEntry(val id: String, val title: String, val subtitle: String, val kind: MusicKind, val artwork: String? = null) {
+internal data class MusicEntry(val id: String, val title: String, val subtitle: String, val kind: MusicKind, val artwork: String? = null,
+    val duration: String? = null, val trackNumber: Int? = null, val explicit: Boolean = false) {
     val link: String
         get() = when (kind) {
             MusicKind.Playlist -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
@@ -40,17 +41,23 @@ internal data class Discovery(val quick: List<MusicEntry>, val mixes: List<Music
 
 internal object MusicCatalog {
     private const val fallbackClientVersion = "1.20260707.12.00"
+    private val durationPattern = Regex("(?:[0-9]+:)?[0-9]{1,2}:[0-9]{2}")
     private val idPattern = Regex("[A-Za-z0-9_-]{11}")
     private val collectionPattern = Regex("(VL|MPRE|UC)[A-Za-z0-9_-]{2,128}")
 
     suspend fun search(query: String, kind: MusicKind): List<MusicEntry> {
         val body = JSONObject().put("query", query)
         kind.filter?.let { body.put("params", it) }
-        return withFallback({ rows(request("search", body), kind) }) { YouTubePlayback.search(query, kind) }
+        return withFallback({ rows(request("search", body), kind)
+            .filter { (it.kind == MusicKind.Video) == (kind == MusicKind.Video) } }) {
+            YouTubePlayback.search(query, kind)
+                .filter { (it.kind == MusicKind.Video) == (kind == MusicKind.Video) }
+        }
     }
 
     suspend fun browse(entry: MusicEntry): List<MusicEntry> =
-        withFallback({ browseMusic(entry) }) { YouTubePlayback.collection(entry) }
+        if (entry.kind == MusicKind.Album) browseMusic(entry)
+        else withFallback({ browseMusic(entry) }) { YouTubePlayback.collection(entry) }
 
     private suspend fun withFallback(primary: suspend () -> List<MusicEntry>,
         alternate: suspend () -> List<MusicEntry>): List<MusicEntry> {
@@ -87,8 +94,13 @@ internal object MusicCatalog {
             val body = JSONObject()
             if (token == null) body.put("browseId", entry.id) else body.put("continuation", token)
             val root = request("browse", body)
-            items += rows(root, if (entry.kind == MusicKind.Artist) MusicKind.All else MusicKind.Song)
-                .filter { it.id != entry.id }
+            val kind = if (entry.kind == MusicKind.Artist) MusicKind.All else MusicKind.Song
+            val page = if (entry.kind == MusicKind.Album && token == null) {
+                val shelf = (root.find("musicShelfRenderer") + root.find("musicPlaylistShelfRenderer"))
+                    .mapNotNull { it.obj() }.firstOrNull { it.optJSONArray("contents") != null }
+                rows(shelf ?: root, kind)
+            } else rows(root, kind)
+            items += page.filter { it.id != entry.id && it.kind != MusicKind.Video }
             token = root.find("nextContinuationData").firstOrNull().obj()?.optString("continuation")
                 ?.takeIf { it.isNotBlank() }
                 ?: root.find("continuationCommand").firstOrNull().obj()?.optString("token")?.takeIf { it.isNotBlank() }
@@ -99,10 +111,10 @@ internal object MusicCatalog {
 
     suspend fun discover(): Discovery = supervisorScope {
         val home = async { loadShelf("FEmusic_home") }
-        val recent = async { loadShelf("FEmusic_new_releases_videos") }
+        val recent = async { loadShelf("FEmusic_new_releases_albums") }
         val charts = async {
             val root = loadShelf("FEmusic_charts", worldwide = true)
-            val direct = rows(root, MusicKind.Video)
+            val direct = rows(root, MusicKind.Song)
             val lists = rows(root, MusicKind.Playlist).take(4)
             val expanded = lists.map { list ->
                 async { try { browse(list) } catch (_: IOException) { emptyList() } }
@@ -121,7 +133,7 @@ internal object MusicCatalog {
         }
         val trending = charts.await()
         val songs = mixes.ifEmpty { trending.filter(MusicEntry::playable) }
-        Discovery(quick, songs.take(24), community, trending, rows(recent.await(), MusicKind.Video).take(24))
+        Discovery(quick, songs.take(24), community, trending, rows(recent.await(), MusicKind.Album).take(24))
     }
 
     private suspend fun loadShelf(id: String, worldwide: Boolean = false): JSONObject? = try {
@@ -191,12 +203,18 @@ internal object MusicCatalog {
             ?: endpoints.firstNotNullOfOrNull { endpoint ->
                 endpoint.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf(idPattern::matches)
             }
+        val videoType = endpoints.firstNotNullOfOrNull { endpoint ->
+            endpoint.optJSONObject("watchEndpoint")?.find("musicVideoType")?.firstOrNull() as? String
+        }
+        val isVideo = videoType != null && videoType !in setOf("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_AUDIO")
+        if (track != null && (wanted == MusicKind.Song && isVideo ||
+                wanted == MusicKind.Video && videoType != null && !isVideo)) return null
         val kind = when {
             wanted != MusicKind.All -> wanted
             browse?.startsWith("VL") == true -> MusicKind.Playlist
             browse?.startsWith("MPRE") == true -> MusicKind.Album
             browse?.startsWith("UC") == true -> MusicKind.Artist
-            row.find("musicVideoType").firstOrNull() in setOf("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC") -> MusicKind.Video
+            isVideo -> MusicKind.Video
             else -> MusicKind.Song
         }
         val id = when (kind) {
@@ -212,7 +230,23 @@ internal object MusicCatalog {
                     .minByOrNull { kotlin.math.abs(it.optInt("width", 240) - 240) }
                     ?.optString("url")?.let { if (it.startsWith("//")) "https:$it" else it }
             }
-        return MusicEntry(id, name, subtitle.label().take(500), kind, artwork)
+        val duration = row.optJSONArray("fixedColumns")?.optJSONObject(0)
+            ?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")?.optJSONObject("text").label()
+            .takeIf { it.matches(durationPattern) }
+            ?: subtitle.label().split('•').lastOrNull()?.trim()?.takeIf(durationPattern::matches)
+        val artist = subtitle?.optJSONArray("runs")?.let { runs ->
+            (0 until runs.length()).mapNotNull { index ->
+                val run = runs.optJSONObject(index) ?: return@mapNotNull null
+                val artistId = run.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+                run.optString("text").takeIf { artistId?.startsWith("UC") == true }
+            }.joinToString(", ")
+        }.orEmpty()
+        val number = (row.optJSONObject("index").label().toIntOrNull()
+            ?: row.optInt("index")).takeIf { it > 0 }
+        val explicit = row.find("iconType").any { it == "MUSIC_EXPLICIT_BADGE" }
+        val details = if (kind == MusicKind.Song && artist.isNotBlank()) artist
+            else subtitle.label().let { if (duration == null) it else it.removeSuffix(duration).trimEnd(' ', '•') }
+        return MusicEntry(id, name, details.take(500), kind, artwork, duration, number, explicit)
     }
 
     private fun Any?.obj() = this as? JSONObject
