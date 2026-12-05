@@ -100,7 +100,7 @@ internal fun UpdateInstaller(updates: AndroidUpdates, notify: (String) -> Unit) 
 }
 
 @Composable
-internal fun SettingsScreen(openUpdates: () -> Unit, back: () -> Unit, modifier: Modifier) {
+internal fun SettingsScreen(openUpdates: () -> Unit, openCanvas: () -> Unit, back: () -> Unit, modifier: Modifier) {
     Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         BackButton(back)
         Text("Configuración", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
@@ -115,15 +115,19 @@ internal fun SettingsScreen(openUpdates: () -> Unit, back: () -> Unit, modifier:
                 }
             }
         }
+        Surface(onClick = openCanvas, color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(26.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Text("Canvas", style = MaterialTheme.typography.titleMedium)
+                Text("Portadas animadas, Wi-Fi y caché", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
 @Composable
 internal fun UpdatesScreen(updates: AndroidUpdates, back: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        updates.check()
-    }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BackButton(back)
@@ -160,9 +164,7 @@ internal fun UpdatesScreen(updates: AndroidUpdates, back: () -> Unit, modifier: 
                     Text("Ver registro de cambios")
                 }
                 OutlinedButton(onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else updates.check()
+                    updates.check()
                 }, enabled = !updates.active && updates.pendingApk == null,
                     modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Update, null)
@@ -201,5 +203,43 @@ internal fun UpdateProgress(progress: Float?) {
     } else {
         LinearWavyProgressIndicator(progress = { progress }, modifier = indicator, stroke = stroke, trackStroke = stroke)
         Text("${(progress * 100).roundToInt()} %", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UpdateOffer(updates: AndroidUpdates, release: AndroidRelease) {
+    val context = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        updates.downloadOffer()
+    }
+    ModalBottomSheet(onDismissRequest = updates::ignoreOffer, sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true
+    )) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.84f).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Nueva actualización disponible", style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold)
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(release.tag, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (line in release.notes.ifBlank { "Hay una nueva compilación de Espresso." }.lines()) {
+                    if (line.isBlank()) continue
+                    val heading = line.startsWith("#")
+                    val text = line.trimStart('#').trim()
+                        .replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1").replace("**", "")
+                    Text(text, style = if (heading) MaterialTheme.typography.titleLarge
+                        else MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else updates.downloadOffer()
+            }, modifier = Modifier.fillMaxWidth()) { Text("Actualizar") }
+            TextButton(onClick = updates::ignoreOffer, modifier = Modifier.fillMaxWidth()) { Text("Ignorar") }
+        }
     }
 }

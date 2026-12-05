@@ -38,7 +38,13 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.ensureActive
 
-data class Track(val uri: String, val title: String, val artist: String, val filename: String = "")
+data class Track(
+    val uri: String,
+    val title: String,
+    val artist: String,
+    val filename: String = "",
+    val artwork: String? = null
+)
 data class Playlist(val id: String, val title: String, val trackIds: List<String>)
 data class PlayHistory(val track: Track, val times: Int)
 
@@ -132,7 +138,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     internal fun playOnlineCollection(entries: List<MusicEntry>, shuffled: Boolean = false) {
         val songs = entries.filter(MusicEntry::playable)
         val queue = songs.map { entry ->
-            downloadedTrack(entry) ?: Track("espresso-youtube:///${entry.id}", entry.title, entry.subtitle)
+            downloadedTrack(entry) ?: Track("espresso-youtube:///${entry.id}", entry.title, entry.subtitle, artwork = entry.artwork)
         }
         if (queue.isNotEmpty()) play(queue, if (shuffled) queue.indices.random() else 0, shuffled)
     }
@@ -140,7 +146,9 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     var sleepMinutes by mutableStateOf<Int?>(null)
         private set
     var history by mutableStateOf(readArray("playHistory") { item ->
-        PlayHistory(Track(item.getString("uri"), item.getString("title"), item.getString("artist")), item.optInt("times", 1))
+        val track = Track(item.getString("uri"), item.getString("title"), item.getString("artist"),
+            artwork = item.optString("artwork").ifBlank { null })
+        PlayHistory(track, item.optInt("times", 1))
     })
         private set
     var favorites by mutableStateOf(preferences.getStringSet("favoriteTracks", emptySet()).orEmpty().toSet())
@@ -161,7 +169,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             history.filterNot { it.track.uri == track.uri }).take(250)
         preferences.edit().putString("playHistory", JSONArray(history.map { item ->
             JSONObject().put("uri", item.track.uri).put("title", item.track.title)
-                .put("artist", item.track.artist).put("times", item.times)
+                .put("artist", item.track.artist).put("artwork", item.track.artwork).put("times", item.times)
         }).toString()).apply()
     }
 
@@ -203,7 +211,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     downloadProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
                 }
                 tracks = tracks + Track(file.toURI().toString(), entry.title, entry.subtitle,
-                    "${entry.title.take(100)}.$extension")
+                    "${entry.title.take(100)}.$extension", entry.artwork)
                 save()
                 message = "Audio descargado en Biblioteca."
             } catch (error: CancellationException) {
@@ -575,7 +583,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     fun clearMessage() { message = null }
 
     private fun readTracks(): List<Track> = readArray("tracks") { item ->
-        Track(item.getString("uri"), item.getString("title"), item.getString("artist"), item.optString("filename"))
+        Track(item.getString("uri"), item.getString("title"), item.getString("artist"), item.optString("filename"),
+            item.optString("artwork").ifBlank { null })
     }
 
     private fun readPlaylists(): List<Playlist> = readArray("playlists") { item ->
@@ -590,7 +599,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     private fun save(editor: android.content.SharedPreferences.Editor = preferences.edit()) {
         editor.putString("tracks", JSONArray(tracks.map {
-            JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist).put("filename", it.filename)
+            JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist)
+                .put("filename", it.filename).put("artwork", it.artwork)
         }).toString()).putString("playlists", JSONArray(playlists.map {
             JSONObject().put("id", it.id).put("title", it.title).put("tracks", JSONArray(it.trackIds))
         }).toString()).apply()

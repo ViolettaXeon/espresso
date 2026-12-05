@@ -206,7 +206,7 @@ internal fun MusicArtwork(entry: MusicEntry, modifier: Modifier, rounded: Boolea
     }
 }
 
-private object ArtworkLoader {
+internal object ArtworkLoader {
     private var loader: coil.ImageLoader? = null
 
     @Synchronized

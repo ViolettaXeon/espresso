@@ -12,19 +12,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -34,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -46,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.common.C
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -62,7 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (intent.action == OPEN_UPDATES) updateRequest++
-        setContent { EspressoTheme { Espresso(viewModel(), viewModel(), updateRequest) } }
+        setContent { EspressoTheme { Espresso(viewModel(), viewModel(), viewModel(), updateRequest) } }
     }
 }
 
@@ -90,7 +85,7 @@ private enum class Section(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: Int) {
+private fun Espresso(library: Library, updates: AndroidUpdates, canvas: CanvasArtwork, updateRequest: Int) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
@@ -98,6 +93,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: I
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var accountMenu by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var canvasPage by rememberSaveable { mutableStateOf(false) }
     var updatePage by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(updateRequest) {
         if (updateRequest > 0) {
@@ -105,6 +101,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: I
             accountMenu = false
             showHistory = false
             settings = true
+            canvasPage = false
             updatePage = true
         }
     }
@@ -133,11 +130,12 @@ private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: I
             delay(2 * 60 * 60 * 1000L)
         }
     }
-    BackHandler(fullPlayer || showHistory || settings || updatePage || playlist != null || collection != null || section != Section.Home) {
+    BackHandler(fullPlayer || showHistory || settings || canvasPage || updatePage || playlist != null || collection != null || section != Section.Home) {
         when {
             fullPlayer -> fullPlayer = false
             showHistory -> showHistory = false
             updatePage -> updatePage = false
+            canvasPage -> canvasPage = false
             settings -> settings = false
             playlist != null -> playlistId = null
             collection != null -> collections.removeAt(collections.lastIndex)
@@ -188,10 +186,11 @@ private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: I
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
             when {
-                fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
+                fullPlayer -> PlayerPage(library, canvas, { fullPlayer = false }, page)
                 showHistory -> HistoryPage(library, { showHistory = false }, page)
                 updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
-                settings -> SettingsScreen({ updatePage = true }, { settings = false }, page)
+                canvasPage -> CanvasSettings(canvas, { canvasPage = false }, page)
+                settings -> SettingsScreen({ updatePage = true }, { canvasPage = true }, { settings = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
                     openMusic, external, library::downloadOnline, library::playOnlineCollection, page)
@@ -208,6 +207,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: I
             }
         }
     }
+    updates.offeredRelease?.let { UpdateOffer(updates, it) }
     if (!updatePage && updates.active && updates.progress != null) {
         AlertDialog(onDismissRequest = {}, title = { Text("Actualizando Espresso") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -479,129 +479,4 @@ internal fun TrackRow(track: Track, editMix: (() -> Unit)? = null, play: () -> U
             Icon(Icons.Rounded.PlayArrow, null)
         }
     }
-}
-
-@Composable
-private fun MiniPlayer(track: Track, library: Library, onOpen: () -> Unit) {
-    Surface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClickLabel = "Abrir reproductor", onClick = onOpen).padding(8.dp)) {
-                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            }
-            FilledIconButton(onClick = library::togglePlay) { PlayIcon(library.playing) }
-            IconButton(onClick = { library.skip(next = true) }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
-        }
-    }
-}
-
-@Composable
-private fun PlayIcon(playing: Boolean) {
-    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pausar" else "Reproducir")
-}
-
-@Composable
-private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
-    var position by remember { mutableLongStateOf(0) }
-    var duration by remember { mutableLongStateOf(0) }
-    var seeking by remember { mutableStateOf<Float?>(null) }
-    val player = library.player
-    var showTimer by rememberSaveable { mutableStateOf(false) }
-    var showQueue by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(player) {
-        while (true) {
-            duration = player.duration.takeUnless { it == C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
-            position = player.currentPosition.coerceIn(0, duration)
-            delay(200)
-        }
-    }
-
-    Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        IconButton(onClick = back, modifier = Modifier.align(Alignment.Start)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
-        val colors = MaterialTheme.colorScheme
-        Surface(Modifier.size(260.dp), shape = RoundedCornerShape(52.dp), color = colors.primaryContainer) {
-            Box(contentAlignment = Alignment.Center) {
-                Canvas(Modifier.matchParentSize()) {
-                    for (ring in 1..8) drawCircle(colors.primary.copy(alpha = .16f),
-                        size.minDimension * (.10f + ring * .055f),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                    drawCircle(colors.primary, size.minDimension * .14f)
-                }
-                Icon(Icons.Rounded.MusicNote, null, Modifier.size(32.dp), tint = colors.onPrimary)
-            }
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(library.current?.title ?: "Espresso", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(library.current?.artist.orEmpty(), color = colors.onSurfaceVariant)
-            library.current?.let { track ->
-                val favorite = track.uri in library.favorites
-                IconToggleButton(checked = favorite, onCheckedChange = { library.toggleFavorite(track) }) {
-                    Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Me gusta")
-                }
-            }
-        }
-        Slider(value = (seeking ?: position.toFloat()).coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
-            onValueChange = { seeking = it }, onValueChangeFinished = {
-                seeking?.let { library.seekTo(it.toLong()) }
-                seeking = null
-            }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = duration > 0)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(seeking?.toLong() ?: position))
-            Text(formatTime(duration))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = { library.skip(next = false) }) { Icon(Icons.Rounded.SkipPrevious, "Anterior") }
-            FilledIconButton(onClick = library::togglePlay, modifier = Modifier.size(76.dp)) { PlayIcon(library.playing) }
-            FilledTonalIconButton(onClick = { library.skip(next = true) }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalIconButton(onClick = { showTimer = true }) {
-                Icon(Icons.Rounded.Timer, "Temporizador de apagado")
-            }
-            FilledTonalIconButton(onClick = { showQueue = true }, enabled = library.queue.isNotEmpty()) {
-                Icon(Icons.Rounded.QueueMusic, "Cola")
-            }
-            FilledTonalIconToggleButton(checked = library.shuffle, enabled = !library.mixingPlaylist,
-                onCheckedChange = { library.toggleShuffle() }) {
-                Icon(Icons.Rounded.Shuffle, "Aleatorio")
-            }
-            FilledTonalIconToggleButton(checked = library.repeat, onCheckedChange = { library.toggleRepeat() }) {
-                Icon(Icons.Rounded.Repeat, "Repetir cola")
-            }
-        }
-    }
-    if (showTimer) {
-        AlertDialog(onDismissRequest = { showTimer = false }, title = { Text("Temporizador de apagado") }, text = {
-            Column {
-                if (library.sleepMinutes != null) Text("Temporizador activo")
-                for (minutes in listOf(15, 30, 45, 60)) {
-                    TextButton(onClick = { library.setSleepTimer(minutes); showTimer = false }) {
-                        Text("$minutes minutos")
-                    }
-                }
-                if (library.sleepMinutes != null) TextButton(onClick = { library.setSleepTimer(null); showTimer = false }) {
-                    Text("Desactivar temporizador")
-                }
-            }
-        }, confirmButton = { TextButton(onClick = { showTimer = false }) { Text("Cerrar") } })
-    }
-    if (showQueue) {
-        AlertDialog(onDismissRequest = { showQueue = false }, title = { Text("Cola") }, text = {
-            LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(library.queue.size) { index ->
-                    TrackRow(library.queue[index]) {
-                        library.jumpToQueue(index)
-                        showQueue = false
-                    }
-                }
-            }
-        }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Cerrar") } })
-    }
-}
-
-private fun formatTime(milliseconds: Long): String {
-    val seconds = milliseconds / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }

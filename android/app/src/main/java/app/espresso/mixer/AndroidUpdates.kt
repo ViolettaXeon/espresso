@@ -25,8 +25,8 @@ import java.util.concurrent.TimeUnit
 private const val releasesUrl = "https://api.github.com/repos/ViolettaXeon/espresso/releases?per_page=30"
 private const val maxApkBytes = 96L * 1024 * 1024
 
-private data class AndroidRelease(val tag: String, val apk: String, val updatedAt: Instant,
-    val sha256: String, val bytes: Long) {
+internal data class AndroidRelease(val tag: String, val apk: String, val updatedAt: Instant,
+    val sha256: String, val bytes: Long, val notes: String) {
     val notesUrl get() = "https://github.com/ViolettaXeon/espresso/releases/tag/$tag"
 }
 
@@ -39,6 +39,9 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
     private val installed = packages.getPackageInfo(app.packageName, signaturesFlag)
 
     val version = installed.versionName.orEmpty()
+    private val preferences = app.getSharedPreferences("androidUpdates", 0)
+    internal var offeredRelease by mutableStateOf<AndroidRelease?>(null)
+        private set
     private var checkedOnLaunch = false
     private var requestingPermission = false
     var latestTag by mutableStateOf<String?>(null)
@@ -64,7 +67,6 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
 
     fun check(manual: Boolean = true) {
         if (active || pendingApk != null) return
-        val notification = if (manual) UpdateNotification(app) else null
         active = true
         progress = null
         status = "Buscando actualizaciones…"
@@ -83,6 +85,40 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
 
+                if (!manual && preferences.getString("ignoredTag", null) == release.tag) {
+                    status = "Hay una actualización que decidiste ignorar."
+                    return@launch
+                }
+                offeredRelease = release
+                status = "Nueva actualización disponible."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: IOException) {
+                status = Network.connectionMessage(app) ?: Network.failureMessage(error, "GitHub")
+                    ?: "No se pudo buscar la actualización."
+            } catch (_: Exception) {
+                status = "No se pudo comprobar la actualización."
+            } finally {
+                active = false
+            }
+        }
+    }
+
+    fun ignoreOffer() {
+        val tag = offeredRelease?.tag ?: return
+        preferences.edit().putString("ignoredTag", tag).apply()
+        offeredRelease = null
+        status = "Actualización ignorada. Puedes buscarla de nuevo en Configuración."
+    }
+
+    fun downloadOffer() {
+        val release = offeredRelease ?: return
+        if (active || pendingApk != null) return
+        offeredRelease = null
+        active = true
+        val notification = UpdateNotification(app)
+        viewModelScope.launch {
+            try {
                 status = "Descargando actualización…"
                 notification?.progress(null)
                 val candidate = withContext(Dispatchers.IO) { download(release, notification) }
@@ -148,7 +184,7 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
                 if (!digest.matches(Regex("[a-fA-F0-9]{64}")) || size !in 1..maxApkBytes) return@mapNotNull null
                 val updated = Instant.parse(asset.getString("updated_at"))
                 AndroidRelease(tag, "https://github.com/ViolettaXeon/espresso/releases/download/$tag/$name",
-                    updated, digest, size)
+                    updated, digest, size, release.optString("body").take(24_000))
             }.maxByOrNull { it.tag.substringAfterLast('-').toLongOrNull() ?: 0 }
         }
     }
