@@ -9,6 +9,7 @@ package moe.rukamori.archivetune.updates
 
 import moe.rukamori.archivetune.BuildConfig
 import moe.rukamori.archivetune.utils.AppUpdateInstaller
+import moe.rukamori.archivetune.utils.ReleaseInfo
 import moe.rukamori.archivetune.utils.Updater
 import java.io.File
 import javax.inject.Inject
@@ -27,13 +28,18 @@ data class AppUpdateRelease(
 class AppUpdateUseCase @Inject constructor(
     private val repository: AppUpdateRepository,
 ) {
+    var channel: EspressoUpdateChannel
+        get() = repository.channel
+        set(value) { repository.channel = value }
+
     suspend fun check(forceRefresh: Boolean): AppUpdateRelease? {
         check(BuildConfig.UPDATER_AVAILABLE && BuildConfig.DISTRIBUTION in setOf("gms", "foss")) {
             "Updater is unavailable for this distribution"
         }
-        val releases = repository.releases(forceRefresh).filterNot { it.isDraft }
-        val stableCandidates = releases.filter { !it.isPrerelease && it.publishedAt.isNotBlank() }
-        val release = Updater.findLatestRelease(stableCandidates.ifEmpty { releases }) ?: return null
+        val releases = repository.releases(forceRefresh)
+        val release = releases.maxWithOrNull(compareBy<ReleaseInfo> {
+            it.tagName.substringAfterLast('-').toInt()
+        }.thenBy { it.publishedAt }) ?: return null
         val version = Updater.getReleaseVersionName(release)
         return AppUpdateRelease(
             version = version,

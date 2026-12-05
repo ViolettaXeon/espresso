@@ -351,7 +351,6 @@ import moe.rukamori.archivetune.viewmodels.GatekeeperViewModel
 import moe.rukamori.archivetune.viewmodels.HomeViewModel
 import moe.rukamori.archivetune.viewmodels.MainMenuViewModel
 import moe.rukamori.archivetune.viewmodels.NetworkBannerViewModel
-import moe.rukamori.archivetune.viewmodels.NewsViewModel
 import moe.rukamori.archivetune.viewmodels.OnlineSearchViewModel
 import moe.rukamori.archivetune.viewmodels.WhatsNewState
 import moe.rukamori.archivetune.viewmodels.WhatsNewViewModel
@@ -984,7 +983,6 @@ class MainActivity : ComponentActivity() {
                     val coroutineScope = rememberCoroutineScope()
                     val homeViewModel: HomeViewModel = hiltViewModel()
                     val networkBannerViewModel: NetworkBannerViewModel = hiltViewModel()
-                    val newsViewModel: NewsViewModel = hiltViewModel()
                     val mainMenuViewModel: MainMenuViewModel = hiltViewModel()
                     val topAppBarOverflowExpanded by mainMenuViewModel.expanded.collectAsStateWithLifecycle()
                     val menuProfileState by mainMenuViewModel.profileState.collectAsStateWithLifecycle()
@@ -1010,8 +1008,6 @@ class MainActivity : ComponentActivity() {
                     val allLocalItems by homeViewModel.allLocalItems.collectAsState()
                     val allYtItems by homeViewModel.allYtItems.collectAsState()
                     val networkBannerState by networkBannerViewModel.bannerState.collectAsStateWithLifecycle()
-                    val latestUnreadNewsTimestamp by newsViewModel.latestUnreadNewsTimestamp.collectAsStateWithLifecycle()
-                    val hasUnreadNews = latestUnreadNewsTimestamp != null
                     val navBackStackEntry by navController.currentBackStackEntryAsState()
                     val visibleBackStackEntries by navController.visibleEntries.collectAsStateWithLifecycle()
                     val (previousTab) = rememberSaveable { mutableStateOf("home") }
@@ -1973,59 +1969,19 @@ class MainActivity : ComponentActivity() {
                                                         val hasUpdateAvailable =
                                                             BuildConfig.UPDATER_AVAILABLE &&
                                                                 Updater.isUpdateAvailable(latestVersionName ?: BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
-                                                        val newsTooltipState = rememberTooltipState()
-                                                        val newsLifecycleOwner = LocalLifecycleOwner.current
-                                                        LaunchedEffect(
-                                                            latestUnreadNewsTimestamp,
-                                                            newsLifecycleOwner,
-                                                            newsTooltipState,
-                                                        ) {
-                                                            val timestamp = latestUnreadNewsTimestamp
-                                                            if (timestamp == null) {
-                                                                newsTooltipState.dismiss()
-                                                                return@LaunchedEffect
-                                                            }
-                                                            newsLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                                                                if (newsViewModel.claimUnreadNewsTooltip(timestamp)) {
-                                                                    try {
-                                                                        newsTooltipState.show()
-                                                                    } finally {
-                                                                        newsTooltipState.dismiss()
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
                                                         TooltipBox(
-                                                            positionProvider =
-                                                                if (hasUnreadNews) {
-                                                                    TooltipDefaults.rememberRichTooltipPositionProvider()
-                                                                } else {
-                                                                    TooltipDefaults.rememberPlainTooltipPositionProvider()
-                                                                },
-                                                            tooltip = {
-                                                                if (hasUnreadNews) {
-                                                                    RichTooltip(
-                                                                        title = { Text(stringResource(R.string.news_tooltip_title)) },
-                                                                    ) {
-                                                                        Text(stringResource(R.string.news_tooltip_body))
-                                                                    }
-                                                                } else {
-                                                                    PlainTooltip {
-                                                                        Text(stringResource(R.string.more_options))
-                                                                    }
-                                                                }
-                                                            },
-                                                            state = newsTooltipState,
+                                                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                                                            tooltip = { PlainTooltip { Text(stringResource(R.string.more_options)) } },
+                                                            state = rememberTooltipState(),
                                                         ) {
                                                             Box {
                                                                 TranslucentTopAppBarIconButton(
                                                                     onClick = {
-                                                                        newsTooltipState.dismiss()
                                                                         mainMenuViewModel.toggle()
                                                                     },
                                                                 ) {
                                                                     BadgedBox(badge = {
-                                                                        if (hasUnreadNews || hasUpdateAvailable) {
+                                                                        if (hasUpdateAvailable) {
                                                                             Badge()
                                                                         }
                                                                     }) {
@@ -2042,11 +1998,9 @@ class MainActivity : ComponentActivity() {
                                                                     accountImageUrl = menuAccountImageUrl,
                                                                     hazeState = menuHazeState,
                                                                     pureBlack = pureBlack,
-                                                                    hasUnreadNews = hasUnreadNews,
                                                                     hasUpdateAvailable = hasUpdateAvailable,
                                                                     onDismissRequest = mainMenuViewModel::dismiss,
                                                                     onSelect = { destination ->
-                                                                        newsTooltipState.dismiss()
                                                                         mainMenuViewModel.select(destination)
                                                                     },
                                                                 )
@@ -3331,62 +3285,11 @@ private const val TopAppBarIconButtonContainerAlpha = 0.48f
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TopAppBarBrand() {
-    val playerConnection = LocalPlayerConnection.current
-    val isPlaying = playerConnection?.isPlaying?.collectAsStateWithLifecycle()?.value == true
-    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
-    val morphProgress by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "brandBadgeMorph",
+    androidx.compose.foundation.Image(
+        painter = painterResource(R.drawable.espresso_wordmark),
+        contentDescription = stringResource(R.string.app_name),
+        modifier = Modifier.height(56.dp).semantics { heading() },
     )
-    val badgeColor by animateColorAsState(
-        targetValue =
-            if (isPlaying) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "brandBadgeColor",
-    )
-    val badgeContentColor by animateColorAsState(
-        targetValue =
-            if (isPlaying) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            },
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "brandBadgeContentColor",
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .size(40.dp)
-                    .clip(EditorialMorphShape(morph, morphProgress))
-                    .background(badgeColor),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.about_appbar),
-                contentDescription = null,
-                tint = badgeContentColor,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleLargeEmphasized,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 @Composable

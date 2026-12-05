@@ -63,7 +63,6 @@ import moe.rukamori.archivetune.ui.screens.settings.AppUpdateScreen
 import moe.rukamori.archivetune.ui.screens.settings.CanvasSettings
 import moe.rukamori.archivetune.ui.screens.settings.AppearanceSettings
 import moe.rukamori.archivetune.ui.screens.settings.BackupAndRestore
-import moe.rukamori.archivetune.ui.screens.settings.ChangelogScreen
 import moe.rukamori.archivetune.ui.screens.settings.ContentSettings
 import moe.rukamori.archivetune.ui.screens.settings.CustomizeBackground
 import moe.rukamori.archivetune.ui.screens.settings.DebugSettings
@@ -86,7 +85,6 @@ import moe.rukamori.archivetune.ui.screens.settings.PrivacySettings
 import moe.rukamori.archivetune.ui.screens.settings.SettingsScreen
 import moe.rukamori.archivetune.ui.screens.settings.StorageSettings
 import moe.rukamori.archivetune.ui.screens.settings.ThemeCreatorScreen
-import moe.rukamori.archivetune.ui.screens.settings.UpdateScreen
 import moe.rukamori.archivetune.viewmodels.HomeViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -518,11 +516,8 @@ fun NavGraphBuilder.navigationBuilder(
             AppUpdateScreen(navController, onReleaseChecked = onUpdateReleaseChecked)
         }
         composable("settings/update") {
-            UpdateScreen(navController, latestVersion = latestVersionName())
+            AppUpdateScreen(navController, onReleaseChecked = onUpdateReleaseChecked)
         }
-    }
-    composable("settings/changelog") {
-        ChangelogScreen(navController)
     }
     composable("settings/about") {
         AboutScreen(navController)

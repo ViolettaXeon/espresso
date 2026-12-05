@@ -17,6 +17,6 @@
         <bitmap
             android:antialias="true"
             android:gravity="center"
-            android:src="@drawable/about_appbar" />
+            android:src="@drawable/espresso_wordmark" />
     </item>
 </layer-list>

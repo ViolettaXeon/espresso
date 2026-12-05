@@ -7,6 +7,7 @@
 
 package moe.rukamori.archivetune.viewmodels
 
+import moe.rukamori.archivetune.updates.EspressoUpdateChannel
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -67,6 +68,8 @@ class AppUpdateViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<AppUpdateState>(AppUpdateState.Loading)
     val state = mutableState.asStateFlow()
+    private val mutableChannel = MutableStateFlow(updates.channel)
+    val channel = mutableChannel.asStateFlow()
     val updateRequired = savedStateHandle.getStateFlow<String?>("requiredInstalledVersion", null)
         .map { it == BuildConfig.VERSION_NAME }
         .stateIn(
@@ -83,6 +86,18 @@ class AppUpdateViewModel @Inject constructor(
 
     init {
         checkForUpdate(savedStateHandle["forceRefresh"] ?: false)
+    }
+
+    fun selectChannel(channel: EspressoUpdateChannel) {
+        val current = mutableState.value as? AppUpdateState.Success
+        if (channel == mutableChannel.value || leaving || current?.transfer is AppUpdateTransfer.Downloading ||
+            current?.openingExternalAction == true
+        ) return
+        checkJob?.cancel()
+        checkJob = null
+        updates.channel = channel
+        mutableChannel.value = channel
+        checkForUpdate()
     }
 
     fun checkForUpdate(forceRefresh: Boolean = true) {

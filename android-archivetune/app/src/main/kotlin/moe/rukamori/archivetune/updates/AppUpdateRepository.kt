@@ -17,11 +17,33 @@ import moe.rukamori.archivetune.utils.Updater
 import java.io.File
 import javax.inject.Inject
 
+enum class EspressoUpdateChannel(val prefix: String, val label: String) {
+    Aftermorning("aftermorning", "Aftermorning"),
+    Midnightly("midnightly", "Midnightly");
+
+    fun includes(tag: String): Boolean =
+        tag.startsWith("$prefix-") && tag.removePrefix("$prefix-").toIntOrNull()?.let { it > 0 } == true
+}
+
 class AppUpdateRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
-    suspend fun releases(forceRefresh: Boolean): List<ReleaseInfo> = withContext(Dispatchers.IO) {
-        Updater.getAllReleases(forceRefresh = forceRefresh).getOrThrow().filter { it.downloadUrl != null }
+    private val preferences = context.getSharedPreferences("espresso_updates", Context.MODE_PRIVATE)
+
+    var channel: EspressoUpdateChannel
+        get() = EspressoUpdateChannel.entries.firstOrNull { it.prefix == preferences.getString("channel", null) }
+            ?: EspressoUpdateChannel.Midnightly
+        set(value) {
+            preferences.edit().putString("channel", value.prefix).apply()
+        }
+
+    suspend fun releases(forceRefresh: Boolean): List<ReleaseInfo> {
+        val selectedChannel = channel
+        return withContext(Dispatchers.IO) {
+            Updater.getAllReleases(perPage = 100, forceRefresh = forceRefresh).getOrThrow().filter {
+                !it.isDraft && selectedChannel.includes(it.tagName) && it.downloadUrl != null
+            }
+        }
     }
 
     suspend fun download(url: String, onProgress: (AppUpdateInstaller.Progress) -> Unit): File =

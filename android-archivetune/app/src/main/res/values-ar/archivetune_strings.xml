@@ -419,10 +419,10 @@
     <string name="storage_folder_selected_restart">تم حفظ مجلد التخزين. سيتم إعادة تشغيل التطبيق خلال 3 ثوانٍ.</string>
     <string name="storage_folder_invalid">اختر مجلدًا صالحًا.</string>
     <string name="storage_folder_unsupported">لا يمكن استخدام هذا المجلد بواسطة ذاكرة التخزين المؤقت للوسائط.</string>
-    <string name="storage_folder_not_writable">لا يمكن لـ ArchiveTune كتابة ملفات التخزين المؤقت في هذا المجلد.</string>
+    <string name="storage_folder_not_writable">لا يمكن لـ Espresso كتابة ملفات التخزين المؤقت في هذا المجلد.</string>
     <string name="storage_cache_cleared">تم مسح ذاكرة التخزين المؤقت.</string>
     <string name="storage_cache_clear_failed">تعذر مسح ذاكرة التخزين المؤقت. تحقق من الوصول إلى بطاقة SD.</string>
-    <string name="storage_cache_clear_warning">أبقِ ArchiveTune مفتوحًا أثناء إزالة ملفات التخزين المؤقت.</string>
+    <string name="storage_cache_clear_warning">أبقِ Espresso مفتوحًا أثناء إزالة ملفات التخزين المؤقت.</string>
     <string name="canvas_cache">ذاكرة التخزين المؤقت للشاشة التفاعلية</string>
     <string name="clear_canvas_cache">مسح ذاكرة التخزين المؤقت للشاشة التفاعلية</string>
     <string name="clear_canvas_cache_dialog">هل أنت متأكد من رغبتك في مسح جميع الشاشات التفاعلية المخزنة مؤقتًا؟</string>
@@ -580,7 +580,7 @@
     <string name="about_position_developers">مطور | الفريق</string>
     <string name="about_position_yuki">dummy reze | مسؤول</string>
     <string name="about_position_mo_agamy">الإطار الأساسي | Metrolist</string>
-    <string name="about_position_zion_huang">منشئ InnerTune · الأساس لـ Metrolist و ArchiveTune والتفرعات الأخرى</string>
+    <string name="about_position_zion_huang">منشئ InnerTune · الأساس لـ Metrolist و Espresso والتفرعات الأخرى</string>
     <string name="about_content_desc_github">GitHub</string>
     <string name="about_content_desc_website">الموقع الإلكتروني</string>
     <string name="about_content_desc_discord">ديسكورد</string>

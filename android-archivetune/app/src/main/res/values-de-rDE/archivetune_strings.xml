@@ -489,7 +489,7 @@
     <string name="storage_cache_cleared">Cache geleert.</string>
     <string name="aod_shape_cookie_6">Keks 6</string>
     <string name="aod_shape_cookie_9">Keks 9</string>
-    <string name="about_position_zion_huang">Entwickler von InnerTune · Grundlage für Metrolist, ArchiveTune und andere Forks</string>
+    <string name="about_position_zion_huang">Entwickler von InnerTune · Grundlage für Metrolist, Espresso und andere Forks</string>
     <string name="about_position_yuki">dummy reze | Admin</string>
     <string name="spotify_reload_playlist">Lade Playlist neu</string>
     <string name="spotify_show_playlist_desc">Zeige Spotify-Playlists in der Bibliothek an.</string>
@@ -514,8 +514,8 @@
     <string name="storage_location_sheet_title">Speicherort</string>
     <string name="storage_location_apply">Diesen Speicher verwenden</string>
     <string name="storage_folder_selected_restart">Speicherordner gespeichert. App startet in 3 Sekunden neu.</string>
-    <string name="storage_folder_not_writable">ArchiveTune kann keine Cachedateien in diesen Ordner schreiben.</string>
-    <string name="storage_cache_clear_warning">Lasse ArchiveTune offen während Cachedateien entfernt werden.</string>
+    <string name="storage_folder_not_writable">Espresso kann keine Cachedateien in diesen Ordner schreiben.</string>
+    <string name="storage_cache_clear_warning">Lasse Espresso offen während Cachedateien entfernt werden.</string>
     <string name="history_duration_desc">Minimale Wiedergabezeit, um einen Song als gehört zu zählen</string>
     <string name="crossfade_gapless_title">Lückenlose Alben überspringen</string>
     <string name="restore_corrupted">Die Backupdatei scheint korrumpiert zu sein und konnte nicht gelesen werden.</string>

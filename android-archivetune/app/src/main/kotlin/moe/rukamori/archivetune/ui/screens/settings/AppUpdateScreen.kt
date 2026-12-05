@@ -9,6 +9,8 @@
 
 package moe.rukamori.archivetune.ui.screens.settings
 
+import androidx.compose.material3.FilterChip
+import moe.rukamori.archivetune.updates.EspressoUpdateChannel
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -163,6 +165,7 @@ fun AppUpdateScreen(
     viewModel: AppUpdateViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val channel by viewModel.channel.collectAsStateWithLifecycle()
     val updateRequired by viewModel.updateRequired.collectAsStateWithLifecycle()
     val mandatory = updateRequired || (state as? AppUpdateState.Success)?.release?.isMandatory == true
     val context = LocalContext.current
@@ -231,6 +234,8 @@ fun AppUpdateScreen(
     BackHandler { viewModel.back() }
     AppUpdateContent(
         state = state,
+        channel = channel,
+        onSelectChannel = viewModel::selectChannel,
         mandatory = mandatory,
         animationsDisabled = LocalAnimationsDisabled.current || (durationScale?.scaleFactor ?: 1f) == 0f,
         onBack = viewModel::back,
@@ -364,6 +369,8 @@ private fun <T> effectsSpec(animationsDisabled: Boolean): FiniteAnimationSpec<T>
 @Composable
 private fun AppUpdateContent(
     state: AppUpdateState,
+    channel: EspressoUpdateChannel,
+    onSelectChannel: (EspressoUpdateChannel) -> Unit,
     mandatory: Boolean,
     animationsDisabled: Boolean,
     onBack: () -> Unit,
@@ -388,6 +395,23 @@ private fun AppUpdateContent(
     val downloading = success?.transfer as? AppUpdateTransfer.Downloading
     val header = state.toHeader(mandatory)
 
+    val channelSelector: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+            Text(stringResource(R.string.espresso_update_channel), style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EspressoUpdateChannel.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == channel,
+                        onClick = { onSelectChannel(option) },
+                        enabled = downloading == null && !mandatory &&
+                            success?.openingExternalAction != true,
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -405,15 +429,18 @@ private fun AppUpdateContent(
                 containerColor = MaterialTheme.colorScheme.surface,
                 scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             )
-            if (compactHeight) {
-                TopAppBar(title = title, navigationIcon = navigationIcon, colors = colors)
-            } else {
-                MediumFlexibleTopAppBar(
-                    title = title,
-                    navigationIcon = navigationIcon,
-                    colors = colors,
-                    scrollBehavior = scrollBehavior,
-                )
+            Column {
+                if (compactHeight) {
+                    TopAppBar(title = title, navigationIcon = navigationIcon, colors = colors)
+                } else {
+                    MediumFlexibleTopAppBar(
+                        title = title,
+                        navigationIcon = navigationIcon,
+                        colors = colors,
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
+                channelSelector()
             }
         },
         bottomBar = {

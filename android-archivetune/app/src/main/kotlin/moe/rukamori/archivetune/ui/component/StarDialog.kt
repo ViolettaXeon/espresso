@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -148,27 +147,6 @@ fun StarDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            uriHandler.openUri("https://miuka.moe/donate")
-                            onSupport()
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight, hasStartIcon = true),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.coffee),
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
-                        )
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(
-                            text = stringResource(R.string.support_development_donate),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -184,7 +162,7 @@ fun StarDialog(
 
                         FilledTonalButton(
                             onClick = {
-                                uriHandler.openUri("https://github.com/rukamori/ArchiveTune")
+                                uriHandler.openUri("https://github.com/ViolettaXeon/espresso")
                                 onSupport()
                             },
                             modifier = Modifier.heightIn(min = 48.dp),

@@ -423,7 +423,7 @@ class AboutViewModel
                             id = "github",
                             iconResId = R.drawable.github,
                             labelResId = R.string.about_content_desc_github,
-                            url = "https://github.com/rukamori/ArchiveTune",
+                            url = "https://github.com/ViolettaXeon/espresso",
                             emphasis = AboutLinkEmphasis.PRIMARY,
                         ),
                         AboutLinkUiModel(

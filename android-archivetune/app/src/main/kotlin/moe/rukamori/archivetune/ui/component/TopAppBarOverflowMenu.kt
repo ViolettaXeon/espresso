@@ -54,7 +54,6 @@ fun TopAppBarOverflowMenu(
     accountImageUrl: String?,
     hazeState: HazeState,
     pureBlack: Boolean,
-    hasUnreadNews: Boolean,
     hasUpdateAvailable: Boolean,
     onDismissRequest: () -> Unit,
     onSelect: (MainMenuDestination) -> Unit,
@@ -78,15 +77,6 @@ fun TopAppBarOverflowMenu(
             iconRes = R.drawable.new_release,
             contentColor = contentColor,
             onClick = remember(onSelect) { { onSelect(MainMenuDestination.NewRelease) } },
-        )
-        OverflowMenuDivider()
-        OverflowAction(
-            label = stringResource(R.string.news),
-            iconRes = R.drawable.newspaper,
-            contentColor = contentColor,
-            hasBadge = hasUnreadNews,
-            badgeDescription = if (hasUnreadNews) stringResource(R.string.news_tooltip_title) else null,
-            onClick = remember(onSelect) { { onSelect(MainMenuDestination.News) } },
         )
         OverflowMenuDivider()
         OverflowAction(

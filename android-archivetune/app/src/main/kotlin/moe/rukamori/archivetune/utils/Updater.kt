@@ -63,7 +63,7 @@ object Updater {
     private val releaseRepo: String
         get() = BuildConfig.RELEASE_GITHUB_REPO
 
-    private const val CommitHistoryBaseUrl = "https://api.github.com/repos/rukamori/ArchiveTune"
+    private const val CommitHistoryBaseUrl = "https://api.github.com/repos/ViolettaXeon/espresso"
 
     private val stableReleaseBaseUrl: String
         get() = "https://github.com/$releaseOwner/$releaseRepo/releases"
@@ -270,8 +270,7 @@ object Updater {
                     }
             }
         val assetDownloadUrl = asset?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
-        val downloadUrl = item.optString("download_url").takeIf { !item.isNull("download_url") && it.isNotBlank() }
-            ?: assetDownloadUrl
+        val downloadUrl = assetDownloadUrl
         return ReleaseInfo(
             tagName = item.optString("tag_name", ""),
             name = asset?.optString("label")?.removePrefix("Espresso Android ") ?: item.optString("name", ""),
@@ -287,32 +286,14 @@ object Updater {
 
     internal fun getReleasePageUrl(version: String? = null): String {
         if (version == null) return stableReleaseBaseUrl
-        val versionName = parseSemVerOrNull(version)?.normalizedName() ?: version.trim().removePrefix("v")
-        return "$stableReleaseBaseUrl/tag/${Uri.encode("v$versionName")}"
+        return stableReleaseBaseUrl
     }
 
     internal suspend fun getReleaseForVersion(version: String): Result<ReleaseInfo?> =
         runCatchingCancellable {
-            getCachedReleases().firstOrNull { isSameVersion(getReleaseVersionName(it), version) }?.let {
-                return@runCatchingCancellable it
+            getAllReleases().getOrThrow().firstOrNull {
+                it.downloadUrl != null && isSameVersion(getReleaseVersionName(it), version)
             }
-            val versionName = parseSemVerOrNull(version)?.normalizedName() ?: version.trim().removePrefix("v")
-            for (tag in listOf("v$versionName", versionName)) {
-                val response = client.get("https://api.github.com/repos/$releaseOwner/$releaseRepo/releases/tags/${Uri.encode(tag)}") {
-                    headers {
-                        append("Accept", "application/vnd.github+json")
-                        append("User-Agent", "ArchiveTune")
-                    }
-                    timeout { requestTimeoutMillis = 10_000 }
-                }
-                val body = response.bodyAsText()
-                if (response.status == HttpStatusCode.NotFound) continue
-                check(response.status.value in 200..299) { "Failed to fetch release: HTTP ${response.status.value}" }
-                val release = parseReleaseJson(JSONObject(body), stableReleaseArtifactName())
-                check(isSameVersion(getReleaseVersionName(release), version)) { "Release does not match installed version" }
-                return@runCatchingCancellable release
-            }
-            null
         }
 
     private fun getTopReleaseFingerprint(releases: List<ReleaseInfo>): String {
@@ -335,7 +316,7 @@ object Updater {
                 timeout { requestTimeoutMillis = 10_000 }
                 headers {
                     append("Accept", "application/vnd.github+json")
-                    append("User-Agent", "ArchiveTune")
+                    append("User-Agent", "Espresso")
                     if (!cachedEtag.isNullOrBlank()) {
                         append("If-None-Match", cachedEtag)
                     }
@@ -455,7 +436,7 @@ object Updater {
         }
 
     suspend fun getAllReleases(
-        perPage: Int = 30,
+        perPage: Int = 100,
         forceRefresh: Boolean = false,
     ): Result<List<ReleaseInfo>> {
         if (!isUpdaterDistribution) {
