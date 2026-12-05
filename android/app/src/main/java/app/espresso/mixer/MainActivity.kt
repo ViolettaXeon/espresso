@@ -86,6 +86,7 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    var accountMenu by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var updatePage by rememberSaveable { mutableStateOf(false) }
     UpdateInstaller(updates, library::notify)
@@ -139,8 +140,8 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
                             modifier = Modifier.width(148.dp).aspectRatio(1672f / 941f).semantics { heading() }
                         )
                     }
-                    IconButton(onClick = { settings = true }) {
-                        Icon(Icons.Rounded.Settings, "Configuración")
+                    IconButton(onClick = { accountMenu = true }) {
+                        Icon(Icons.Rounded.AccountCircle, "Menú de cuenta")
                     }
                 }
             }
@@ -185,6 +186,12 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
                 UpdateProgress(updates.progress)
             }
         }, confirmButton = {})
+    }
+    if (accountMenu) {
+        AccountMenu(updates.version, dismiss = { accountMenu = false }) {
+            accountMenu = false
+            settings = true
+        }
     }
     if (newPlaylist) {
         var name by rememberSaveable { mutableStateOf("") }
