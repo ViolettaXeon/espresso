@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -195,7 +199,13 @@ private fun PageHeader(title: String, subtitle: String? = null) {
 @Composable
 private fun HomePage(library: Library, import: () -> Unit, openLibrary: () -> Unit, openMusic: (MusicEntry) -> Unit, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { PageHeader("Espresso") }
+        item {
+            Image(
+                painter = painterResource(R.drawable.espresso_wordmark),
+                contentDescription = "Espresso",
+                modifier = Modifier.width(180.dp).aspectRatio(1672f / 941f).semantics { heading() }
+            )
+        }
         item {
             val colors = MaterialTheme.colorScheme
             Surface(shape = RoundedCornerShape(32.dp), color = colors.primaryContainer) {
