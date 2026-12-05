@@ -40,7 +40,7 @@ internal sealed class CanvasClips(string folder)
             await using var metadataStream = await lookup.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             using var metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             metadataTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-            var length = await metadataStream.ReadAtLeastAsync(payload, payload.Length, throwIfEndOfStream: false,
+            var length = await metadataStream.ReadAtLeastAsync(payload, payload.Length, false,
                 cancellationToken: metadataTimeout.Token).ConfigureAwait(false);
             if (length == payload.Length) return null;
             using var json = JsonDocument.Parse(payload.AsMemory(0, length));
