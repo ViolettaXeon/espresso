@@ -52,15 +52,18 @@ internal object YouTubePlayback {
     private val listId = Regex("[A-Za-z0-9_-]{4,126}")
     private val channelId = Regex("UC[A-Za-z0-9_-]{22}")
 
-    fun clientVersion(): String {
-        service // Initialize NewPipe's downloader before requesting its client profile.
-        return YoutubeParsingHelper.getYoutubeMusicClientVersion()
+    private val discoveredProfile by lazy {
+        try {
+            service // Initialize NewPipe's downloader before requesting its client profile.
+            val version = YoutubeParsingHelper.getYoutubeMusicClientVersion()
+            version to YoutubeParsingHelper.getYoutubeMusicHeaders()
+        } catch (_: Exception) {
+            // The fallback transport can still use its bundled client version.
+            null
+        }
     }
 
-    fun clientHeaders(): Map<String, List<String>> {
-        service
-        return YoutubeParsingHelper.getYoutubeMusicHeaders()
-    }
+    fun clientProfile(): Pair<String, Map<String, List<String>>>? = discoveredProfile
 
     suspend fun search(query: String, kind: MusicKind): List<MusicEntry> = withContext(Dispatchers.IO) {
         val filter = when (kind) {

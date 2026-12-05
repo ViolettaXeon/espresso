@@ -125,7 +125,8 @@ internal object MusicCatalog {
 
     private suspend fun request(operation: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val origin = "https://music.youtube.com"
-        val version = try { YouTubePlayback.clientVersion() } catch (_: Exception) { fallbackClientVersion }
+        val profile = YouTubePlayback.clientProfile()
+        val version = profile?.first ?: fallbackClientVersion
         val link = URI.create("$origin/youtubei/v1/$operation?prettyPrint=false").toURL()
         val connection = (link.openConnection() as HttpsURLConnection).apply {
             requestMethod = "POST"
@@ -134,7 +135,7 @@ internal object MusicCatalog {
             instanceFollowRedirects = false
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
-            YouTubePlayback.clientHeaders().forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
+            profile?.second?.forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
             setRequestProperty("Origin", origin)
             setRequestProperty("Referer", "$origin/")
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
