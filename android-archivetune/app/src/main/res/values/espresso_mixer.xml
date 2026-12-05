@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="espresso_mixer" translatable="false">Mezclador de Espresso</string>
+    <string name="espresso_mixer_subtitle" translatable="false">Transiciones y proyectos .latte</string>
+</resources>
