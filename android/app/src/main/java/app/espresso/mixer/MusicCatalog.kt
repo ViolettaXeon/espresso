@@ -73,6 +73,11 @@ internal object MusicCatalog {
         }
     }
 
+    suspend fun coverTracks(entry: MusicEntry): List<MusicEntry> {
+        if (!collectionPattern.matches(entry.id)) return emptyList()
+        return rows(request("browse", JSONObject().put("browseId", entry.id)), MusicKind.Song).take(4)
+    }
+
     private suspend fun browseMusic(entry: MusicEntry): List<MusicEntry> {
         require(collectionPattern.matches(entry.id))
         val items = mutableListOf<MusicEntry>()
@@ -200,12 +205,12 @@ internal object MusicCatalog {
             MusicKind.Artist -> browse?.takeIf { it.startsWith("UC") }
             else -> track
         } ?: return null
-        val artwork = row.optJSONObject("thumbnail").find("thumbnails")
+        val artwork = (row.optJSONObject("thumbnail").find("thumbnails") + row.find("thumbnails"))
             .filterIsInstance<JSONArray>().firstOrNull()?.let { thumbnails ->
                 (0 until thumbnails.length()).asSequence().mapNotNull(thumbnails::optJSONObject)
-                    .filter { it.optString("url").startsWith("https://") }
+                    .filter { it.optString("url").startsWith("https://") || it.optString("url").startsWith("//") }
                     .minByOrNull { kotlin.math.abs(it.optInt("width", 240) - 240) }
-                    ?.optString("url")
+                    ?.optString("url")?.let { if (it.startsWith("//")) "https:$it" else it }
             }
         return MusicEntry(id, name, subtitle.label().take(500), kind, artwork)
     }

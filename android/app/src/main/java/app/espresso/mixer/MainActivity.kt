@@ -2,6 +2,7 @@
 
 package app.espresso.mixer
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -50,10 +51,18 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private var updateRequest by mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OPEN_UPDATES) updateRequest++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { EspressoTheme { Espresso(viewModel(), viewModel()) } }
+        if (intent.action == OPEN_UPDATES) updateRequest++
+        setContent { EspressoTheme { Espresso(viewModel(), viewModel(), updateRequest) } }
     }
 }
 
@@ -81,14 +90,24 @@ private enum class Section(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun Espresso(library: Library, updates: AndroidUpdates) {
+private fun Espresso(library: Library, updates: AndroidUpdates, updateRequest: Int) {
     var section by rememberSaveable { mutableStateOf(Section.Home) }
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
     var fullPlayer by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     var accountMenu by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var updatePage by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(updateRequest) {
+        if (updateRequest > 0) {
+            fullPlayer = false
+            accountMenu = false
+            showHistory = false
+            settings = true
+            updatePage = true
+        }
+    }
     UpdateInstaller(updates, library::notify)
     LaunchedEffect(Unit) { updates.checkOnLaunch() }
     val collections = remember { mutableStateListOf<MusicEntry>() }
@@ -114,9 +133,10 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
             delay(2 * 60 * 60 * 1000L)
         }
     }
-    BackHandler(fullPlayer || settings || updatePage || playlist != null || collection != null || section != Section.Home) {
+    BackHandler(fullPlayer || showHistory || settings || updatePage || playlist != null || collection != null || section != Section.Home) {
         when {
             fullPlayer -> fullPlayer = false
+            showHistory -> showHistory = false
             updatePage -> updatePage = false
             settings -> settings = false
             playlist != null -> playlistId = null
@@ -128,8 +148,8 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (!fullPlayer && !settings && !updatePage) {
-                val showWordmark = section == Section.Home && playlist == null && collection == null
+            if (!fullPlayer && !showHistory && !settings && !updatePage && playlist == null && collection == null) {
+                val showWordmark = section == Section.Home
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp),
                     horizontalArrangement = if (showWordmark) Arrangement.SpaceBetween else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -140,14 +160,22 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
                             modifier = Modifier.width(148.dp).aspectRatio(1672f / 941f).semantics { heading() }
                         )
                     }
-                    IconButton(onClick = { accountMenu = true }) {
-                        Icon(Icons.Rounded.AccountCircle, "Menú de cuenta")
+                    if (section == Section.Library) {
+                        Text("Biblioteca", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold)
+                    }
+                    Row {
+                        IconButton(onClick = { showHistory = true }) { Icon(Icons.Rounded.History, "Historial") }
+                        IconButton(onClick = {}, enabled = false) { Icon(Icons.Rounded.Groups, "Together") }
+                        IconButton(onClick = { accountMenu = true }) {
+                            Icon(Icons.Rounded.AccountCircle, "Menú de cuenta")
+                        }
                     }
                 }
             }
         },
         bottomBar = {
-            if (!fullPlayer && !settings && !updatePage) Column {
+            if (!fullPlayer && !showHistory && !settings && !updatePage) Column {
                 library.current?.let { MiniPlayer(it, library, onOpen = { fullPlayer = true }) }
                 FloatingNavigation(section) { item ->
                     section = item
@@ -161,17 +189,18 @@ private fun Espresso(library: Library, updates: AndroidUpdates) {
             val page = Modifier.widthIn(max = 700.dp).fillMaxSize()
             when {
                 fullPlayer -> PlayerPage(library, { fullPlayer = false }, page)
+                showHistory -> HistoryPage(library, { showHistory = false }, page)
                 updatePage -> UpdatesScreen(updates, { updatePage = false }, page)
                 settings -> SettingsScreen({ updatePage = true }, { settings = false }, page)
                 playlist != null -> PlaylistPage(playlist, library, { playlistId = null }, page)
                 collection != null -> OnlineCollection(collection, { collections.removeAt(collections.lastIndex) },
-                    openMusic, external, library::downloadOnline, page)
+                    openMusic, external, library::downloadOnline, library::playOnlineCollection, page)
                 section == Section.Home -> HomePage(library, openMusic, external, page)
                 section == Section.Library -> LibraryPage(library, import, { newPlaylist = true },
                     { openProject.launch(arrayOf("*/*")) }, { playlistId = it }, page)
                 else -> SearchPage(library, openMusic, external, page)
             }
-            if (library.downloadingOnline || library.openingOnline || library.importing) {
+            if (library.downloadingOnline || library.importing) {
                 val progress = library.downloadProgress
                 if (library.downloadingOnline && progress != null) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -276,41 +305,6 @@ private fun HomePage(library: Library, openMusic: (MusicEntry) -> Unit, external
 }
 
 @Composable
-private fun LibraryPage(
-    library: Library, import: () -> Unit, create: () -> Unit, importProject: () -> Unit,
-    open: (String) -> Unit, modifier: Modifier
-) {
-    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { PageHeader("Biblioteca") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = import, enabled = !library.importing) { Text("Importar audio") }
-                FilledTonalButton(onClick = create) { Text("Nueva playlist") }
-            }
-        }
-        item {
-            OutlinedButton(onClick = importProject, enabled = !library.importing) { Text("Abrir proyecto .latte") }
-        }
-        if (library.playlists.isNotEmpty()) item { Text("Playlists", style = MaterialTheme.typography.titleLarge) }
-        items(library.playlists, key = Playlist::id) { playlist ->
-            Surface(onClick = { open(playlist.id) }, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.QueueMusic, null)
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(playlist.title, fontWeight = FontWeight.Bold)
-                        Text("${playlist.trackIds.size} canciones", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        item { Text("Canciones", style = MaterialTheme.typography.titleLarge) }
-        if (library.tracks.isEmpty()) item { Text("Aquí aparecerá el audio que importes.") }
-        items(library.tracks, key = Track::uri) { track -> TrackRow(track) { library.play(library.tracks, library.tracks.indexOf(track)) } }
-    }
-}
-
-@Composable
 private fun SearchField(value: String, change: (String) -> Unit, label: String) {
     OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
         leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = CircleShape)
@@ -358,35 +352,67 @@ private fun PlaylistPage(playlist: Playlist, library: Library, back: () -> Unit,
     val queue = if (alphabetical) original.sortedBy { it.title.lowercase(Locale.getDefault()) } else original
     val visible = queue.filter { it.matches(query.trim()) }
 
+    var searching by rememberSaveable(playlist.id) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") } }
-        item { PageHeader(playlist.title, "${queue.size} canciones") }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Opciones de la playlist") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Editar canciones") }, onClick = { menu = false; editing = true })
+                        DropdownMenuItem(text = { Text("Reproducir mezcla") }, enabled = original.size >= 2,
+                            onClick = { menu = false; library.playMixed(playlist, original) })
+                        DropdownMenuItem(text = { Text("Guardar proyecto .latte") }, enabled = !library.importing, onClick = {
+                            menu = false
+                            val name = playlist.title.map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("")
+                            saveProject.launch("$name.latte")
+                        })
+                    }
+                }
+            }
+        }
+        item {
+            Surface(Modifier.fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(80.dp))
+                }
+            }
+        }
+        item {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(16.dp)) { PageHeader(playlist.title, "${queue.size} canciones") }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = { library.play(queue) }, enabled = queue.isNotEmpty()) {
-                    Icon(Icons.Rounded.PlayArrow, "Reproducir playlist")
+                Button(onClick = { library.play(queue, queue.indices.random(), shuffled = true) },
+                    modifier = Modifier.weight(1f), enabled = queue.isNotEmpty()) {
+                    Icon(Icons.Rounded.Shuffle, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Aleatorio", maxLines = 1)
                 }
-                FilledTonalIconButton(onClick = { library.play(queue, queue.indices.random(), shuffled = true) },
-                    enabled = queue.isNotEmpty()) { Icon(Icons.Rounded.Shuffle, "Reproducir al azar") }
-                TextButton(onClick = { editing = true }) { Text("Editar canciones") }
+                Button(onClick = { library.play(queue) }, modifier = Modifier.weight(1f), enabled = queue.isNotEmpty()) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reproducir", maxLines = 1)
+                }
             }
         }
         item {
-            FilledTonalButton(onClick = { library.playMixed(playlist, original) }, enabled = original.size >= 2) {
-                Icon(Icons.Rounded.Tune, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Reproducir mezcla")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(alphabetical, { alphabetical = !alphabetical },
+                    label = { Text(if (alphabetical) "Título (A–Z)" else "Orden de lista") })
+                FilledTonalIconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                    Icon(Icons.Rounded.Search, "Buscar en la playlist")
+                }
             }
         }
-        item {
-            OutlinedButton(onClick = {
-                val name = playlist.title.map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("")
-                saveProject.launch("$name.latte")
-            }, enabled = !library.importing) { Text("Guardar proyecto .latte") }
-        }
-        item { FilterChip(alphabetical, { alphabetical = !alphabetical },
-            label = { Text(if (alphabetical) "Título (A–Z)" else "Orden de lista") }) }
-        item { SearchField(query, { query = it }, "Buscar en la playlist") }
+        if (searching) item { SearchField(query, { query = it }, "Buscar en la playlist") }
         if (visible.isEmpty()) item { Text(if (queue.isEmpty()) "Agrega canciones de tu biblioteca." else "Sin coincidencias.") }
         items(visible, key = Track::uri) { track ->
             val editMix: (() -> Unit)? = if (track.uri in nextTrack) ({ mixing = track.uri }) else null
@@ -437,7 +463,7 @@ private fun PlaylistEditor(playlist: Playlist, library: Library, close: () -> Un
 }
 
 @Composable
-private fun TrackRow(track: Track, editMix: (() -> Unit)? = null, play: () -> Unit) {
+internal fun TrackRow(track: Track, editMix: (() -> Unit)? = null, play: () -> Unit) {
     Surface(onClick = play, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -481,6 +507,7 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
     var duration by remember { mutableLongStateOf(0) }
     var seeking by remember { mutableStateOf<Float?>(null) }
     val player = library.player
+    var showTimer by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
@@ -508,6 +535,12 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(library.current?.title ?: "Espresso", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(library.current?.artist.orEmpty(), color = colors.onSurfaceVariant)
+            library.current?.let { track ->
+                val favorite = track.uri in library.favorites
+                IconToggleButton(checked = favorite, onCheckedChange = { library.toggleFavorite(track) }) {
+                    Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Me gusta")
+                }
+            }
         }
         Slider(value = (seeking ?: position.toFloat()).coerceIn(0f, duration.coerceAtLeast(1).toFloat()),
             onValueChange = { seeking = it }, onValueChangeFinished = {
@@ -524,6 +557,9 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
             FilledTonalIconButton(onClick = { library.skip(next = true) }) { Icon(Icons.Rounded.SkipNext, "Siguiente") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalIconButton(onClick = { showTimer = true }) {
+                Icon(Icons.Rounded.Timer, "Temporizador de apagado")
+            }
             FilledTonalIconButton(onClick = { showQueue = true }, enabled = library.queue.isNotEmpty()) {
                 Icon(Icons.Rounded.QueueMusic, "Cola")
             }
@@ -535,6 +571,21 @@ private fun PlayerPage(library: Library, back: () -> Unit, modifier: Modifier) {
                 Icon(Icons.Rounded.Repeat, "Repetir cola")
             }
         }
+    }
+    if (showTimer) {
+        AlertDialog(onDismissRequest = { showTimer = false }, title = { Text("Temporizador de apagado") }, text = {
+            Column {
+                if (library.sleepMinutes != null) Text("Temporizador activo")
+                for (minutes in listOf(15, 30, 45, 60)) {
+                    TextButton(onClick = { library.setSleepTimer(minutes); showTimer = false }) {
+                        Text("$minutes minutos")
+                    }
+                }
+                if (library.sleepMinutes != null) TextButton(onClick = { library.setSleepTimer(null); showTimer = false }) {
+                    Text("Desactivar temporizador")
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showTimer = false }) { Text("Cerrar") } })
     }
     if (showQueue) {
         AlertDialog(onDismissRequest = { showQueue = false }, title = { Text("Cola") }, text = {

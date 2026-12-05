@@ -17,6 +17,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -26,6 +27,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -37,13 +40,22 @@ import kotlinx.coroutines.ensureActive
 
 data class Track(val uri: String, val title: String, val artist: String, val filename: String = "")
 data class Playlist(val id: String, val title: String, val trackIds: List<String>)
+data class PlayHistory(val track: Track, val times: Int)
 
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
     private val context = application
     private val preferences = context.getSharedPreferences("library", 0)
     private val casualPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context,
-            OkHttpDataSource.Factory(Network.client))))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(
+            DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Network.client))
+        ) { request ->
+            val id = request.uri.takeIf { it.scheme == "espresso-youtube" }?.lastPathSegment
+            if (id == null) request else try {
+                request.withUri(Uri.parse(runBlocking { YouTubePlayback.resolve(id).url }))
+            } catch (error: Exception) {
+                throw java.io.IOException("No se pudo resolver el audio de YouTube Music.", error)
+            }
+        }))
         .build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -110,32 +122,65 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun notify(message: String) { this.message = message }
 
-    internal var openingOnline by mutableStateOf(false)
-        private set
     internal var downloadingOnline by mutableStateOf(false)
         private set
     internal var downloadProgress by mutableStateOf<Float?>(null)
         private set
-    private var onlineJob: Job? = null
 
-    internal fun playOnline(entry: MusicEntry) {
-        if (!entry.playable) return
-        onlineJob?.cancel()
-        onlineJob = viewModelScope.launch {
-            openingOnline = true
-            try {
-                val existing = downloadedTrack(entry)
-                val track = existing ?: YouTubePlayback.resolve(entry.id).let { stream ->
-                    Track(stream.url, entry.title, entry.subtitle)
-                }
-                startQueue(listOf(track), 0, false)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                message = "No se pudo reproducir esta pista. Puedes abrirla en YouTube Music desde su menú."
-            } finally {
-                openingOnline = false
-            }
+    internal fun playOnline(entry: MusicEntry) = playOnlineCollection(listOf(entry))
+
+    internal fun playOnlineCollection(entries: List<MusicEntry>, shuffled: Boolean = false) {
+        val songs = entries.filter(MusicEntry::playable)
+        val queue = songs.map { entry ->
+            downloadedTrack(entry) ?: Track("espresso-youtube:///${entry.id}", entry.title, entry.subtitle)
+        }
+        if (queue.isNotEmpty()) play(queue, if (shuffled) queue.indices.random() else 0, shuffled)
+    }
+
+    var sleepMinutes by mutableStateOf<Int?>(null)
+        private set
+    var history by mutableStateOf(readArray("playHistory") { item ->
+        PlayHistory(Track(item.getString("uri"), item.getString("title"), item.getString("artist")), item.optInt("times", 1))
+    })
+        private set
+    var favorites by mutableStateOf(preferences.getStringSet("favoriteTracks", emptySet()).orEmpty().toSet())
+        private set
+    private var lastRecordedUri: String? = null
+
+    fun toggleFavorite(track: Track) {
+        favorites = if (track.uri in favorites) favorites - track.uri else favorites + track.uri
+        preferences.edit().putStringSet("favoriteTracks", favorites).apply()
+    }
+
+    private fun rememberPlayback() {
+        val track = current ?: return
+        if (track.uri == lastRecordedUri) return
+        lastRecordedUri = track.uri
+        val previous = history.firstOrNull { it.track.uri == track.uri }
+        history = (listOf(PlayHistory(track, (previous?.times ?: 0) + 1)) +
+            history.filterNot { it.track.uri == track.uri }).take(250)
+        preferences.edit().putString("playHistory", JSONArray(history.map { item ->
+            JSONObject().put("uri", item.track.uri).put("title", item.track.title)
+                .put("artist", item.track.artist).put("times", item.times)
+        }).toString()).apply()
+    }
+
+    fun downloaded(track: Track): Boolean =
+        track.uri.startsWith(File(context.filesDir, "youtube-audio").toURI().toString())
+
+    private var sleepJob: Job? = null
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        sleepMinutes = minutes
+        if (minutes == null) return
+        sleepJob = viewModelScope.launch {
+            delay(minutes * 60_000L)
+            stopMixPreview()
+            val mix = mixedPlaylist
+            if (mix != null && player.playWhenReady) mix.pauseOrResume() else player.pause()
+            sleepMinutes = null
+            message = "La reproducción se pausó al terminar el temporizador."
         }
     }
 
@@ -394,7 +439,6 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun play(queue: List<Track>, index: Int = 0, shuffled: Boolean = false) {
         if (index !in queue.indices) return
-        onlineJob?.cancel()
         startQueue(queue, index, shuffled)
     }
 
@@ -402,6 +446,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         stopMixPreview()
         stopMixedPlaylist()
         this.queue = queue
+        lastRecordedUri = null
         player.shuffleModeEnabled = shuffled
         player.setMediaItems(queue.map { track ->
             MediaItem.Builder().setUri(track.uri).setMediaId(track.uri)
@@ -414,12 +459,12 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     fun playMixed(playlist: Playlist, entries: List<Track>) {
         if (entries.size < 2) return
-        onlineJob?.cancel()
         stopMixPreview()
         stopMixedPlaylist()
         casualPlayer.pause()
         casualPlayer.removeListener(this)
         queue = entries
+        lastRecordedUri = null
         mixingPlaylist = true
         shuffle = false
         val mix = MixedPlaylist(context, entries)
@@ -459,6 +504,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         }
         current = mix.items[mix.index]
         playing = player.isPlaying
+        if (playing) rememberPlayback()
     }
 
     private fun stopMixedPlaylist() {
@@ -510,12 +556,16 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         else player.repeatMode = if (repeat) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
     }
 
-    override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        playing = isPlaying
+        if (isPlaying) rememberPlayback()
+    }
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffle = shuffleModeEnabled }
     override fun onRepeatModeChanged(repeatMode: Int) { repeat = repeatMode != Player.REPEAT_MODE_OFF }
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         if (mixingPlaylist) return
         current = queue.firstOrNull { it.uri == mediaItem?.mediaId }
+        if (player.isPlaying) rememberPlayback()
     }
     override fun onPlayerError(error: PlaybackException) {
         message = Network.failureMessage(error, "YouTube Music")

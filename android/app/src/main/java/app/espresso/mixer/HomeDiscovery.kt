@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 
 internal fun LazyListScope.discoveryShelves(
     discovery: Discovery?, loading: Boolean, error: String?, retry: () -> Unit,
@@ -170,17 +171,38 @@ private fun CoverTile(entry: MusicEntry, modifier: Modifier, open: () -> Unit) {
 }
 
 @Composable
-internal fun MusicArtwork(entry: MusicEntry, modifier: Modifier, rounded: Boolean = true) {
-    val frame = if (rounded) modifier.clip(RoundedCornerShape(10.dp)) else modifier
-    val source = entry.artwork ?: if (entry.playable) "https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg" else null
+internal fun MusicArtwork(entry: MusicEntry, modifier: Modifier, rounded: Boolean = true,
+    collectionTracks: List<MusicEntry>? = null) {
+    val frame = if (rounded) modifier.clip(RoundedCornerShape(12.dp)) else modifier
+    val fallback = if (entry.playable) "https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg" else null
+    var source by remember(entry.id, entry.artwork) { mutableStateOf(entry.artwork ?: fallback) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val loader = remember(context.applicationContext) {
-        ArtworkLoader.get(context.applicationContext)
+    val loader = remember(context.applicationContext) { ArtworkLoader.get(context.applicationContext) }
+    val covers by produceState(emptyList<MusicEntry>(), entry.id, source, collectionTracks) {
+        if (source != null || entry.playable) return@produceState
+        value = collectionTracks?.filter(MusicEntry::playable)?.take(4) ?: try {
+            MusicCatalog.coverTracks(entry)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
     Box(frame.background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
         Icon(if (entry.playable) Icons.Rounded.MusicNote else Icons.Rounded.LibraryMusic, null)
-        if (source != null) AsyncImage(source, null, imageLoader = loader, modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop)
+        val cover = source
+        when {
+            cover != null -> AsyncImage(cover, null, imageLoader = loader, modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop, onError = { source = fallback.takeUnless { it == cover } })
+            covers.size == 4 -> Column(Modifier.matchParentSize()) {
+                covers.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
+                        row.forEach { track -> MusicArtwork(track, Modifier.weight(1f).fillMaxHeight(), rounded = false) }
+                    }
+                }
+            }
+            covers.isNotEmpty() -> MusicArtwork(covers.first(), Modifier.matchParentSize(), rounded = false)
+        }
     }
 }
 

@@ -2,10 +2,13 @@
 
 package app.espresso.mixer
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +23,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -31,6 +39,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -64,9 +75,16 @@ internal fun UpdateInstaller(updates: AndroidUpdates, notify: (String) -> Unit) 
         if (context.packageManager.canRequestPackageInstalls()) openInstaller()
         else updates.installerUnavailable("Android requiere permiso para instalar actualizaciones desde Espresso.")
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ -> resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val pending = updates.pendingApk
-    LaunchedEffect(pending) {
-        if (pending == null) return@LaunchedEffect
+    LaunchedEffect(pending, resumed) {
+        if (pending == null || !resumed) return@LaunchedEffect
         if (context.packageManager.canRequestPackageInstalls()) {
             openInstaller()
         } else if (updates.requestInstallPermission()) {
@@ -103,6 +121,9 @@ internal fun SettingsScreen(openUpdates: () -> Unit, back: () -> Unit, modifier:
 @Composable
 internal fun UpdatesScreen(updates: AndroidUpdates, back: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        updates.check()
+    }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BackButton(back)
@@ -138,7 +159,11 @@ internal fun UpdatesScreen(updates: AndroidUpdates, back: () -> Unit, modifier: 
                     Spacer(Modifier.width(8.dp))
                     Text("Ver registro de cambios")
                 }
-                OutlinedButton(onClick = updates::check, enabled = !updates.active && updates.pendingApk == null,
+                OutlinedButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else updates.check()
+                }, enabled = !updates.active && updates.pendingApk == null,
                     modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Update, null)
                     Spacer(Modifier.width(8.dp))

@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -98,7 +99,8 @@ internal fun OnlineSearch(open: (MusicEntry) -> Unit, external: (MusicEntry) -> 
 
 @Composable
 internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicEntry) -> Unit,
-    external: (MusicEntry) -> Unit, download: (MusicEntry) -> Unit, modifier: Modifier) {
+    external: (MusicEntry) -> Unit, download: (MusicEntry) -> Unit,
+    playCollection: (List<MusicEntry>, Boolean) -> Unit, modifier: Modifier) {
     var results by remember(entry.id) { mutableStateOf<List<MusicEntry>>(emptyList()) }
     var status by remember(entry.id) { mutableStateOf("") }
     var loading by remember(entry.id) { mutableStateOf(true) }
@@ -116,19 +118,81 @@ internal fun OnlineCollection(entry: MusicEntry, back: () -> Unit, open: (MusicE
             loading = false
         }
     }
-    val visible = results.filter { it.title.contains(query, true) || it.subtitle.contains(query, true) }
-        .let { if (sorted) it.sortedBy { item -> item.title.lowercase() } else it }
-    LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") } }
-        item { Text(entry.title, style = MaterialTheme.typography.headlineLarge) }
-        item { OutlinedButton(onClick = { external(entry) }) { Text("Abrir en YouTube Music") } }
+    var searchOpen by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val ordered = if (sorted) results.sortedBy { it.title.lowercase() } else results
+    val visible = ordered.filter { it.title.contains(query, true) || it.subtitle.contains(query, true) }
+    val playable = ordered.filter(MusicEntry::playable)
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Opciones de la colección") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Abrir en YouTube Music") }, onClick = { menu = false; external(entry) })
+                    }
+                }
+            }
+        }
+        item {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                MusicArtwork(entry, Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(1f)
+                    .clip(RoundedCornerShape(26.dp)), rounded = false, collectionTracks = results.takeIf { !loading })
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(entry.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    if (entry.subtitle.isNotBlank()) Text(entry.subtitle, color = MaterialTheme.colorScheme.primary)
+                    val type = when (entry.kind) {
+                        MusicKind.Album -> "Álbum"
+                        MusicKind.Artist -> "Artista"
+                        else -> "Playlist"
+                    }
+                    Text(if (playable.isEmpty()) type else "$type · ${playable.size} pistas",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (entry.kind != MusicKind.Artist || playable.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                FilledTonalButton(onClick = { playCollection(playable, true) }, enabled = playable.isNotEmpty(),
+                    modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Shuffle, null)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Aleatorio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Button(onClick = { playCollection(playable, false) }, enabled = playable.isNotEmpty(),
+                    modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Reproducir todo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(onClick = { sorted = !sorted }) {
+                    Text(if (sorted) "Título (A–Z)" else "Orden de lista")
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.padding(start = 5.dp))
+                }
+                FilledTonalIconToggleButton(checked = searchOpen, onCheckedChange = {
+                    searchOpen = it
+                    if (!it) query = ""
+                }) { Icon(Icons.Rounded.Search, "Buscar en la colección") }
+            }
+        }
+        if (searchOpen) item {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Buscar en esta colección") }, shape = CircleShape)
         }
-        item { FilterChip(sorted, { sorted = !sorted }, label = { Text(if (sorted) "Título (A–Z)" else "Orden de lista") }) }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (status.isNotBlank()) item { Text(status) }
+        if (!loading && query.isNotBlank() && visible.isEmpty()) item { Text("Sin coincidencias.") }
         items(visible, key = MusicEntry::id) { item -> OnlineRow(item, external, download) { open(item) } }
     }
 }

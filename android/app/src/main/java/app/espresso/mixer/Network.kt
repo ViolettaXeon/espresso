@@ -64,7 +64,8 @@ internal fun fallbackDns(system: Dns, alternates: () -> List<Dns>): Dns = object
         system.lookup(hostname)
     } catch (error: UnknownHostException) {
         if (hostname !in fallbackHosts && !hostname.endsWith(".githubusercontent.com") &&
-            !hostname.endsWith(".googlevideo.com")) throw error
+            !hostname.endsWith(".googlevideo.com") && !hostname.endsWith(".googleusercontent.com") &&
+            !hostname.endsWith(".ggpht.com")) throw error
         alternates().firstNotNullOfOrNull { alternate ->
             try {
                 alternate.lookup(hostname).takeIf { it.isNotEmpty() }

@@ -59,11 +59,12 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
     fun checkOnLaunch() {
         if (checkedOnLaunch) return
         checkedOnLaunch = true
-        check()
+        check(manual = false)
     }
 
-    fun check() {
+    fun check(manual: Boolean = true) {
         if (active || pendingApk != null) return
+        val notification = if (manual) UpdateNotification(app) else null
         active = true
         progress = null
         status = "Buscando actualizaciones…"
@@ -83,12 +84,14 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
                 }
 
                 status = "Descargando actualización…"
-                val candidate = withContext(Dispatchers.IO) { download(release) }
+                notification?.progress(null)
+                val candidate = withContext(Dispatchers.IO) { download(release, notification) }
                 if (candidate == null) {
                     status = "Espresso ya está actualizado."
                 } else {
                     status = "Actualización verificada. Abriendo el instalador de Android…"
                     pendingApk = candidate
+                    notification?.ready()
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -97,6 +100,7 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 status = "No se pudo comprobar la actualización."
             } finally {
+                notification?.finish()
                 active = false
                 progress = null
             }
@@ -112,11 +116,13 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
     fun permissionFlowFinished() { requestingPermission = false }
 
     fun installerOpened() {
+        UpdateNotification(app).clearReady()
         pendingApk = null
         status = "Completa la actualización en el instalador de Android."
     }
 
     fun installerUnavailable(message: String) {
+        UpdateNotification(app).clearReady()
         pendingApk = null
         status = message
     }
@@ -147,7 +153,7 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun download(release: AndroidRelease): File? {
+    private suspend fun download(release: AndroidRelease, notification: UpdateNotification?): File? {
         val folder = File(app.cacheDir, "updates")
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No se pudo preparar la descarga.")
         val pending = File.createTempFile("espresso-", ".apk", folder)
@@ -171,7 +177,10 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
                             hash.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                             if (received >= reportAt) {
-                                withContext(Dispatchers.Main.immediate) { progress = received.toFloat() / release.bytes }
+                                withContext(Dispatchers.Main.immediate) {
+                                    progress = received.toFloat() / release.bytes
+                                    notification?.progress(progress)
+                                }
                                 reportAt = received + 262_144
                             }
                         }
@@ -180,6 +189,11 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
                 }
             }
 
+            withContext(Dispatchers.Main.immediate) {
+                status = "Verificando actualización…"
+                progress = 1f
+                notification?.progress(1f, verifying = true)
+            }
             val digest = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
             if (!digest.equals(release.sha256, ignoreCase = true)) throw IOException("El APK no coincide con la suma SHA-256 publicada.")
             @Suppress("DEPRECATION")
