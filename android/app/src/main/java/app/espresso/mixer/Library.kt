@@ -16,7 +16,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +41,10 @@ data class Playlist(val id: String, val title: String, val trackIds: List<String
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
     private val context = application
     private val preferences = context.getSharedPreferences("library", 0)
-    private val casualPlayer = ExoPlayer.Builder(context).build().apply {
+    private val casualPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context,
+            OkHttpDataSource.Factory(Network.client))))
+        .build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         setHandleAudioBecomingNoisy(true)
@@ -510,7 +516,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         current = queue.firstOrNull { it.uri == mediaItem?.mediaId }
     }
     override fun onPlayerError(error: PlaybackException) {
-        message = "No se pudo reproducir el archivo. Comprueba que siga disponible."
+        message = Network.failureMessage(error, "YouTube Music")
+            ?: "No se pudo reproducir el archivo. Comprueba que siga disponible."
     }
 
     fun clearMessage() { message = null }

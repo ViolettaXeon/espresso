@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
@@ -26,7 +25,7 @@ internal data class OnlineAudio(val url: String, val mime: String)
 
 internal object YouTubePlayback {
     private const val maxDownload = 128L * 1024 * 1024
-    private val http = OkHttpClient.Builder().callTimeout(22, TimeUnit.SECONDS).build()
+    private val http = Network.client.newBuilder().callTimeout(22, TimeUnit.SECONDS).build()
     private val mediaHttp = http.newBuilder().callTimeout(180, TimeUnit.SECONDS).build()
     private val service by lazy {
         NewPipe.init(object : Downloader() {

@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
@@ -32,7 +31,7 @@ private data class AndroidRelease(val tag: String, val apk: String, val updatedA
 }
 
 class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
-    private val http = OkHttpClient.Builder().callTimeout(90, TimeUnit.SECONDS).build()
+    private val http = Network.client.newBuilder().callTimeout(90, TimeUnit.SECONDS).build()
     private val packages = app.packageManager
     private val signaturesFlag = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
         else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
@@ -94,7 +93,7 @@ class AndroidUpdates(private val app: Application) : AndroidViewModel(app) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
-                status = error.message ?: "No se pudo descargar la actualización."
+                status = Network.failureMessage(error, "GitHub") ?: "No se pudo comprobar o descargar la actualización. Inténtalo de nuevo."
             } catch (_: Exception) {
                 status = "No se pudo comprobar la actualización."
             } finally {

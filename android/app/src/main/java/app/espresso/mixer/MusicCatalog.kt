@@ -9,8 +9,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.URI
-import javax.net.ssl.HttpsURLConnection
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 internal enum class MusicKind(val label: String, val filter: String? = null) {
     All("Todo"), Song("Canciones", "EgWKAQIIAWoKEAkQChAFEAMQBA=="),
@@ -138,44 +139,25 @@ internal object MusicCatalog {
     private fun requestOnHost(host: String, operation: String, body: JSONObject, version: String,
         headers: Map<String, List<String>>): JSONObject {
         val origin = "https://music.youtube.com"
-        val link = URI.create("https://$host/youtubei/v1/$operation?prettyPrint=false").toURL()
-        val connection = (link.openConnection() as HttpsURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 10_000
-            readTimeout = 12_000
-            instanceFollowRedirects = false
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            headers.forEach { (name, values) -> values.forEach { addRequestProperty(name, it) } }
-            setRequestProperty("Origin", origin)
-            setRequestProperty("Referer", "$origin/")
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
-            setRequestProperty("X-YouTube-Client-Name", "67")
-            setRequestProperty("X-YouTube-Client-Version", version)
-        }
-        return try {
-            body.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX")
-                .put("clientVersion", version).put("hl", "en").put("gl", "US")))
-            connection.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (connection.responseCode != 200) throw IOException("YouTube Music devolvió HTTP ${connection.responseCode}.")
-            val text = connection.inputStream.bufferedReader().use { reader ->
-                val output = StringBuilder()
-                val chars = CharArray(8192)
-                while (true) {
-                    val count = reader.read(chars)
-                    if (count < 0) break
-                    if (output.length + count > 4 * 1024 * 1024) throw IOException("La respuesta de YouTube Music es demasiado grande.")
-                    output.append(chars, 0, count)
-                }
-                output.toString()
-            }
-            val root = try { JSONObject(text) } catch (error: org.json.JSONException) {
+        val request = Request.Builder().url("https://$host/youtubei/v1/$operation?prettyPrint=false")
+        headers.forEach { (name, values) -> values.forEach { request.addHeader(name, it) } }
+        body.put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX")
+            .put("clientVersion", version).put("hl", "en").put("gl", "US")))
+        request.header("Origin", origin)
+            .header("Referer", "$origin/")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("X-YouTube-Client-Name", "67")
+            .header("X-YouTube-Client-Version", version)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+        return Network.client.newCall(request.build()).execute().use { response ->
+            val payload = response.body
+            if (!response.isSuccessful || payload == null) throw IOException("YouTube Music devolvió HTTP ${response.code}.")
+            if (payload.source().request(4L * 1024 * 1024 + 1)) throw IOException("La respuesta de YouTube Music es demasiado grande.")
+            val root = try { JSONObject(payload.string()) } catch (error: org.json.JSONException) {
                 throw IOException("YouTube Music devolvió datos inválidos.", error)
             }
             if (root.has("error")) throw IOException("YouTube Music devolvió un error.")
             root
-        } finally {
-            connection.disconnect()
         }
     }
 

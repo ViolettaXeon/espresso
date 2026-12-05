@@ -111,8 +111,8 @@ internal fun OnlineSearch(open: (MusicEntry) -> Unit, external: (MusicEntry) -> 
             if (results.isEmpty()) status = "Sin resultados."
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
-            status = "No se pudo consultar YouTube Music."
+        } catch (error: Exception) {
+            status = Network.failureMessage(error, "YouTube Music") ?: "No se pudo consultar YouTube Music."
         } finally {
             loading = false
         }
