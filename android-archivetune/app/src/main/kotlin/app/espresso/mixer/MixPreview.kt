@@ -1,11 +1,11 @@
 package app.espresso.mixer
 
-import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.source.MediaSource
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
@@ -30,7 +30,7 @@ data class MixSettings(
 )
 
 @OptIn(UnstableApi::class)
-class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable {
+class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val outgoingProcessor = TransitionAudioProcessor()
@@ -54,7 +54,7 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
             incoming.setMediaItem(second.toMixMediaItem())
             outgoing.prepare()
             incoming.prepare()
-            awaitReady()
+            awaitReady(first, second)
 
             val requested = settings.durationMs(bpm).coerceAtLeast(500)
             val start = settings.incomingStartMs()
@@ -62,26 +62,26 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
             val end = settings.outgoingEndMs(outgoing.duration, overlap, outgoingSpeed)
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
             val sourceStart = end - (overlap * outgoingSpeed).toLong()
+            if ((sourceStart > 0 && !outgoing.isCurrentMediaItemSeekable) ||
+                (start > 0 && !incoming.isCurrentMediaItemSeekable)) throw MixSeekException()
             outgoing.seekTo(sourceStart)
             outgoing.setPlaybackSpeed(outgoingSpeed)
             incoming.seekTo(start)
             incoming.setPlaybackSpeed(incomingSpeed)
-            awaitReady()
+            awaitReady(first, second)
+            if (kotlin.math.abs(outgoing.currentPosition - sourceStart) >= 1_000 ||
+                kotlin.math.abs(incoming.currentPosition - start) >= 1_000) throw MixSeekException()
             var elapsed = 0L
-            outgoing.volume = 1f
+            val (startOutgoing, startIncoming) = settings.gains(0f)
+            outgoing.volume = startOutgoing
+            incoming.volume = startIncoming
             outgoing.play()
-            withTimeout(10_000) {
-                while (!outgoing.isPlaying) {
-                    outgoing.playerError?.let { throw it }
-                    delay(20)
-                }
-            }
             incoming.play()
 
             withTimeout(overlap + 15_000) {
                 while (elapsed < overlap && outgoing.playWhenReady && incoming.playWhenReady) {
-                    outgoing.playerError?.let { throw it }
-                    incoming.playerError?.let { throw it }
+                    outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
+                    incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
                     elapsed = ((outgoing.currentPosition - sourceStart) / outgoingSpeed).toLong().coerceIn(0L, overlap)
                     val fraction = elapsed.toFloat() / overlap
@@ -100,10 +100,10 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
         }
     }
 
-    private suspend fun awaitReady() = withTimeout(15_000) {
+    private suspend fun awaitReady(first: Track, second: Track) = withTimeout(30_000) {
         while (outgoing.playbackState != Player.STATE_READY || incoming.playbackState != Player.STATE_READY) {
-            outgoing.playerError?.let { throw it }
-            incoming.playerError?.let { throw it }
+            outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
+            incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
             delay(20)
         }
         require(outgoing.duration > 0 && incoming.duration > 0) { "No se pudo leer la duración de las pistas." }
@@ -114,3 +114,11 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
         incoming.release()
     }
 }
+
+internal fun formatMixPlaybackError(track: Track, error: PlaybackException): String {
+    val detail = error.cause?.message?.takeUnless { "://" in it }
+    return "No se pudo reproducir «${track.title}» (${error.errorCodeName})." +
+        (detail?.let { " $it" } ?: "")
+}
+
+internal class MixSeekException : IllegalStateException("La fuente no permite saltar al fragmento seleccionado.")

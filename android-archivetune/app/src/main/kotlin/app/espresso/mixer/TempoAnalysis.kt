@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
-import android.media.MediaDataSource
 import android.media.MediaFormat
 import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,9 +31,6 @@ object TempoAnalysis {
     suspend fun read(context: Context, uri: Uri, startSeconds: Int = 0, windowSeconds: Int = 45): AudioAnalysis =
         read(startSeconds, windowSeconds) { setDataSource(context, uri, null) }
 
-    internal suspend fun read(source: MediaDataSource, startSeconds: Int, windowSeconds: Int): AudioAnalysis =
-        read(startSeconds, windowSeconds) { setDataSource(source) }
-
     private suspend fun read(startSeconds: Int, windowSeconds: Int, configure: MediaExtractor.() -> Unit): AudioAnalysis {
         val extractor = MediaExtractor()
         try {
@@ -46,7 +42,12 @@ object TempoAnalysis {
             val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
             extractor.selectTrack(index)
             val startUs = startSeconds * 1_000_000L
-            if (startUs > 0) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (startUs > 0) {
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                if (extractor.sampleTime < 0 || extractor.sampleTime > startUs) {
+                    extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                }
+            }
             val decoder = MediaCodec.createDecoderByType(mime)
             try {
                 decoder.configure(format, null, null, 0)

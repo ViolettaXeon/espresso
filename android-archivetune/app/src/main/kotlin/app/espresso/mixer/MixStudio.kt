@@ -31,7 +31,11 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
     val database = LocalDatabase.current
     val context = LocalContext.current
     val source = remember(connection) { connection?.service?.createDataSourceFactory() }
-    SideEffect { library.playbackSource = source }
+    val mediaSource = remember(connection) { connection?.service?.createMediaSourceFactory() }
+    SideEffect {
+        library.playbackSource = source
+        library.mixMediaSource = mediaSource
+    }
     DisposableEffect(library) { onDispose { library.stopPlayback() } }
     var linkToOpen by rememberSaveable(sharedLink) { mutableStateOf(sharedLink) }
     var enteringLink by rememberSaveable { mutableStateOf(false) }

@@ -1,11 +1,11 @@
 package app.espresso.mixer
 
-import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.source.MediaSource
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -24,7 +24,7 @@ internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
 }
 
 @OptIn(UnstableApi::class)
-internal class MixedPlaylist(context: Context, val items: List<Track>, source: DataSource.Factory?) : AutoCloseable {
+internal class MixedPlaylist(context: Context, val items: List<Track>, source: MediaSource.Factory?) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val processors = List(2) { TransitionAudioProcessor() }
@@ -76,14 +76,14 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
         outgoingSpeedFor: (Int, MixSettings) -> Float,
         repeat: () -> Boolean,
         changed: () -> Unit,
-        failed: () -> Unit
+        failed: (Track, PlaybackException) -> Unit
     ) {
         while (true) {
             val upcoming = if (index < items.lastIndex) index + 1 else if (repeat()) 0 else -1
-            if (active.playerError != null) {
+            active.playerError?.let { error ->
                 active.pause()
                 resetUpcoming()
-                failed()
+                failed(items[index], error)
                 return
             }
             if (upcoming < 0) {
@@ -103,7 +103,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
             }
 
             if (active.playWhenReady && active.playbackState == Player.STATE_ENDED) {
-                if (next.playbackState == Player.STATE_READY) handOff(upcoming, changed)
+                if (next.playbackState == Player.STATE_READY && next.playerError == null) handOff(upcoming, changed)
                 else if (next.playerError != null || next.playbackState == Player.STATE_ENDED) {
                     playAt(upcoming)
                     changed()

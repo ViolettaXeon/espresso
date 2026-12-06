@@ -99,7 +99,7 @@ internal fun MixSettings.treatment(progress: Float, incoming: Boolean, bpm: Int?
         trebleGain = if (eq == MixEq.ThreeBands) smoothBand((bandPhase * 1.5f).coerceAtMost(1f)) else 1f,
         noise = if (filter == MixFilter.NoiseOut && !incoming) .08f * x else 0f,
         loopMs = if (incoming) 0f else 60_000f * advanced.loopBeats / tempo,
-        loopActive = !incoming && advanced.loopBeats > 0 && x >= .5f,
+        loopActive = !incoming && advanced.loopBeats > 0,
         singleTap = effect == MixEffect.DelayHalfCut || effect == MixEffect.DelayThreeQuartersCut
     )
 }

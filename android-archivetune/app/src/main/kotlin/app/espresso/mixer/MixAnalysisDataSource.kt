@@ -1,62 +1,58 @@
 package app.espresso.mixer
 
-import android.media.MediaDataSource
+import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.File
 import java.io.IOException
 
 @OptIn(UnstableApi::class)
-internal class MixAnalysisDataSource(
-    private val factory: DataSource.Factory,
-    private val videoId: String,
-) : MediaDataSource() {
-    private var source: DataSource? = null
-    private var position = 0L
-    private var length = -1L
-    private var transferred = 0L
-    private var opens = 0
-
-    private fun open(offset: Long): DataSource {
-        source?.close()
-        source = null
-        if (++opens > 96) throw IOException("Too many seeks for waveform analysis")
-        val dataSource = factory.createDataSource()
-        source = dataSource
-        val available = dataSource.open(
-            DataSpec.Builder().setUri(Uri.parse(videoId)).setPosition(offset).setKey(videoId).build(),
-        )
-        position = offset
-        if (available >= 0 && length < 0) length = offset + available
-        return dataSource
-    }
-
-    @Synchronized
-    override fun getSize(): Long {
-        if (source == null) open(0)
-        return length
-    }
-
-    @Synchronized
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (size == 0) return 0
-        if (length >= 0 && position >= length) return -1
-        val remaining = 8L * 1024 * 1024 - transferred
-        if (remaining <= 0) throw IOException("Waveform analysis byte limit reached")
-        val input = source?.takeIf { this.position == position } ?: open(position)
-        val count = input.read(buffer, offset, minOf(size.toLong(), remaining).toInt())
-        if (count > 0) {
-            this.position += count
-            transferred += count
+internal suspend fun <T> withOnlineMixFile(
+    context: Context,
+    factory: DataSource.Factory,
+    videoId: String,
+    useFile: suspend (Uri) -> T,
+): T {
+    // MediaExtractor needs random access, including indexes at the end of MP4/WebM files.
+    // The playback source and its cache are designed for sequential streaming.
+    val file = File.createTempFile("mix-wave-", ".audio", context.cacheDir)
+    val maxBytes = 32L * 1024 * 1024
+    try {
+        withTimeout(45_000) {
+            withContext(Dispatchers.IO) {
+                val source = factory.createDataSource()
+                try {
+                    val uri = Uri.parse(videoId)
+                    val length = source.open(DataSpec.Builder().setUri(uri).setKey(videoId).build())
+                    if (length > maxBytes) throw IOException("La pista supera el límite de análisis.")
+                    file.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var transferred = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = source.read(buffer, 0, buffer.size)
+                            if (count == C.RESULT_END_OF_INPUT) break
+                            transferred += count
+                            if (transferred > maxBytes) throw IOException("La pista supera el límite de análisis.")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } finally {
+                    source.close()
+                }
+            }
         }
-        return count
-    }
-
-    @Synchronized
-    override fun close() {
-        source?.close()
-        source = null
+        return useFile(Uri.fromFile(file))
+    } finally {
+        file.delete()
     }
 }

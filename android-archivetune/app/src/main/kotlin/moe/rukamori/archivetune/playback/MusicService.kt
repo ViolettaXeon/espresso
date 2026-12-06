@@ -8337,7 +8337,7 @@ class MusicService :
             }
         }.getOrDefault(false)
 
-    private fun createMediaSourceFactory(): androidx.media3.exoplayer.source.MediaSource.Factory =
+    internal fun createMediaSourceFactory(): androidx.media3.exoplayer.source.MediaSource.Factory =
         ModuleMediaSourceFactory(
             delegate = DefaultMediaSourceFactory(createDataSourceFactory(), DefaultExtractorsFactory()),
             resolver = moduleAudio,

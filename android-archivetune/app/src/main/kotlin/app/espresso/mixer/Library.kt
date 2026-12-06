@@ -61,6 +61,7 @@ data class Playlist(val id: String, val title: String, val trackIds: List<String
 
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
     private val context = application
+    internal var mixMediaSource: androidx.media3.exoplayer.source.MediaSource.Factory? = null
     internal var playbackSource: DataSource.Factory? = null
 
     internal fun rememberLibraryMix(id: String, title: String, entries: List<Track>): Playlist {
@@ -72,6 +73,13 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     }
 
     private val preferences = context.getSharedPreferences("library", 0)
+
+    internal fun isMixEnabled(playlistId: String): Boolean =
+        preferences.getBoolean("mix-enabled:$playlistId", false)
+
+    internal fun setMixEnabled(playlistId: String, enabled: Boolean) {
+        preferences.edit().putBoolean("mix-enabled:$playlistId", enabled).apply()
+    }
     private val casualPlayer = ExoPlayer.Builder(context)
         .build().apply {
         setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
@@ -128,12 +136,14 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         waveformWindows[key]?.let { return it }
         val source = playbackSource
         val result = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(20_000) {
+            withTimeoutOrNull(45_000) {
                 try {
                     val video = track.videoId
                     if (video == null) TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
                     else source?.let { factory ->
-                        MixAnalysisDataSource(factory, video).use { TempoAnalysis.read(it, startSeconds, windowSeconds) }
+                        withOnlineMixFile(context, factory, video) { uri ->
+                            TempoAnalysis.read(context, uri, startSeconds, windowSeconds)
+                        }
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -305,8 +315,22 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 ) else 1f
                 val outgoingSpeed = if (settings.syncTempo && settings.advanced.targetBpm > 0)
                     TempoAnalysis.matchingSpeed(settings.advanced.targetBpm, outgoingBpm) else 1f
-                MixPreview(context, playbackSource).use { preview ->
-                    preview.play(first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
+                try {
+                    MixPreview(context, mixMediaSource).use { preview ->
+                        preview.play(first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
+                    }
+                } catch (error: MixSeekException) {
+                    val source = playbackSource ?: throw error
+                    if (first.videoId == null && second.videoId == null) throw error
+                    withSeekableMixTrack(first, source) { seekableFirst ->
+                        withSeekableMixTrack(second, source) { seekableSecond ->
+                            MixPreview(context, null).use { preview ->
+                                preview.play(seekableFirst, seekableSecond, settings, speed, outgoingBpm, outgoingSpeed) {
+                                    previewProgress = it
+                                }
+                            }
+                        }
+                    }
                 }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
@@ -317,6 +341,21 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             } finally {
                 previewProgress = null
             }
+        }
+    }
+
+    private suspend fun withSeekableMixTrack(
+        track: Track,
+        source: DataSource.Factory,
+        block: suspend (Track) -> Unit,
+    ) {
+        val videoId = track.videoId
+        if (videoId == null) {
+            block(track)
+            return
+        }
+        withOnlineMixFile(context, source, videoId) { uri ->
+            block(track.copy(uri = uri.toString(), videoId = null))
         }
     }
 
@@ -391,7 +430,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     internal fun playMixed(playlist: Playlist, entries: List<Track>, shared: LatteProject? = null, startIndex: Int = 0) {
         if (entries.size < 2) return
-        if (entries.any { it.videoId != null } && playbackSource == null) {
+        if (entries.any { it.videoId != null } && mixMediaSource == null) {
             message = "El reproductor aún no está disponible."
             return
         }
@@ -402,7 +441,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         queue = entries
         mixingPlaylist = true
         shuffle = false
-        val mix = MixedPlaylist(context, entries, playbackSource.takeIf { entries.any { it.videoId != null } })
+        val mix = MixedPlaylist(context, entries, mixMediaSource.takeIf { entries.any { it.videoId != null } })
         mixedPlaylist = mix
         mix.playAt(startIndex.coerceIn(entries.indices))
         showMixPlayer(mix)
@@ -439,7 +478,10 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     },
                     repeat = { repeat },
                     changed = { showMixPlayer(mix) },
-                    failed = { message = "No se pudo reproducir una pista de la mezcla." }
+                    failed = { track, error ->
+                        stopPlayback()
+                        message = formatMixPlaybackError(track, error)
+                    }
                 )
             } finally {
                 tempoJob.cancel()

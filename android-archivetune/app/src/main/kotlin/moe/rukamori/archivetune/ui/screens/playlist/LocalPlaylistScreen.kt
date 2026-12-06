@@ -175,11 +175,16 @@ fun LocalPlaylistScreen(
     val mutableSongs = remember { mutableStateListOf<PlaylistSong>() }
     val mixLibrary: MixLibrary = androidx.lifecycle.viewmodel.compose.viewModel(key = "playlist-transition-engine")
     val mixSource = remember(playerConnection) { playerConnection.service.createDataSourceFactory() }
-    DisposableEffect(mixLibrary, mixSource) {
+    val mixMediaSource = remember(playerConnection) { playerConnection.service.createMediaSourceFactory() }
+    DisposableEffect(mixLibrary, mixSource, mixMediaSource) {
         mixLibrary.playbackSource = mixSource
+        mixLibrary.mixMediaSource = mixMediaSource
         onDispose { mixLibrary.stopPlayback() }
     }
-    var mixEnabled by rememberSaveable { mutableStateOf(false) }
+    val mixPlaylistId = playlist?.id
+    var mixEnabled by remember(mixPlaylistId) {
+        mutableStateOf(mixPlaylistId?.let(mixLibrary::isMixEnabled) ?: false)
+    }
     var editingTransition by rememberSaveable { mutableStateOf<Int?>(null) }
     var exportMix by remember { mutableStateOf<MixPlaylist?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -821,12 +826,20 @@ fun LocalPlaylistScreen(
 
                                         FilterChip(
                                             selected = mixEnabled,
-                                            enabled = eligibleMixCount >= 2,
+                                            enabled = mixEnabled || eligibleMixCount >= 2,
                                             onClick = {
                                                 mixEnabled = !mixEnabled
-                                                if (!mixEnabled) mixLibrary.stopPlayback()
+                                                mixLibrary.setMixEnabled(playlist.id, mixEnabled)
+                                                if (!mixEnabled) {
+                                                    editingTransition = null
+                                                    mixLibrary.stopPlayback()
+                                                }
                                             },
-                                            label = { Text("Mix") },
+                                            label = { Text("Mixear") },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.espresso_mix_sliders),
+                                                    contentDescription = null, modifier = Modifier.size(18.dp))
+                                            },
                                         )
                                     }
 

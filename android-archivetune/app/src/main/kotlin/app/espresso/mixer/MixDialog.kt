@@ -265,12 +265,12 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 })
                         }
                     }
-                    EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, available, accent = MaterialTheme.colorScheme.primary) { curve = it }
-                    EffectSelector("Ecualizador", MixEq.entries, eq, MixEq::label, available, accent = MaterialTheme.colorScheme.tertiary) { eq = it }
-                    EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, available, accent = MaterialTheme.colorScheme.secondary) { filter = it }
-                    EffectSelector("Efectos", MixEffect.entries, effect, MixEffect::label, available) { effect = it }
+                    EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, available, accent = MixVolumeColor) { curve = it }
+                    EffectSelector("Ecualizador", MixEq.entries, eq, MixEq::label, available, accent = MixEqColor) { eq = it }
+                    EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, available, accent = MixFilterColor) { filter = it }
+                    EffectSelector("Efectos", MixEffect.entries, effect, MixEffect::label, available, accent = MixEffectColor) { effect = it }
                     EffectSelector("Bucles", bars, advanced.loopBeats,
-                        { if (it == 0) "Ninguno" else "$it pulsos" }, available) {
+                        { if (it == 0) "Ninguno" else "$it pulsos" }, available, accent = MixLoopColor) {
                         advanced = advanced.copy(loopBeats = it)
                     }
                     ListItem(
@@ -377,6 +377,12 @@ private fun mixTimestamp(seconds: Float): String {
     return "${whole / 60}:${(whole % 60).toString().padStart(2, '0')}"
 }
 
+private val MixVolumeColor = Color(0xFF63AEFF)
+private val MixEqColor = Color(0xFFFFE39A)
+private val MixFilterColor = Color(0xFFFF9ECF)
+private val MixEffectColor = Color.White
+private val MixLoopColor = Color(0xFFFFB52E)
+
 private const val TimelineInset = .15f
 private const val TimelineSpan = 1f - 2 * TimelineInset
 
@@ -398,10 +404,6 @@ private fun TransitionTimeline(
     val currentDurations by rememberUpdatedState(durations)
     val onSelect by rememberUpdatedState(selectStart)
     val scheme = MaterialTheme.colorScheme
-    val volumeColor = scheme.primary
-    val eqColor = scheme.tertiary
-    val filterColor = scheme.secondary
-    val effectColor = scheme.onSurfaceVariant
     val curveSettings = settings.copy(
         outgoingOffset = 0,
         incomingOffset = 0,
@@ -457,6 +459,15 @@ private fun TransitionTimeline(
             val laneHeight = size.height / 2
             drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
                 Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
+            val loopSeconds = settings.treatment(0f, incoming = false, bpm).loopMs / 1000f
+            val loopWidth = span * (loopSeconds / outgoingDuration).coerceIn(0f, 1f)
+            val loopInset = 12.dp.toPx()
+            val loopStart = Offset(left, loopInset)
+            val loopSize = Size(loopWidth, (laneHeight - 2 * loopInset).coerceAtLeast(0f))
+            val loopCorner = CornerRadius(10.dp.toPx())
+            if (loopWidth > 0f) {
+                drawRoundRect(MixLoopColor.copy(alpha = .25f), loopStart, loopSize, loopCorner)
+            }
             val bars = (settings.advanced.bars.takeIf { it > 0 } ?: 4).coerceAtMost(16)
             val beats = bars * 4
             for (index in 0..beats) {
@@ -482,11 +493,11 @@ private fun TransitionTimeline(
                     }
                 }
                 if (analysis != null) {
-                    drawBand(analysis.waveform, volumeColor.copy(alpha = .57f), .46f)
-                    drawBand(analysis.bass, eqColor.copy(alpha = .78f), .40f)
+                    drawBand(analysis.waveform, MixVolumeColor.copy(alpha = .57f), .46f)
+                    drawBand(analysis.bass, MixEqColor.copy(alpha = .78f), .40f)
                     drawBand(analysis.treble, scheme.onSurface.copy(alpha = .54f), .30f)
                 }
-                val tones = listOf(volumeColor, eqColor, filterColor, effectColor)
+                val tones = listOf(MixVolumeColor, MixEqColor, MixFilterColor, MixEffectColor)
                 tones.forEachIndexed curve@{ index, color ->
                     val points = curves[lane]
                     if (index != 0 && points.all { it[index] == points.first()[index] }) return@curve
@@ -498,6 +509,9 @@ private fun TransitionTimeline(
                     }
                     drawPath(path, color, style = Stroke(width = 1.6.dp.toPx()))
                 }
+            }
+            if (loopWidth > 0f) {
+                drawRoundRect(MixLoopColor, loopStart, loopSize, loopCorner, style = Stroke(width = 2.dp.toPx()))
             }
             progress?.let {
                 val x = left + span * it.coerceIn(0f, 1f)
@@ -572,7 +586,11 @@ private fun <T> EffectSelector(label: String, options: List<T>, selected: T, tit
         ModalBottomSheet(onDismissRequest = { expanded = false }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)) {
-                Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(12.dp))
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    accent?.let { EffectAccent(it) }
+                    Text(label, style = MaterialTheme.typography.titleLarge)
+                }
                 options.forEach { option ->
                     ListItem(
                         headlineContent = { Text(title(option)) },
