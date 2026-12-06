@@ -656,7 +656,7 @@ fun AppearanceSettings(navController: NavController) {
                     PreferenceEntry(
                         title = { Text(stringResource(R.string.app_icon)) },
                         description = stringResource(R.string.app_icon_description),
-                        icon = { Icon(painterResource(R.drawable.espresso_icon_preview), null) },
+                        icon = { Icon(painterResource(R.drawable.espresso_update_coffee), null) },
                         onClick = { navController.navigate("settings/appearance/icon") },
                     )
                 }

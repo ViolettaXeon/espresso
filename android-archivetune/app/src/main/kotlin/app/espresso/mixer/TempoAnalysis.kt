@@ -177,6 +177,17 @@ object TempoAnalysis {
         return Bands(peaks, bassPeaks, treblePeaks)
     }
 
+    internal fun fromPlaybackEnvelope(samples: List<Double>, start: Float, duration: Float?): AudioAnalysis {
+        val scale = samples.maxOrNull() ?: 0.0
+        return AudioAnalysis(
+            bpm = estimateTempo(samples.take(tempoWindowSeconds * envelopeRate)),
+            waveform = waveform(samples, scale),
+            startSeconds = start,
+            windowSeconds = samples.size.toFloat() / envelopeRate,
+            trackSeconds = duration,
+        )
+    }
+
     private fun bandCoefficient(frequency: Int, sampleRate: Int): Double =
         1 - kotlin.math.exp(-2 * Math.PI * frequency / sampleRate)
 

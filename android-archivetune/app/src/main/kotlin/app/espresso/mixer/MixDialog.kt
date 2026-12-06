@@ -248,6 +248,9 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    TextButton(enabled = available, onClick = { showAdvanced = true }) {
+                        Text("Ajustar inicio exacto")
+                    }
                     library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     Text("Preajustes", style = MaterialTheme.typography.titleSmall)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -373,8 +376,11 @@ private fun clampMixStart(start: Float, trackLength: Float, overlap: Float): Flo
 }
 
 private fun mixTimestamp(seconds: Float): String {
-    val whole = seconds.toInt()
-    return "${whole / 60}:${(whole % 60).toString().padStart(2, '0')}"
+    val total = (seconds * 100).roundToInt().coerceAtLeast(0)
+    val minutes = total / 6000
+    val wholeSeconds = (total / 100 % 60).toString().padStart(2, '0')
+    val hundredths = (total % 100).toString().padStart(2, '0')
+    return "$minutes:$wholeSeconds.$hundredths"
 }
 
 private val MixVolumeColor = Color(0xFF63AEFF)

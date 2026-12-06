@@ -54,7 +54,7 @@ internal class TransitionAudioProcessor : BaseAudioProcessor() {
 }
 
 @OptIn(UnstableApi::class)
-internal fun transitionPlayer(context: Context, processor: TransitionAudioProcessor, source: MediaSource.Factory? = null): ExoPlayer {
+internal fun transitionPlayer(context: Context, processor: AudioProcessor, source: MediaSource.Factory? = null): ExoPlayer {
     val renderers = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
             enableAudioOutputPlaybackParams: Boolean): AudioSink =

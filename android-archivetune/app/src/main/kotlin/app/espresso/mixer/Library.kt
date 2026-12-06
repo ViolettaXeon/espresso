@@ -134,22 +134,22 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     internal suspend fun analyzeWindow(track: Track, startSeconds: Int, windowSeconds: Int = 45): AudioAnalysis? {
         val key = Triple(track.uri, startSeconds, windowSeconds)
         waveformWindows[key]?.let { return it }
-        val source = playbackSource
-        val result = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(45_000) {
-                try {
-                    val video = track.videoId
-                    if (video == null) TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
-                    else source?.let { factory ->
-                        withOnlineMixFile(context, factory, video) { uri ->
-                            TempoAnalysis.read(context, uri, startSeconds, windowSeconds)
-                        }
+        val result = withTimeoutOrNull(75_000) {
+            try {
+                if (track.videoId == null) {
+                    withContext(Dispatchers.IO) {
+                        TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    null
+                } else {
+                    mixMediaSource?.let { source ->
+                        analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds)
+                    }
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("EspressoMixer", "Waveform analysis failed for ${track.videoId ?: "local audio"}", error)
+                null
             }
         }
         if (result != null) {

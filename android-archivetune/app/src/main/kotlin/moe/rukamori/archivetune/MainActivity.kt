@@ -666,7 +666,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            var startupIcon by remember { mutableStateOf(R.drawable.espresso_icon_preview) }
+            var startupIcon by remember { mutableStateOf<Int?>(null) }
             var startupIconVisible by remember { mutableStateOf(savedInstanceState == null) }
             LaunchedEffect(Unit) {
                 if (startupIconVisible) {
@@ -676,6 +676,7 @@ class MainActivity : ComponentActivity() {
                         throw error
                     } catch (error: Exception) {
                         reportException(error)
+                        startupIcon = R.drawable.espresso_icon_preview
                     }
                     delay(450)
                     startupIconVisible = false
@@ -3309,16 +3310,18 @@ private const val TopAppBarIconButtonContainerAlpha = 0.48f
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EspressoStartupArtwork(icon: Int) {
+private fun EspressoStartupArtwork(icon: Int?) {
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Image(
-            painter = painterResource(icon),
-            contentDescription = stringResource(R.string.app_name),
-            modifier = Modifier.size(192.dp),
-        )
+        if (icon != null) {
+            androidx.compose.foundation.Image(
+                painter = painterResource(icon),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.size(288.dp),
+            )
+        }
     }
 }
 

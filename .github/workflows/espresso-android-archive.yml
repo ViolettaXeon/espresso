@@ -1,4 +1,4 @@
-name: Espresso Android Midnightly 21
+name: Espresso Android Midnightly 22
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: espresso-midnightly-21
+  group: espresso-midnightly-22
 
 jobs:
   build:
@@ -45,17 +45,17 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ESPRESSO_SIGNING_STORE_FILE"
           unset KEYSTORE_BASE64
           bash gradlew --no-daemon :app:assembleGmsMobileUniversalRelease
-          cp "$(find app/build/outputs/apk -name 'app-gms-mobile-universal-release.apk' -print -quit)" "$RUNNER_TEMP/Espresso-midnightly-21-android.apk"
+          cp "$(find app/build/outputs/apk -name 'app-gms-mobile-universal-release.apk' -print -quit)" "$RUNNER_TEMP/Espresso-midnightly-22-android.apk"
           sdk_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -n 1)"
-          apk="$RUNNER_TEMP/Espresso-midnightly-21-android.apk"
+          apk="$RUNNER_TEMP/Espresso-midnightly-22-android.apk"
           "$sdk_tools/apksigner" verify --print-certs "$apk" |
             grep -F 'certificate SHA-256 digest: c87ab16dc9b1fe2b18db059551291a60245395586db8fedba905fea5c2c10e07'
           "$sdk_tools/aapt" dump badging "$apk" |
-            grep -F "package: name='app.espresso.mixer' versionCode='22' versionName='0.1.21'"
+            grep -F "package: name='app.espresso.mixer' versionCode='23' versionName='0.1.22'"
       - uses: actions/upload-artifact@v4
         with:
           name: espresso-android
-          path: ${{ runner.temp }}/Espresso-midnightly-21-android.apk
+          path: ${{ runner.temp }}/Espresso-midnightly-22-android.apk
           if-no-files-found: error
 
   publish:
@@ -73,15 +73,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if gh release view midnightly-21 >/dev/null 2>&1; then
-            gh release view midnightly-21 --json assets --jq '.assets | map(.name) | sort == ["Espresso-midnightly-21-android.apk","Espresso-midnightly-21-win-x64.zip"]' | grep -Fx true
+          if gh release view midnightly-22 >/dev/null 2>&1; then
+            gh release view midnightly-22 --json assets --jq '.assets | map(.name) | sort == ["Espresso-midnightly-22-android.apk","Espresso-midnightly-22-win-x64.zip"]' | grep -Fx true
             exit 0
           fi
           gh release download midnightly-14 -p Espresso-midnightly-14-win-x64.zip
           sha256sum -c <<< 'b69b9f5d8227007cd7af7446a5ededba1f40de7c3981b2043f2ac53c2563dcde  Espresso-midnightly-14-win-x64.zip'
-          mv Espresso-midnightly-14-win-x64.zip Espresso-midnightly-21-win-x64.zip
-          gh release create midnightly-21 --draft --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title 'Espresso Midnightly 21' \
-            --notes 'Espresso Android 0.1.21 corrige la reproducción y el análisis de ondas del mezclador, añade colores por efecto y conserva el modo Mixear por playlist. El ZIP conserva la compilación existente de Windows.' \
-            'Espresso-midnightly-21-android.apk#Espresso Android 0.1.21' Espresso-midnightly-21-win-x64.zip
-          gh release edit midnightly-21 --draft=false --latest=false
+          mv Espresso-midnightly-14-win-x64.zip Espresso-midnightly-22-win-x64.zip
+          gh release create midnightly-22 --draft --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title 'Espresso Midnightly 22' \
+            --notes 'Espresso Android 0.1.22 genera las ondas a partir del reproductor, facilita el ajuste preciso de los fragmentos y muestra el PNG del icono elegido al iniciar. El ZIP conserva la compilación existente de Windows.' \
+            'Espresso-midnightly-22-android.apk#Espresso Android 0.1.22' Espresso-midnightly-22-win-x64.zip
+          gh release edit midnightly-22 --draft=false --latest=false
