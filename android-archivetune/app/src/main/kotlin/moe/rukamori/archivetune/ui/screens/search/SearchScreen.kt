@@ -86,8 +86,6 @@ fun SearchScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
-    val artwork by viewModel.artwork.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
     val layoutDirection = LocalLayoutDirection.current
     val playerPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val (disableBlur) = rememberPreference(DisableBlurKey, false)
@@ -105,30 +103,6 @@ fun SearchScreen(
         if (scrollToTop?.value == true) {
             gridState.animateScrollToItem(0)
             backStackEntry?.savedStateHandle?.set("scrollToTop", false)
-        }
-    }
-
-    val genres = (state as? SearchDiscoveryScreenState.Success)?.data?.moodAndGenres.orEmpty()
-    LaunchedEffect(gridState, genres, selectedTab, lifecycleOwner, viewModel) {
-        val itemsByKey = genres.associateBy {
-            "${it.title}:${it.endpoint.browseId}:${it.endpoint.params}"
-        }
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            try {
-                snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.key } }
-                    .distinctUntilChanged()
-                    .collect { keys ->
-                        viewModel.setVisibleArtwork(
-                            if (selectedTab == SearchDiscoveryTab.EXPLORE) {
-                                keys.mapNotNull { itemsByKey[it]?.endpoint }
-                            } else {
-                                emptyList()
-                            },
-                        )
-                    }
-            } finally {
-                viewModel.setVisibleArtwork(emptyList())
-            }
         }
     }
 
@@ -292,24 +266,16 @@ fun SearchScreen(
                                 key = { _, item -> "${item.title}:${item.endpoint.browseId}:${item.endpoint.params}" },
                                 contentType = { _, _ -> "mood_genres_item" },
                             ) { index, item ->
-                                SearchGenreTile(
-                                    title = item.title,
-                                    stripeColor = item.stripeColor,
-                                    artwork = artwork[item.endpoint.moodAndGenresArtworkKey()],
-                                    tileIndex = index,
+                                androidx.compose.material3.OutlinedButton(
                                     onClick = {
-                                        navController.navigate(
-                                            buildString {
-                                                append("youtube_browse/${android.net.Uri.encode(item.endpoint.browseId)}")
-                                                append("?genreTitle=${android.net.Uri.encode(item.title)}")
-                                                item.endpoint.params?.let { append("&params=${android.net.Uri.encode(it)}") }
-                                            },
-                                        ) {
-                                            launchSingleTop = true
-                                        }
+                                        navController.navigate(buildString {
+                                            append("youtube_browse/${android.net.Uri.encode(item.endpoint.browseId)}")
+                                            append("?genreTitle=${android.net.Uri.encode(item.title)}")
+                                            item.endpoint.params?.let { append("&params=${android.net.Uri.encode(it)}") }
+                                        }) { launchSingleTop = true }
                                     },
-                                    modifier = Modifier.fillMaxWidth().animateItem(),
-                                )
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(item.title, maxLines = 2) }
                             }
                         }
 

@@ -5,7 +5,15 @@ import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.roundToInt
 
-internal data class ProjectTrack(val id: String, val filename: String)
+internal data class ProjectTrack(
+    val id: String,
+    val filename: String,
+    val videoId: String? = null,
+    val title: String = "",
+    val artist: String = "",
+    val duration: Int = -1,
+)
+internal val youtubeIdPattern = Regex("[A-Za-z0-9_-]{11}")
 internal data class ProjectMix(val from: String, val to: String, val settings: MixSettings)
 internal data class LatteProject(
     val title: String,
@@ -40,10 +48,14 @@ internal fun JSONObject.mixSettings() = MixSettings(
 
 internal fun LatteProject.encode() = JSONObject()
     .put("Format", androidFormat)
-    .put("Version", 1)
+    .put("Version", if (tracks.any { it.videoId != null }) 2 else 1)
     .put("Playlist", JSONObject()
         .put("Name", title)
-        .put("Tracks", JSONArray(tracks.map { JSONObject().put("Id", it.id).put("Filename", it.filename) }))
+        .put("Tracks", JSONArray(tracks.map { JSONObject().put("Id", it.id).put("Filename", it.filename).apply {
+            it.videoId?.let { videoId ->
+                put("VideoId", videoId).put("Title", it.title).put("Artist", it.artist).put("Duration", it.duration)
+            }
+        } }))
         .put("Mixes", JSONArray(mixes.map {
             JSONObject().put("From", it.from).put("To", it.to).put("Settings", it.settings.toJson())
         })))
@@ -53,7 +65,7 @@ internal fun decodeLatteProject(json: String): LatteProject {
     val root = JSONObject(json)
     val android = root.optString("Format") == androidFormat
     val version = root.getInt("Version")
-    require(if (android) version == 1 else version in 2..3) { "La versión de este proyecto no es compatible." }
+    require(if (android) version in 1..2 else version in 2..3) { "La versión de este proyecto no es compatible." }
     val document = root.optJSONObject("Playlist") ?: error("El proyecto no contiene una playlist.")
     val title = document.getString("Name").trim()
     require(title.isNotEmpty() && title.length <= 250) { "El nombre de la playlist no es válido." }
@@ -66,8 +78,11 @@ internal fun decodeLatteProject(json: String): LatteProject {
             require(track.isNull("Online")) { "Esta playlist contiene pistas de YouTube Music." }
             track.getString("Path").substringAfterLast('\\').substringAfterLast('/')
         }
-        require(filename.isNotBlank()) { "Hay una pista sin nombre de archivo." }
-        ProjectTrack(UUID.fromString(track.getString("Id")).toString(), filename)
+        val videoId = if (android && version >= 2) track.optString("VideoId").ifBlank { null } else null
+        require(videoId == null || youtubeIdPattern.matches(videoId)) { "Identificador de YouTube Music inválido." }
+        require(videoId != null || filename.isNotBlank()) { "Hay una pista sin nombre de archivo." }
+        ProjectTrack(UUID.fromString(track.getString("Id")).toString(), filename, videoId,
+            track.optString("Title").take(500), track.optString("Artist").take(500), track.optInt("Duration", -1))
     }
     val ids = tracks.map(ProjectTrack::id).toSet()
     require(ids.size == tracks.size) { "El proyecto repite identificadores de pista." }

@@ -414,8 +414,19 @@ fun NavGraphBuilder.navigationBuilder(
             viewModel = homeViewModel,
         )
     }
-    composable("settings/espresso_mixer") {
-        MixStudio { navController.popBackStack() }
+    composable(
+        route = "settings/espresso_mixer?playlist={mixPlaylistId}&link={mixLink}",
+        arguments = listOf("mixPlaylistId", "mixLink").map { key ->
+            navArgument(key) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            }
+        },
+    ) { entry ->
+        MixStudio(entry.arguments?.getString("mixPlaylistId"), entry.arguments?.getString("mixLink")) {
+            navController.popBackStack()
+        }
     }
     composable("settings/account") {
         AccountSettings(

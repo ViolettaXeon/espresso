@@ -1,5 +1,6 @@
 package app.espresso.mixer
 
+import androidx.media3.datasource.DataSource
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -53,7 +54,7 @@ internal class TransitionAudioProcessor : BaseAudioProcessor() {
 }
 
 @OptIn(UnstableApi::class)
-internal fun transitionPlayer(context: Context, processor: TransitionAudioProcessor): ExoPlayer {
+internal fun transitionPlayer(context: Context, processor: TransitionAudioProcessor, source: DataSource.Factory? = null): ExoPlayer {
     val renderers = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
             enableAudioOutputPlaybackParams: Boolean): AudioSink =
@@ -63,5 +64,7 @@ internal fun transitionPlayer(context: Context, processor: TransitionAudioProces
                 .setAudioProcessors(arrayOf(processor))
                 .build()
     }
-    return ExoPlayer.Builder(context, renderers).build()
+    return ExoPlayer.Builder(context, renderers).apply {
+        if (source != null) setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(source))
+    }.build()
 }

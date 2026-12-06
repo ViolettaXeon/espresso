@@ -1,5 +1,6 @@
 package app.espresso.mixer
 
+import androidx.media3.datasource.DataSource
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -19,12 +20,12 @@ internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
 }
 
 @OptIn(UnstableApi::class)
-internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoCloseable {
+internal class MixedPlaylist(context: Context, val items: List<Track>, source: DataSource.Factory?) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val processors = List(2) { TransitionAudioProcessor() }
     private val players = processors.mapIndexed { index, processor ->
-        transitionPlayer(context, processor).apply {
+        transitionPlayer(context, processor, source).apply {
             setAudioAttributes(audio, index == 0)
             setHandleAudioBecomingNoisy(true)
         }
@@ -42,7 +43,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
     fun playAt(position: Int) {
         index = position
         resetUpcoming()
-        active.setMediaItem(MediaItem.fromUri(items[position].uri))
+        active.setMediaItem(items[position].toMixMediaItem())
         active.prepare()
         active.play()
     }
@@ -91,7 +92,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 val settings = settingsFor(index, upcoming)
                 next.volume = 0f
                 processor(next).treatment = settings.treatment(0f, incoming = true, bpmFor(index))
-                next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), settings.incomingOffset * 1000L)
+                next.setMediaItem(items[upcoming].toMixMediaItem(), settings.incomingOffset * 1000L)
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
             }

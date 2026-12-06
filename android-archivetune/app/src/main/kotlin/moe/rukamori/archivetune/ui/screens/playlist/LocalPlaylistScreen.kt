@@ -795,6 +795,16 @@ fun LocalPlaylistScreen(
                                         )
                                     }
 
+                                    if (songs.size >= 2) {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            navController.navigate(
+                                                "settings/espresso_mixer?playlist=${android.net.Uri.encode(playlist.id)}",
+                                            )
+                                        }) {
+                                            Text(stringResource(R.string.espresso_mixer))
+                                        }
+                                    }
+
                                     if (editable) {
                                         MediaDetailIconAction(
                                             icon = R.drawable.edit,

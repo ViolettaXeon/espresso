@@ -138,7 +138,6 @@ fun LibraryMixScreen(
     val isPlaying by playerConnection.isPlaying.collectAsState()
 
     val likedSongsCount by database.likedSongsCount().collectAsState(initial = 0)
-    val recentSongs by database.recentSongs(15).collectAsState(initial = emptyList())
     val topSize by viewModel.topValue.collectAsStateWithLifecycle(initialValue = "50")
 
     val albums by viewModel.albums.collectAsStateWithLifecycle()
@@ -166,8 +165,6 @@ fun LibraryMixScreen(
             }
         }
     val visibleSpotifyPlaylists = if (showSpotifyPlaylists) spotifyPlaylists else emptyList()
-    val recentMediaItems = remember(recentSongs) { recentSongs.map { it.toMediaItem() } }
-    val recentlyPlayedTitle = stringResource(R.string.recently_played)
 
     LaunchedEffect(viewModel) {
         viewModel.topMixEvents.collect { message ->
@@ -265,54 +262,7 @@ fun LibraryMixScreen(
                     }
                 }
 
-                if (supportArchiveTuneAvailable) {
-                    item(key = "support_archive_tune", contentType = "support_ad") {
-                        SupportArchiveTuneSection(
-                            onMessage = showMessage,
-                            modifier = Modifier.padding(horizontal = LibraryContentHorizontalPadding),
-                        )
-                    }
-                }
-
-                if (recentSongs.isNotEmpty()) {
-                    item(key = "recently_played", contentType = "media_row") {
-                        LibraryMixSection(title = recentlyPlayedTitle) {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = LibraryContentHorizontalPadding),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                itemsIndexed(
-                                    items = recentSongs,
-                                    key = { _, song -> song.id },
-                                    contentType = { _, _ -> "recent_song" },
-                                ) { index, song ->
-                                    val isActive = song.id == mediaMetadata?.id
-                                    RecentSongCard(
-                                        title = song.song.title,
-                                        subtitle = song.artists.joinToString(", ") { it.name },
-                                        thumbnailUrl = song.song.thumbnailUrl,
-                                        isActive = isActive,
-                                        isPlaying = isActive && isPlaying,
-                                        onClick = {
-                                            if (isActive) {
-                                                playerConnection.player.togglePlayPause()
-                                            } else {
-                                                playerConnection.playQueue(
-                                                    ListQueue(
-                                                        title = recentlyPlayedTitle,
-                                                        items = recentMediaItems,
-                                                        startIndex = index,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
+                if (topMixesUiState is LibraryTopMixesUiState.Success) {
                 item(key = "top_mixes", contentType = "top_mixes") {
                     TopMixesSection(
                         state = topMixesUiState,
@@ -324,6 +274,8 @@ fun LibraryMixScreen(
                             )
                         },
                     )
+                }
+
                 }
 
                 if (visiblePlaylists.isNotEmpty() || visibleSpotifyPlaylists.isNotEmpty() || filterContent != null) {

@@ -115,7 +115,11 @@ abstract class GenerateIconPackTask : DefaultTask() {
                 )
                 if (sourceFile.extension.equals("png", ignoreCase = true)) {
                     sourceFile.copyTo(targetFile, overwrite = true)
-                    return@mapIndexed catalogEntry
+                    return@mapIndexed catalogEntry + mapOf(
+                        "adaptiveIconResourceName" to drawableName,
+                        "roundAdaptiveIconResourceName" to "${drawableName}_round",
+                        "backgroundColor" to "#1D141B",
+                    )
                 }
 
                 val analysis = analyzeSvg(sourceFile)
@@ -512,9 +516,9 @@ abstract class GenerateIconPackTask : DefaultTask() {
             android:name="$packageName.launcher.DefaultIconAlias"
             android:enabled="true"
             android:exported="true"
-            android:icon="@drawable/espresso_icon_preview"
+            android:icon="@mipmap/ic_espresso"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/espresso_icon_preview"
+            android:roundIcon="@mipmap/ic_espresso"
             android:targetActivity="${targetActivityClassName.get()}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -631,7 +635,7 @@ ${aliases.prependIndent("        ")}
     }
 
     private companion object {
-        const val AdaptiveIconForegroundInset = "18dp"
+        const val AdaptiveIconForegroundInset = "14dp"
         const val AccessExternalDtdProperty = "http://javax.xml.XMLConstants/property/accessExternalDTD"
         const val AccessExternalSchemaProperty = "http://javax.xml.XMLConstants/property/accessExternalSchema"
         const val AndroidNamespace = "http://schemas.android.com/apk/res/android"

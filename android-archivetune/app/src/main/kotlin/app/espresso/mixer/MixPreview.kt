@@ -1,5 +1,6 @@
 package app.espresso.mixer
 
+import androidx.media3.datasource.DataSource
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -26,16 +27,16 @@ data class MixSettings(
 )
 
 @OptIn(UnstableApi::class)
-class MixPreview(context: Context) : AutoCloseable {
+class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     private val outgoingProcessor = TransitionAudioProcessor()
     private val incomingProcessor = TransitionAudioProcessor()
-    private val outgoing = transitionPlayer(context, outgoingProcessor).apply {
+    private val outgoing = transitionPlayer(context, outgoingProcessor, source).apply {
         setAudioAttributes(audio, true)
         setHandleAudioBecomingNoisy(true)
     }
-    private val incoming = transitionPlayer(context, incomingProcessor).apply {
+    private val incoming = transitionPlayer(context, incomingProcessor, source).apply {
         setAudioAttributes(audio, false)
         setHandleAudioBecomingNoisy(true)
     }
@@ -46,8 +47,8 @@ class MixPreview(context: Context) : AutoCloseable {
             incomingProcessor.treatment = settings.treatment(0f, incoming = true, bpm)
             outgoing.volume = 0f
             incoming.volume = 0f
-            outgoing.setMediaItem(MediaItem.fromUri(first.uri))
-            incoming.setMediaItem(MediaItem.fromUri(second.uri))
+            outgoing.setMediaItem(first.toMixMediaItem())
+            incoming.setMediaItem(second.toMixMediaItem())
             outgoing.prepare()
             incoming.prepare()
             awaitReady()

@@ -2868,6 +2868,13 @@ class MainActivity : ComponentActivity() {
         navController: NavHostController,
     ) {
         val rawUri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)?.firstWebLink()?.toUri() ?: return
+        if (rawUri.scheme == "espresso" && rawUri.host == "mix") {
+            val link = rawUri.toString()
+            if (link.length <= 24_100) {
+                navController.navigate("settings/espresso_mixer?link=${Uri.encode(link)}")
+            }
+            return
+        }
         val uri = rawUri.normalizeYouTubeAppUri() ?: return
         if (!uri.isHierarchical) return
         val coroutineScope = lifecycleScope

@@ -8001,7 +8001,7 @@ class MusicService :
                 }
             }.setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
-    private fun createDataSourceFactory(): DataSource.Factory {
+    internal fun createDataSourceFactory(): DataSource.Factory {
         val downloadedFactory =
             CacheDataSource.Factory()
                 .setCache(downloadCache)

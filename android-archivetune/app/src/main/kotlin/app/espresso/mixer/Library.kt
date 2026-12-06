@@ -1,11 +1,22 @@
 package app.espresso.mixer
 
+import androidx.media3.datasource.DataSource
+import moe.rukamori.archivetune.db.MusicDatabase
+import moe.rukamori.archivetune.db.entities.PlaylistEntity
+import moe.rukamori.archivetune.db.entities.PlaylistSongMap
+import moe.rukamori.archivetune.db.entities.SongEntity
+import moe.rukamori.archivetune.db.entities.ArtistEntity
+import moe.rukamori.archivetune.db.entities.SongArtistMap
+import java.time.LocalDateTime
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -38,12 +49,39 @@ data class Track(
     val title: String,
     val artist: String,
     val filename: String = "",
-    val artwork: String? = null
+    val artwork: String? = null,
+    val videoId: String? = null,
+    val duration: Int = -1
 )
+internal fun Track.toMixMediaItem(): MediaItem =
+    MediaItem.Builder().setUri(videoId ?: uri).apply {
+        videoId?.let { setMediaId(it).setCustomCacheKey(it) }
+    }.build()
+
 data class Playlist(val id: String, val title: String, val trackIds: List<String>)
 
 class Library(application: Application) : AndroidViewModel(application), Player.Listener {
     private val context = application
+    internal var playbackSource: DataSource.Factory? = null
+
+    internal suspend fun openLibraryPlaylist(database: MusicDatabase, id: String): String? {
+        val list = database.playlist(id).first() ?: return null
+        val entries = database.playlistSongs(id).first().mapNotNull { entry ->
+            val song = entry.song
+            if (song.song.isLocal || song.song.isPodcast || !youtubeIdPattern.matches(song.id)) return@mapNotNull null
+            Track("yt:${song.id}", song.song.title, song.artists.joinToString { it.name },
+                artwork = song.song.thumbnailUrl, videoId = song.id, duration = song.song.duration)
+        }.distinctBy(Track::uri)
+        if (entries.size < 2) {
+            message = "La playlist necesita al menos dos canciones de YouTube Music."
+            return null
+        }
+        val mix = Playlist(id, list.playlist.name, entries.map(Track::uri))
+        tracks = (entries + tracks).distinctBy(Track::uri)
+        playlists = playlists.filterNot { it.id == id } + mix
+        save()
+        return id
+    }
     private val preferences = context.getSharedPreferences("library", 0)
     private val casualPlayer = ExoPlayer.Builder(context)
         .build().apply {
@@ -87,6 +125,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private val analyzed = mutableMapOf<String, AudioAnalysis>()
 
     suspend fun analyze(track: Track): AudioAnalysis? {
+        if (track.videoId != null) return null
         analyzed[track.uri]?.let { return it }
         val result = withContext(Dispatchers.IO) {
             withTimeoutOrNull(15_000) {
@@ -117,7 +156,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         preferences.edit().putString(mixKey(playlist, first, second), settings.toJson().toString()).apply()
     }
 
-    fun importProject(uri: Uri) {
+    fun importProject(uri: Uri, database: MusicDatabase) {
         if (importing) return
         importing = true
         viewModelScope.launch {
@@ -138,7 +177,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     } ?: error("No se pudo abrir el archivo de proyecto.")
                     val byFilename = available.groupBy { filename(it).lowercase() }
                     val resolved = document.tracks.associate { entry ->
-                        val track = byFilename[entry.filename.lowercase()]?.singleOrNull()
+                        val track = entry.videoId?.let { entry.toOnlineTrack() } ?: byFilename[entry.filename.lowercase()]?.singleOrNull()
                             ?: error("Importa una copia con un nombre único de «${entry.filename}» en Biblioteca.")
                         entry.id to track
                     }
@@ -148,8 +187,26 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     document to resolved
                 }
 
-                val playlist = Playlist(UUID.randomUUID().toString(), project.title,
-                    project.tracks.map { matches.getValue(it.id).uri })
+                val entries = project.tracks.map { matches.getValue(it.id) }
+                val playlist = if (entries.isNotEmpty() && entries.all { it.videoId != null }) {
+                    val entity = PlaylistEntity(name = project.title, isLocal = true, bookmarkedAt = LocalDateTime.now())
+                    database.withTransaction {
+                        insert(entity)
+                        entries.forEachIndexed { index, track ->
+                            val videoId = requireNotNull(track.videoId)
+                            val inserted = insert(SongEntity(id = videoId, title = track.title,
+                                duration = track.duration, thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"))
+                            if (inserted != -1L && track.artist.isNotBlank()) {
+                                val artistId = "ESPRESSO-" + UUID.nameUUIDFromBytes(track.artist.toByteArray())
+                                insert(ArtistEntity(id = artistId, name = track.artist))
+                                insert(SongArtistMap(songId = videoId, artistId = artistId, position = 0))
+                            }
+                            insert(PlaylistSongMap(playlistId = entity.id, songId = videoId, position = index))
+                        }
+                    }
+                    Playlist(entity.id, project.title, entries.map(Track::uri))
+                } else Playlist(UUID.randomUUID().toString(), project.title, entries.map(Track::uri))
+                tracks = (tracks + entries).distinctBy(Track::uri)
                 val editor = preferences.edit()
                 for (mix in project.mixes) {
                     val key = mixKey(playlist, matches.getValue(mix.from), matches.getValue(mix.to))
@@ -175,26 +232,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         importing = true
         viewModelScope.launch {
             try {
-                val byUri = tracks.associateBy(Track::uri)
-                val entries = playlist.trackIds.map(byUri::getValue)
-                val ids = entries.associate { it.uri to UUID.randomUUID().toString() }
-                require(entries.size <= 2_000) { "La playlist excede el límite de 2.000 pistas." }
-                val mixPrefix = "mix:[\"${playlist.id}\","
-                val mixes = preferences.all.mapNotNull { (key, value) ->
-                    if (!key.startsWith(mixPrefix) || value !is String) return@mapNotNull null
-                    val pair = JSONArray(key.removePrefix("mix:"))
-                    val from = ids[pair.getString(1)] ?: return@mapNotNull null
-                    val to = ids[pair.getString(2)] ?: return@mapNotNull null
-                    ProjectMix(from, to, JSONObject(value).mixSettings())
-                }
-                require(mixes.size <= 2_000) { "El proyecto contiene demasiadas transiciones." }
+                val encoded = projectFor(playlist).encode().toByteArray()
                 withContext(Dispatchers.IO) {
-                    val files = entries.map { ProjectTrack(ids.getValue(it.uri), filename(it)) }
-                    require(files.none { it.filename.isBlank() }) { "Hay archivos sin un nombre disponible." }
-                    require(files.distinctBy { it.filename.lowercase() }.size == files.size) {
-                        "El proyecto necesita un nombre de archivo distinto por pista."
-                    }
-                    val encoded = LatteProject(playlist.title, files, mixes).encode().toByteArray()
                     require(encoded.size <= maxProjectBytes) { "El proyecto excede el tamaño permitido." }
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encoded) }
                         ?: error("No se pudo abrir el archivo de destino.")
@@ -208,6 +247,32 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 importing = false
             }
         }
+    }
+
+    internal fun projectFor(playlist: Playlist): LatteProject {
+        val byUri = tracks.associateBy(Track::uri)
+        val entries = playlist.trackIds.map(byUri::getValue)
+        val ids = entries.associate { it.uri to UUID.randomUUID().toString() }
+        require(entries.size <= 2_000) { "La playlist excede el límite de 2.000 pistas." }
+        val mixPrefix = "mix:[\"${playlist.id}\","
+        val mixes = preferences.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(mixPrefix) || value !is String) return@mapNotNull null
+            val pair = JSONArray(key.removePrefix("mix:"))
+            val from = ids[pair.getString(1)] ?: return@mapNotNull null
+            val to = ids[pair.getString(2)] ?: return@mapNotNull null
+            ProjectMix(from, to, JSONObject(value).mixSettings())
+        }
+        require(mixes.size <= 2_000) { "El proyecto contiene demasiadas transiciones." }
+        val files = entries.map {
+            if (it.videoId != null) ProjectTrack(ids.getValue(it.uri), "", it.videoId, it.title, it.artist, it.duration)
+            else ProjectTrack(ids.getValue(it.uri), filename(it))
+        }
+        val localFiles = files.filter { it.videoId == null }
+        require(localFiles.all { it.filename.isNotBlank() }) { "Hay archivos sin un nombre disponible." }
+        require(localFiles.distinctBy { it.filename.lowercase() }.size == localFiles.size) {
+            "El proyecto necesita un nombre de archivo distinto por pista."
+        }
+        return LatteProject(playlist.title, files, mixes)
     }
 
     private fun filename(track: Track): String =
@@ -228,7 +293,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             try {
                 val speed = if (settings.syncTempo)
                     TempoAnalysis.matchingSpeed(analyzed[first.uri]?.bpm, analyzed[second.uri]?.bpm) else 1f
-                MixPreview(context).use { preview -> preview.play(first, second, settings, speed, analyzed[first.uri]?.bpm) { previewProgress = it } }
+                MixPreview(context, playbackSource).use { preview -> preview.play(first, second, settings, speed, analyzed[first.uri]?.bpm) { previewProgress = it } }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -310,8 +375,12 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         player.play()
     }
 
-    fun playMixed(playlist: Playlist, entries: List<Track>) {
+    internal fun playMixed(playlist: Playlist, entries: List<Track>, shared: LatteProject? = null) {
         if (entries.size < 2) return
+        if (entries.any { it.videoId != null } && playbackSource == null) {
+            message = "El reproductor aún no está disponible."
+            return
+        }
         stopMixPreview()
         stopMixedPlaylist()
         casualPlayer.pause()
@@ -319,15 +388,24 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         queue = entries
         mixingPlaylist = true
         shuffle = false
-        val mix = MixedPlaylist(context, entries)
+        val mix = MixedPlaylist(context, entries, playbackSource.takeIf { entries.any { it.videoId != null } })
         mixedPlaylist = mix
         mix.playAt(0)
         showMixPlayer(mix)
-        val settings = entries.zipWithNext().associate { (from, to) ->
+        val settings = if (shared == null) entries.zipWithNext().associate { (from, to) ->
             (from.uri to to.uri) to mixSettings(playlist, from, to)
+        } else {
+            val tracksById = shared.tracks.mapIndexed { index, track -> track.id to entries[index].uri }.toMap()
+            shared.mixes.associate { (from, to, config) ->
+                (tracksById.getValue(from) to tracksById.getValue(to)) to config
+            }
         }
         val tempoJob = viewModelScope.launch {
-            for (track in entries) analyze(track)
+            snapshotFlow { current?.uri }.collectLatest { uri ->
+                val index = entries.indexOfFirst { it.uri == uri }.coerceAtLeast(0)
+                entries.getOrNull(index)?.let { analyze(it) }
+                entries.getOrNull(index + 1)?.let { analyze(it) }
+            }
         }
         mixedJob = viewModelScope.launch {
             try {
@@ -431,7 +509,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     private fun readTracks(): List<Track> = readArray("tracks") { item ->
         Track(item.getString("uri"), item.getString("title"), item.getString("artist"), item.optString("filename"),
-            item.optString("artwork").ifBlank { null })
+            item.optString("artwork").ifBlank { null }, item.optString("videoId").ifBlank { null }, item.optInt("duration", -1))
     }
 
     private fun readPlaylists(): List<Playlist> = readArray("playlists") { item ->
@@ -447,7 +525,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private fun save(editor: android.content.SharedPreferences.Editor = preferences.edit()) {
         editor.putString("tracks", JSONArray(tracks.map {
             JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist)
-                .put("filename", it.filename).put("artwork", it.artwork)
+                .put("filename", it.filename).put("artwork", it.artwork).put("videoId", it.videoId).put("duration", it.duration)
         }).toString()).putString("playlists", JSONArray(playlists.map {
             JSONObject().put("id", it.id).put("title", it.title).put("tracks", JSONArray(it.trackIds))
         }).toString()).apply()
