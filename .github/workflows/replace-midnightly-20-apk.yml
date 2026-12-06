@@ -1,0 +1,30 @@
+name: Replace Midnightly 20 Android APK
+
+on:
+  push:
+    branches: [midnightly]
+    paths: [.github/workflows/replace-midnightly-20-apk.yml]
+
+jobs:
+  upload:
+    if: contains(github.event.head_commit.message, 'Publish verified Midnightly 20 APK')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47651349838
+          name: espresso-android
+      - name: Upload the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=Espresso-midnightly-20-android.apk
+          sha256sum -c <<< '1ec66fc2b7198ff5d8dacaacb619322e71981327b17e94170cd31cd061124969  Espresso-midnightly-20-android.apk'
+          gh release upload midnightly-20 "$apk#Espresso Android 0.1.20" --clobber
+          gh api "repos/$GH_REPO/releases/tags/midnightly-20" --jq '.assets[] | select(.name == "Espresso-midnightly-20-android.apk") | .digest' | grep -Fx 'sha256:1ec66fc2b7198ff5d8dacaacb619322e71981327b17e94170cd31cd061124969'
