@@ -113,13 +113,26 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private var previewJob: Job? = null
     private val analyzed = mutableMapOf<String, AudioAnalysis>()
 
-    suspend fun analyze(track: Track): AudioAnalysis? {
-        if (track.videoId != null) return null
-        analyzed[track.uri]?.let { return it }
+    private val waveformWindows = object : LinkedHashMap<Pair<String, Int>, AudioAnalysis>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, AudioAnalysis>?): Boolean =
+            size > 12
+    }
+
+    suspend fun analyze(track: Track): AudioAnalysis? =
+        if (track.videoId == null) analyzeWindow(track, 0) else analyzed[track.uri]
+
+    internal suspend fun analyzeWindow(track: Track, startSeconds: Int): AudioAnalysis? {
+        val key = track.uri to startSeconds
+        waveformWindows[key]?.let { return it }
+        val source = playbackSource
         val result = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(15_000) {
+            withTimeoutOrNull(20_000) {
                 try {
-                    TempoAnalysis.read(context, Uri.parse(track.uri))
+                    val video = track.videoId
+                    if (video == null) TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds)
+                    else source?.let { factory ->
+                        MixAnalysisDataSource(factory, video).use { TempoAnalysis.read(it, startSeconds) }
+                    }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -127,7 +140,10 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 }
             }
         }
-        if (result != null) analyzed[track.uri] = result
+        if (result != null) {
+            waveformWindows[key] = result
+            if (result.bpm != null) analyzed[track.uri] = AudioAnalysis(result.bpm, emptyList())
+        }
         return result
     }
 

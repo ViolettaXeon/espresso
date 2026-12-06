@@ -3,6 +3,14 @@
 package app.espresso.mixer
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import moe.rukamori.archivetune.R
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,18 +48,29 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var firstAnalysis by remember(first.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var secondAnalysis by remember(second.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var analyzing by remember { mutableStateOf(true) }
-    LaunchedEffect(first.uri, second.uri) {
-        analyzing = true
-        kotlinx.coroutines.coroutineScope {
-            val outgoingAnalysis = async { library.analyze(first) }
-            val incomingAnalysis = async { library.analyze(second) }
-            firstAnalysis = outgoingAnalysis.await()
-            secondAnalysis = incomingAnalysis.await()
-        }
-        analyzing = false
-    }
     var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
     val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, advanced)
+    val tempo = advanced.bpmA.takeIf { it > 0 } ?: firstAnalysis?.bpm
+    val estimatedDuration = settings.durationMs(tempo).coerceAtLeast(1000)
+    val outgoingStart = (advanced.startA ?: if (first.duration > 0)
+        first.duration - outgoing - estimatedDuration / 1000f else 0f).coerceAtLeast(0f)
+    val incomingStart = settings.incomingStartMs() / 1000f
+    val outgoingWindow = ((outgoingStart - 4).toInt().coerceAtLeast(0) / 5) * 5
+    val incomingWindow = ((incomingStart - 4).toInt().coerceAtLeast(0) / 5) * 5
+    LaunchedEffect(first.uri, second.uri, outgoingWindow, incomingWindow) {
+        analyzing = true
+        try {
+            delay(250)
+            kotlinx.coroutines.coroutineScope {
+                val nextOutgoing = async { library.analyzeWindow(first, outgoingWindow) }
+                val nextIncoming = async { library.analyzeWindow(second, incomingWindow) }
+                firstAnalysis = nextOutgoing.await()
+                secondAnalysis = nextIncoming.await()
+            }
+        } finally {
+            analyzing = false
+        }
+    }
     val leave = {
         library.stopMixPreview()
         close()
@@ -71,9 +90,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = dismiss) { Text("Cancelar") }
+                    IconButton(onClick = dismiss) {
+                        Icon(painterResource(R.drawable.close), contentDescription = "Cerrar editor")
+                    }
                     Text("Editar transición", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = {
+                    FilledTonalButton(onClick = {
                         library.saveMix(playlist, first, second, settings)
                         onSaved()
                         leave()
@@ -85,25 +106,35 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TransitionTrack(first, firstAnalysis)
-                if (analyzing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                TransitionTimeline(settings, firstAnalysis, secondAnalysis, preview)
-                FilledTonalButton(
-                    enabled = !analyzing,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    onClick = {
-                        if (preview == null) library.previewMix(first, second, settings) else library.stopMixPreview()
-                    },
-                ) { Text(if (preview == null) "Escuchar transición" else "Detener vista previa") }
-                library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                TransitionTrack(second, secondAnalysis)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, preview == null) { curve = it }
-                    EffectSelector("EQ", MixEq.entries, eq, MixEq::label, preview == null) { eq = it }
-                    EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, preview == null) { filter = it }
-                    EffectSelector("Efecto", MixEffect.entries, effect, MixEffect::label, preview == null) { effect = it }
+                val available = preview == null
+                val bars = listOf(0, 1, 2, 4, 8, 16)
+                TransitionTrack(first, firstAnalysis, advanced.bpmA)
+                Box(Modifier.fillMaxWidth()) {
+                    TransitionTimeline(settings, firstAnalysis, secondAnalysis, preview,
+                        outgoingStart, incomingStart, estimatedDuration / 1000f, tempo)
+                    FilledTonalIconButton(
+                        modifier = Modifier.align(Alignment.Center),
+                        onClick = {
+                            if (preview == null) library.previewMix(first, second, settings) else library.stopMixPreview()
+                        },
+                    ) {
+                        Icon(painterResource(if (preview == null) R.drawable.play else R.drawable.espresso_stop_preview),
+                            contentDescription = if (preview == null) "Escuchar transición" else "Detener vista previa")
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        EffectSelector("Compases", bars, advanced.bars,
+                            { if (it == 0) "${seconds} s" else "$it compases" }, available, compact = true) {
+                            advanced = advanced.copy(bars = it)
+                        }
+                    }
                 }
+                if (analyzing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!analyzing && (firstAnalysis?.waveform.isNullOrEmpty() || secondAnalysis?.waveform.isNullOrEmpty())) {
+                    Text("Forma de onda no disponible para alguna pista.", style = MaterialTheme.typography.bodySmall)
+                }
+                library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                TransitionTrack(second, secondAnalysis, advanced.bpmB)
+                Text("Preajustes", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransitionPreset.entries.forEach { choice ->
@@ -119,21 +150,22 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             })
                     }
                 }
-                val available = preview == null
+                EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, available) { curve = it }
+                EffectSelector("Ecualizador", MixEq.entries, eq, MixEq::label, available) { eq = it }
+                EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, available) { filter = it }
+                EffectSelector("Efectos", MixEffect.entries, effect, MixEffect::label, available) { effect = it }
+                EffectSelector("Bucles", bars, advanced.loopBeats,
+                    { if (it == 0) "Ninguno" else "$it pulsos" }, available) {
+                    advanced = advanced.copy(loopBeats = it)
+                }
+                ListItem(
+                    headlineContent = { Text("Sincronización de ritmos") },
+                    trailingContent = {
+                        Switch(checked = syncTempo, onCheckedChange = { syncTempo = it }, enabled = available)
+                    },
+                )
+                HorizontalDivider()
                 Text("Temporización avanzada", style = MaterialTheme.typography.titleMedium)
-                val bars = listOf(0, 1, 2, 4, 8, 16)
-                EffectSelector("Compases", bars, advanced.bars,
-                    { if (it == 0) "Duración manual" else "$it compases" }, available) {
-                    advanced = advanced.copy(bars = it)
-                }
-                if (advanced.bars > 0) {
-                    val tempo = advanced.bpmA.takeIf { it > 0 } ?: firstAnalysis?.bpm
-                    Text(
-                        if (tempo != null) "Duración calculada con $tempo BPM"
-                        else "Duración estimada con 120 BPM",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
                 AdvancedNumber("Límite de solapamiento (s)", advanced.overlapLimit.takeIf { it > 0f }, available, 0f..120f) {
                     advanced = advanced.copy(overlapLimit = it ?: 0f)
                 }
@@ -145,10 +177,6 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 }
                 AdvancedNumber("BPM objetivo", advanced.targetBpm.takeIf { it > 0 }?.toFloat(), available, 40f..179f) {
                     advanced = advanced.copy(targetBpm = it?.roundToInt() ?: 0)
-                }
-                EffectSelector("Bucle de salida", bars, advanced.loopBeats,
-                    { if (it == 0) "Sin bucle" else "$it pulsos" }, available) {
-                    advanced = advanced.copy(loopBeats = it)
                 }
                 AdvancedNumber("Inicio absoluto A (s)", advanced.startA, available, 0f..86_400f) {
                     advanced = advanced.copy(startA = it)
@@ -174,11 +202,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 Text("Entrada · $incoming s desde el inicio")
                 Slider(incoming.toFloat(), { incoming = it.roundToInt() }, valueRange = 0f..60f, steps = 59,
                     enabled = available && advanced.startB == null)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Switch(checked = syncTempo, onCheckedChange = { syncTempo = it },
-                        enabled = available)
-                    Text("Sincronizar tempo")
-                }
+
             }
         }
     }
@@ -230,7 +254,7 @@ private enum class TransitionPreset(
 }
 
 @Composable
-private fun TransitionTrack(track: Track, analysis: AudioAnalysis?) {
+private fun TransitionTrack(track: Track, analysis: AudioAnalysis?, manualBpm: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AsyncImage(
             model = track.artwork,
@@ -243,7 +267,7 @@ private fun TransitionTrack(track: Track, analysis: AudioAnalysis?) {
             Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
-            analysis?.bpm?.let { Text("$it BPM", style = MaterialTheme.typography.labelSmall) }
+            (manualBpm.takeIf { it > 0 } ?: analysis?.bpm)?.let { Text("$it BPM", style = MaterialTheme.typography.labelSmall) }
             if (track.duration > 0) {
                 Text("${track.duration / 60}:${(track.duration % 60).toString().padStart(2, '0')}",
                     style = MaterialTheme.typography.labelSmall)
@@ -253,37 +277,80 @@ private fun TransitionTrack(track: Track, analysis: AudioAnalysis?) {
 }
 
 @Composable
-private fun TransitionTimeline(settings: MixSettings, first: AudioAnalysis?, second: AudioAnalysis?, progress: Float?) {
+private fun TransitionTimeline(
+    settings: MixSettings,
+    first: AudioAnalysis?,
+    second: AudioAnalysis?,
+    progress: Float?,
+    outgoingStart: Float,
+    incomingStart: Float,
+    duration: Float,
+    bpm: Int?,
+) {
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerHigh) {
-        Canvas(Modifier.fillMaxWidth().height(184.dp).padding(12.dp)) {
+    val volumeColor = Color(0xFF76D6E2)
+    val eqColor = Color(0xFFF3C978)
+    val effectColor = Color(0xFFD6A7F4)
+    val curves = remember(settings, bpm) {
+        List(2) { lane ->
+            List(101) { step ->
+                val x = step / 100f
+                val (a, b) = settings.gains(x)
+                val treatment = settings.treatment(x, incoming = lane == 1, bpm = bpm)
+                listOf(if (lane == 0) a else b, treatment.bassGain, maxOf(treatment.lowPass, treatment.highPass, treatment.wet))
+            }
+        }
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerLow) {
+        Canvas(Modifier.fillMaxWidth().aspectRatio(1.14f)) {
+            val left = size.width * .12f
+            val span = size.width * .76f
+            val right = left + span
             val laneHeight = size.height / 2
-            listOf(first, second).forEachIndexed { lane, analysis ->
+            drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
+                Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
+            val bars = (settings.advanced.bars.takeIf { it > 0 } ?: 4).coerceAtMost(16)
+            for (index in 0..bars) {
+                val x = left + index * span / bars
+                drawLine(scheme.outlineVariant.copy(alpha = .55f), Offset(x, 8.dp.toPx()),
+                    Offset(x, size.height - 8.dp.toPx()))
+            }
+            drawLine(scheme.outlineVariant, Offset(0f, laneHeight), Offset(size.width, laneHeight))
+            listOf(first to outgoingStart, second to incomingStart).forEachIndexed { lane, (analysis, start) ->
                 val center = laneHeight * (lane + .5f)
-                drawLine(scheme.outlineVariant, Offset(0f, center), Offset(size.width, center))
-                val samples = analysis?.waveform.orEmpty()
-                if (samples.isNotEmpty()) {
-                    val spacing = size.width / samples.size
-                    samples.forEachIndexed { index, amplitude ->
-                        val x = (index + .5f) * spacing
-                        val halfHeight = amplitude.coerceIn(0f, 1f) * laneHeight * .42f
-                        drawLine(scheme.onSurfaceVariant, Offset(x, center - halfHeight), Offset(x, center + halfHeight),
-                            strokeWidth = spacing.coerceAtLeast(1f), cap = StrokeCap.Round)
+                fun drawBand(samples: List<Float>, color: Color, multiplier: Float) {
+                    if (samples.isEmpty() || analysis == null || analysis.windowSeconds <= 0f) return
+                    val stepWidth = size.width / 320
+                    for (sample in 0 until 320) {
+                        val x = stepWidth * sample
+                        val position = start + (x - left) / span * duration
+                        val index = ((position - analysis.startSeconds) / analysis.windowSeconds * samples.size).toInt()
+                        val amplitude = samples.getOrNull(index) ?: continue
+                        val halfHeight = amplitude * laneHeight * multiplier
+                        drawLine(color.copy(alpha = if (x in left..right) color.alpha else color.alpha * .3f),
+                            Offset(x, center - halfHeight), Offset(x, center + halfHeight), strokeWidth = stepWidth)
                     }
                 }
-                val path = Path()
-                for (step in 0..100) {
-                    val fraction = step / 100f
-                    val (outgoing, incoming) = settings.gains(fraction)
-                    val gain = if (lane == 0) outgoing else incoming
-                    val y = laneHeight * (lane + .95f - gain * .9f)
-                    if (step == 0) path.moveTo(0f, y) else path.lineTo(size.width * fraction, y)
+                if (analysis != null) {
+                    drawBand(analysis.waveform, scheme.onSurface.copy(alpha = .78f), .47f)
+                    drawBand(analysis.bass, eqColor.copy(alpha = .72f), .36f)
+                    drawBand(analysis.treble, volumeColor.copy(alpha = .64f), .44f)
                 }
-                drawPath(path, if (lane == 0) scheme.primary else scheme.tertiary, style = Stroke(width = 2.dp.toPx()))
+                val tones = listOf(volumeColor, eqColor, effectColor)
+                tones.forEachIndexed { index, color ->
+                    val path = Path()
+                    curves[lane].forEachIndexed { step, values ->
+                        val y = laneHeight * (lane + .91f - values[index].coerceIn(0f, 1f) * .78f)
+                        val x = left + span * step / 100
+                        if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color, style = Stroke(width = 1.6.dp.toPx()))
+                }
             }
             progress?.let {
-                val x = size.width * it.coerceIn(0f, 1f)
-                drawLine(scheme.onSurface, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+                val x = left + span * it.coerceIn(0f, 1f)
+                drawLine(scheme.primary, Offset(x, 6.dp.toPx()), Offset(x, size.height - 6.dp.toPx()),
+                    strokeWidth = 2.dp.toPx())
             }
         }
     }
@@ -332,18 +399,35 @@ private fun EnvelopeControls(label: String, curves: MixEnvelopes, enabled: Boole
 
 @Composable
 private fun <T> EffectSelector(label: String, options: List<T>, selected: T, title: (T) -> String,
-    enabled: Boolean, select: (T) -> Unit) {
+    enabled: Boolean, compact: Boolean = false, select: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
-            Text("$label · ${title(selected)}")
+    if (compact) {
+        FilledTonalButton(enabled = enabled, onClick = { expanded = true }) {
+            Text("${title(selected)} ▾")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(title(option)) }, onClick = {
-                    select(option)
-                    expanded = false
-                })
+    } else {
+        ListItem(
+            headlineContent = { Text(label) },
+            trailingContent = { Text("${title(selected)} ▾", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 205.dp)) },
+            modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = enabled) { expanded = true },
+        )
+    }
+    if (expanded) {
+        ModalBottomSheet(onDismissRequest = { expanded = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)) {
+                Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(12.dp))
+                options.forEach { option ->
+                    ListItem(
+                        headlineContent = { Text(title(option)) },
+                        leadingContent = { RadioButton(selected = option == selected, onClick = null) },
+                        modifier = Modifier.clickable {
+                            select(option)
+                            expanded = false
+                        },
+                    )
+                }
             }
         }
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
+import android.media.MediaDataSource
 import android.media.MediaFormat
 import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,28 +14,49 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-data class AudioAnalysis(val bpm: Int?, val waveform: List<Float>)
+data class AudioAnalysis(
+    val bpm: Int?,
+    val waveform: List<Float>,
+    val bass: List<Float> = emptyList(),
+    val treble: List<Float> = emptyList(),
+    val startSeconds: Float = 0f,
+    val windowSeconds: Float = 0f,
+)
 
 object TempoAnalysis {
     private const val envelopeRate = 100
     private const val maxSeconds = 45
-    private const val waveformSize = 72
+    private const val waveformSize = 320
 
-    suspend fun read(context: Context, uri: Uri): AudioAnalysis {
+    suspend fun read(context: Context, uri: Uri, startSeconds: Int = 0): AudioAnalysis =
+        read(startSeconds) { setDataSource(context, uri, null) }
+
+    internal suspend fun read(source: MediaDataSource, startSeconds: Int): AudioAnalysis =
+        read(startSeconds) { setDataSource(source) }
+
+    private suspend fun read(startSeconds: Int, configure: MediaExtractor.() -> Unit): AudioAnalysis {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(context, uri, null)
+            extractor.configure()
             val index = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: error("No se encontró audio para analizar.")
             val format = extractor.getTrackFormat(index)
             val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
             extractor.selectTrack(index)
+            val startUs = startSeconds * 1_000_000L
+            if (startUs > 0) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val decoder = MediaCodec.createDecoderByType(mime)
             try {
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                return analyze(decodeEnvelope(extractor, decoder, format))
+                val samples = decodeEnvelope(extractor, decoder, format, startUs)
+                return analyze(samples.full).copy(
+                    bass = waveform(samples.bass, samples.full.maxOrNull() ?: 0.0),
+                    treble = waveform(samples.treble, samples.full.maxOrNull() ?: 0.0),
+                    startSeconds = startSeconds.toFloat(),
+                    windowSeconds = samples.full.size.toFloat() / envelopeRate,
+                )
             } finally {
                 decoder.release()
             }
@@ -43,7 +65,9 @@ object TempoAnalysis {
         }
     }
 
-    private suspend fun decodeEnvelope(extractor: MediaExtractor, decoder: MediaCodec, source: MediaFormat): List<Double> {
+    private data class Bands(val full: List<Double>, val bass: List<Double>, val treble: List<Double>)
+
+    private suspend fun decodeEnvelope(extractor: MediaExtractor, decoder: MediaCodec, source: MediaFormat, startUs: Long): Bands {
         var format = source
         var framesPerWindow = (format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / envelopeRate).coerceAtLeast(1)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -51,6 +75,12 @@ object TempoAnalysis {
         val peaks = ArrayList<Double>(maxSeconds * envelopeRate)
         var frames = 0
         var power = 0.0
+        var lowPower = 0.0
+        var highPower = 0.0
+        var lowState = 0.0
+        var highState = 0.0
+        val bassPeaks = ArrayList<Double>(maxSeconds * envelopeRate)
+        val treblePeaks = ArrayList<Double>(maxSeconds * envelopeRate)
         var inputEnded = false
         val info = MediaCodec.BufferInfo()
 
@@ -62,7 +92,7 @@ object TempoAnalysis {
                     val buffer = requireNotNull(decoder.getInputBuffer(inputIndex))
                     val count = extractor.readSampleData(buffer, 0)
                     val time = extractor.sampleTime
-                    inputEnded = count < 0 || time >= maxSeconds * 1_000_000L
+                    inputEnded = count < 0 || time >= startUs + maxSeconds * 1_000_000L
                     if (inputEnded) {
                         decoder.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     } else {
@@ -102,17 +132,23 @@ object TempoAnalysis {
                 }
             }
         }
-        return peaks
+        return Bands(peaks, bassPeaks, treblePeaks)
+    }
+
+    private fun waveform(envelope: List<Double>, scale: Double): List<Float> {
+        if (envelope.isEmpty() || scale < .0001) return emptyList()
+        val count = minOf(waveformSize, envelope.size)
+        return List(count) { index ->
+            val from = index * envelope.size / count
+            val until = (index + 1) * envelope.size / count
+            ((envelope.subList(from, until).maxOrNull() ?: 0.0) / scale).toFloat().coerceIn(0f, 1f)
+        }
     }
 
     private fun analyze(envelope: List<Double>): AudioAnalysis {
         val maximum = envelope.maxOrNull() ?: 0.0
         if (maximum < .0001) return AudioAnalysis(null, emptyList())
-        val waveform = List(waveformSize) { index ->
-            val from = index * envelope.size / waveformSize
-            val to = ((index + 1) * envelope.size / waveformSize).coerceAtLeast(from + 1)
-            ((envelope.subList(from, to).maxOrNull() ?: 0.0) / maximum).toFloat()
-        }
+        val waveform = waveform(envelope, maximum)
         if (envelope.size < envelopeRate * 8) return AudioAnalysis(null, waveform)
         val onsets = DoubleArray(envelope.size) { index ->
             if (index < 4) 0.0 else (envelope[index] - envelope[index - 4]).coerceAtLeast(0.0)
