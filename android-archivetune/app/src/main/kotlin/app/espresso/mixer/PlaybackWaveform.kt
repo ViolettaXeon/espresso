@@ -3,15 +3,19 @@ package app.espresso.mixer
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.delay
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.sqrt
 
 @OptIn(UnstableApi::class)
 internal suspend fun analyzePlaybackWaveform(
@@ -20,98 +24,83 @@ internal suspend fun analyzePlaybackWaveform(
     track: Track,
     startSeconds: Int,
     windowSeconds: Int,
-): AudioAnalysis? {
-    val capture = WaveformCapture(windowSeconds * 100)
-    val player = transitionPlayer(context, capture, source)
+): AudioAnalysis {
+    val capture = WaveformCapture(startSeconds * 1_000_000L, windowSeconds * 100)
+    val renderers = object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioOutputPlaybackParams: Boolean,
+        ): AudioSink = WaveformSink(
+            DefaultAudioSink.Builder(context).setEnableAudioOutputPlaybackParameters(false).build(),
+            capture,
+        )
+    }.setEnableDecoderFallback(true)
+    val player = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(source).build()
     try {
         player.volume = 0f
-        player.setTrackSelectionParameters(
-            player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build(),
-        )
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         player.setMediaItem(track.toMixMediaItem(), startSeconds * 1000L)
-        player.setPlaybackSpeed(6f)
+        player.setPlaybackSpeed(4f)
         player.prepare()
-        while (player.playbackState != Player.STATE_READY) {
-            player.playerError?.let { throw it }
-            if (player.playbackState == Player.STATE_ENDED) return null
-            delay(20)
-        }
-        val actualStartMs = player.currentPosition
-        val captureStartMs = maxOf(startSeconds * 1000L, actualStartMs)
-        capture.start(captureStartMs - actualStartMs)
         player.play()
         while (!capture.complete && player.playbackState != Player.STATE_ENDED) {
             player.playerError?.let { throw it }
             delay(25)
         }
         val envelope = capture.snapshot()
+        check(envelope.isNotEmpty()) { "WAVE_PCM_EMPTY" }
         val duration = player.duration.takeIf { it > 0 }?.div(1000f)
-        return envelope.takeIf { it.isNotEmpty() }?.let {
-            TempoAnalysis.fromPlaybackEnvelope(it, captureStartMs / 1000f, duration)
-        }
+        return TempoAnalysis.fromPlaybackEnvelope(envelope, startSeconds.toFloat(), duration)
     } finally {
         player.release()
     }
 }
 
 @OptIn(UnstableApi::class)
-private class WaveformCapture(private val envelopeSize: Int) : BaseAudioProcessor() {
-    private val envelope = ArrayList<Double>(envelopeSize)
-    private var skipMs = 0L
-    private var frameIndex = 0L
-    private var framesInPoint = 0
-    private var power = 0.0
+private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture) : ForwardingAudioSink(sink) {
+    private var format: Format? = null
+    private var streamOffsetUs = 0L
+    private var bufferInProgress: ByteBuffer? = null
 
-    val complete: Boolean @Synchronized get() = envelope.size >= envelopeSize
+    override fun supportsFormat(format: Format): Boolean =
+        format.sampleMimeType == MimeTypes.AUDIO_RAW && super.supportsFormat(format)
 
-    @Synchronized
-    fun start(skipMs: Long) {
-        if (skipMs != this.skipMs) {
-            this.skipMs = skipMs
-            envelope.clear()
-            framesInPoint = 0
-            power = 0.0
-        }
+    override fun getFormatSupport(format: Format): Int =
+        if (format.sampleMimeType == MimeTypes.AUDIO_RAW) super.getFormatSupport(format)
+        else AudioSink.SINK_FORMAT_UNSUPPORTED
+
+    override fun getFormatOffloadSupport(format: Format): AudioOffloadSupport =
+        AudioOffloadSupport.DEFAULT_UNSUPPORTED
+
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        super.configure(audioSinkConfig)
+        format = audioSinkConfig.format
     }
 
-    @Synchronized
-    fun snapshot(): List<Double> = envelope.toList()
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+        streamOffsetUs = outputStreamOffsetUs
+    }
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
-        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
-            inputAudioFormat
-        } else {
-            AudioProcessor.AudioFormat.NOT_SET
-        }
-
-    @Synchronized
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val format = inputAudioFormat
-        if (envelope.size < envelopeSize) {
-            val pcm = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
-            val floatPcm = format.encoding == C.ENCODING_PCM_FLOAT
-            val frameBytes = (if (floatPcm) 4 else 2) * format.channelCount
-            val skipFrames = skipMs * format.sampleRate / 1000
-            val framesPerPoint = (format.sampleRate / 100).coerceAtLeast(1)
-            while (pcm.remaining() >= frameBytes && envelope.size < envelopeSize) {
-                if (frameIndex++ < skipFrames) {
-                    pcm.position(pcm.position() + frameBytes)
-                    continue
-                }
-                repeat(format.channelCount) {
-                    val value = if (floatPcm) pcm.float.toDouble() else pcm.short / 32768.0
-                    power += value * value
-                }
-                if (++framesInPoint == framesPerPoint) {
-                    envelope.add(sqrt(power / (framesInPoint * format.channelCount)))
-                    power = 0.0
-                    framesInPoint = 0
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (buffer !== bufferInProgress) {
+            bufferInProgress = buffer
+            format?.let { pcm ->
+                if (pcm.pcmEncoding == C.ENCODING_PCM_16BIT || pcm.pcmEncoding == C.ENCODING_PCM_FLOAT) {
+                    capture.add(buffer, pcm.sampleRate, pcm.channelCount,
+                        pcm.pcmEncoding == C.ENCODING_PCM_FLOAT, presentationTimeUs - streamOffsetUs)
                 }
             }
         }
-        replaceOutputBuffer(inputBuffer.remaining()).apply {
-            put(inputBuffer)
-            flip()
+        return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount).also { consumed ->
+            if (consumed) bufferInProgress = null
         }
+    }
+
+    override fun flush() {
+        bufferInProgress = null
+        super.flush()
     }
 }

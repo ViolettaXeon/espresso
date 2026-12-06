@@ -80,10 +80,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val outgoingDuration = overlap / 1000f * outgoingSpeed
     val incomingDuration = overlap / 1000f * incomingSpeed
     val outgoingStart = (advanced.startA ?: (firstDuration - outgoing - outgoingDuration)).coerceAtLeast(0f)
+    var retryWaveforms by remember { mutableIntStateOf(0) }
     val outgoingWindow = analysisWindow(outgoingStart)
     val incomingWindow = analysisWindow(incomingStart)
     val windowLength = if (maxOf(outgoingDuration, incomingDuration) > 28f) 135 else 45
-    LaunchedEffect(first.uri, outgoingWindow, windowLength) {
+    LaunchedEffect(first.uri, outgoingWindow, windowLength, retryWaveforms) {
         firstLoading = true
         delay(200)
         val analysis = library.analyzeWindow(first, outgoingWindow, windowLength)
@@ -92,7 +93,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         if (detectedTempo == null) detectedTempo = library.analyzedTempo(first)
         firstLoading = false
     }
-    LaunchedEffect(second.uri, incomingWindow, windowLength) {
+    LaunchedEffect(second.uri, incomingWindow, windowLength, retryWaveforms) {
         secondLoading = true
         delay(200)
         secondAnalysis = library.analyzeWindow(second, incomingWindow, windowLength)
@@ -247,6 +248,16 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             missingWave ?: "Toca o arrastra una onda para ajustar el fragmento.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    if (!firstLoading && !secondLoading) {
+                        val errors = listOfNotNull(
+                            library.waveformFailure(first)?.let { "Salida · $it" },
+                            library.waveformFailure(second)?.let { "Entrada · $it" },
+                        )
+                        if (errors.isNotEmpty()) {
+                            Text(errors.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { retryWaveforms++ }) { Text("Reintentar ondas") }
+                        }
                     }
                     TextButton(enabled = available, onClick = { showAdvanced = true }) {
                         Text("Ajustar inicio exacto")

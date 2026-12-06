@@ -131,32 +131,63 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     suspend fun analyze(track: Track): AudioAnalysis? =
         if (track.videoId == null) analyzeWindow(track, 0) else analyzed[track.uri]
 
+    private val waveformFailures = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    internal fun waveformFailure(track: Track): String? = waveformFailures[track.uri]
+
     internal suspend fun analyzeWindow(track: Track, startSeconds: Int, windowSeconds: Int = 45): AudioAnalysis? {
         val key = Triple(track.uri, startSeconds, windowSeconds)
+        waveformFailures.remove(track.uri)
         waveformWindows[key]?.let { return it }
-        val result = withTimeoutOrNull(75_000) {
-            try {
-                if (track.videoId == null) {
+        var failure = "WAVE_TIMEOUT"
+        val video = track.videoId
+        val result = try {
+            val analysis = withTimeoutOrNull(if (video == null) 45_000 else 65_000) {
+                if (video == null) {
                     withContext(Dispatchers.IO) {
                         TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
                     }
                 } else {
-                    mixMediaSource?.let { source ->
-                        analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds)
-                    }
+                    val source = checkNotNull(mixMediaSource) { "WAVE_SOURCE" }
+                    analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds)
                 }
+            }
+            if (analysis != null && analysis.waveform.isEmpty()) failure = "WAVE_SILENT"
+            analysis?.takeIf { it.waveform.isNotEmpty() }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failure = when (error) {
+                is PlaybackException -> error.errorCodeName
+                else -> error.message?.takeIf { it.startsWith("WAVE_") } ?: "WAVE_DECODE"
+            }
+            android.util.Log.w("EspressoMixer", "Waveform analysis failed ($failure)", error)
+            null
+        }
+        val resolved = result ?: if (video == null) null else {
+            try {
+                val source = playbackSource
+                if (source == null) null else withTimeoutOrNull(45_000) {
+                    withContext(Dispatchers.IO) {
+                        withOnlineMixFile(context, source, video) { uri ->
+                            TempoAnalysis.read(context, uri, startSeconds, windowSeconds)
+                        }
+                    }
+                }?.takeIf { it.waveform.isNotEmpty() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                android.util.Log.w("EspressoMixer", "Waveform analysis failed for ${track.videoId ?: "local audio"}", error)
+                android.util.Log.w("EspressoMixer", "Waveform file fallback failed", error)
                 null
             }
         }
-        if (result != null) {
-            waveformWindows[key] = result
-            if (result.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(result.bpm, emptyList()))
+        if (resolved != null) {
+            waveformWindows[key] = resolved
+            if (resolved.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(resolved.bpm, emptyList()))
+        } else {
+            waveformFailures[track.uri] = failure
         }
-        return result
+        return resolved
     }
 
     private fun mixKey(playlist: Playlist, first: Track, second: Track) =
