@@ -392,7 +392,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         val previous = previewJob
         previewJob = viewModelScope.launch {
             previous?.cancelAndJoin()
-            previewProgress = 0f
+            previewProgress = Float.NaN
             previewError = null
             try {
                 val outgoingBpm = settings.advanced.bpmA.takeIf { it > 0 } ?: analyzed[first.uri]?.bpm

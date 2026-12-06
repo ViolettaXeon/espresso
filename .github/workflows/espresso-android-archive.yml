@@ -82,6 +82,6 @@ jobs:
           mv Espresso-midnightly-14-win-x64.zip Espresso-midnightly-26-win-x64.zip
           gh release create midnightly-26 --draft --prerelease --latest=false \
             --target "$GITHUB_SHA" --title 'Espresso Midnightly 26' \
-            --notes 'Espresso Android 0.1.26 guarda las formas de onda del mezclador en la caché local para reutilizarlas al abrir una transición. El ZIP conserva la compilación existente de Windows.' \
+            --notes 'Espresso Android 0.1.26 guarda las ondas en la caché local y reproduce hasta cinco segundos de contexto antes de aplicar la transición, con un cursor de reproducción más fluido. El ZIP conserva la compilación existente de Windows.' \
             'Espresso-midnightly-26-android.apk#Espresso Android 0.1.26' Espresso-midnightly-26-win-x64.zip
           gh release edit midnightly-26 --draft=false --latest=false

@@ -5,6 +5,9 @@
 
 package app.espresso.mixer
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -482,6 +485,9 @@ private fun TransitionTimeline(
     effectPage: Int?,
     selectStart: (lane: Int, start: Float) -> Float,
 ) {
+    val playhead = progress?.takeIf { it.isFinite() }?.let {
+        animateFloatAsState(it, animationSpec = tween(36, easing = LinearEasing), label = "mix playhead")
+    }
     val currentStarts by rememberUpdatedState(listOf(outgoingStart, incomingStart))
     val durations = listOf(outgoingDuration, incomingDuration)
     val currentDurations by rememberUpdatedState(durations)
@@ -620,9 +626,9 @@ private fun TransitionTimeline(
             if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
                 drawRoundRect(MixLoopColor, loopStart, loopSize, loopCorner, style = Stroke(width = 2.dp.toPx()))
             }
-            progress?.let {
-                val x = left + span * it.coerceIn(0f, 1f)
-                drawLine(scheme.primary, Offset(x, 6.dp.toPx()), Offset(x, size.height - 6.dp.toPx()),
+            playhead?.value?.let {
+                val x = (left + span * it).coerceIn(0f, size.width)
+                drawLine(Color.White, Offset(x, 6.dp.toPx()), Offset(x, size.height - 6.dp.toPx()),
                     strokeWidth = 2.dp.toPx())
             }
         }

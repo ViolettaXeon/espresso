@@ -48,8 +48,8 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
 
     suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, outgoingSpeed: Float = 1f, progress: (Float) -> Unit) {
         try {
-            val (startOutgoing, startIncoming) = settings.playbackGains(0f, bpm)
-            outgoingProcessor.treatment = settings.treatment(0f, false, bpm, dryGain = startOutgoing)
+            val startIncoming = settings.playbackGains(0f, bpm).second
+            outgoingProcessor.treatment = AudioTreatment()
             incomingProcessor.treatment = settings.treatment(0f, true, bpm, dryGain = startIncoming)
             outgoing.volume = 0f
             incoming.volume = 0f
@@ -64,28 +64,46 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
             val overlap = settings.playbackOverlapMs(requested, outgoing.duration, incoming.duration - start, outgoingSpeed, incomingSpeed)
             val end = settings.outgoingEndMs(outgoing.duration, overlap, outgoingSpeed)
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
-            val sourceStart = end - (overlap * outgoingSpeed).toLong()
+            val sourceLength = (overlap * outgoingSpeed).toLong()
+            val sourceStart = end - sourceLength
+            val timing = MixPreviewTiming(sourceStart)
             if ((sourceStart > 0 && !outgoing.isCurrentMediaItemSeekable) ||
                 (start > 0 && !incoming.isCurrentMediaItemSeekable)) throw MixSeekException()
-            outgoing.seekTo(sourceStart)
-            outgoing.setPlaybackSpeed(outgoingSpeed)
+            outgoingProcessor.previewAutomation = MixPreviewAutomation(settings, bpm, false, sourceStart, overlap, outgoingSpeed)
+            incomingProcessor.previewAutomation = MixPreviewAutomation(settings, bpm, true, start, overlap, incomingSpeed)
+            outgoing.seekTo(timing.previewStartMs)
             incoming.seekTo(start)
             incoming.setPlaybackSpeed(incomingSpeed)
             awaitReady(first, second)
-            if (kotlin.math.abs(outgoing.currentPosition - sourceStart) >= 1_000 ||
+            if (kotlin.math.abs(outgoing.currentPosition - timing.previewStartMs) >= 1_000 ||
                 kotlin.math.abs(incoming.currentPosition - start) >= 1_000) throw MixSeekException()
-            var elapsed = 0L
-            outgoingProcessor.treatment = settings.treatment(0f, false, bpm, overlap, outgoingSpeed, startOutgoing)
-            incomingProcessor.treatment = settings.treatment(0f, true, bpm, overlap, incomingSpeed, startIncoming)
+
             outgoing.volume = 1f
+            // During the lead-in only the outgoing deck is playing, at its original speed.
+            if (timing.leadInMs > 0) {
+                progress(timing.leadInProgress(timing.previewStartMs, sourceLength))
+                outgoing.play()
+                withTimeout(timing.leadInMs + 15_000L) {
+                    while (outgoing.currentPosition < sourceStart) {
+                        checkDecks(first, second)
+                        check(outgoing.playbackState != Player.STATE_ENDED) {
+                            "La pista de salida terminó antes del punto de mezcla."
+                        }
+                        progress(timing.leadInProgress(outgoing.currentPosition, sourceLength))
+                        delay(10)
+                    }
+                }
+            }
+
+            outgoing.setPlaybackSpeed(outgoingSpeed)
             incoming.volume = 1f
+            progress(0f)
             outgoing.play()
             incoming.play()
 
-            withTimeout(overlap + 15_000) {
-                while (elapsed < overlap && outgoing.playWhenReady && incoming.playWhenReady) {
-                    outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
-                    incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
+            withTimeout(overlap + 15_000L) {
+                while (outgoing.playWhenReady && incoming.playWhenReady) {
+                    checkDecks(first, second)
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
                     if (outgoing.playbackState == Player.STATE_BUFFERING ||
                         incoming.playbackState == Player.STATE_BUFFERING) {
@@ -95,12 +113,27 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
                         outgoing.play()
                         incoming.play()
                     }
-                    elapsed = ((outgoing.currentPosition - sourceStart) / outgoingSpeed).toLong().coerceIn(0L, overlap)
+                    val elapsed = ((outgoing.currentPosition - sourceStart) / outgoingSpeed)
+                        .toLong().coerceIn(0L, overlap)
+                    if (elapsed >= overlap) break
                     val fraction = elapsed.toFloat() / overlap
-                    val (a, b) = settings.playbackGains(fraction, bpm, overlap)
-                    outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm, overlap, outgoingSpeed, a)
-                    incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm, overlap, incomingSpeed, b)
                     progress(fraction)
+                    delay(10)
+                }
+            }
+
+            outgoing.stop()
+            incomingProcessor.treatment = AudioTreatment()
+            incomingProcessor.previewAutomation = null
+            incoming.setPlaybackSpeed(1f)
+            val tailStart = incoming.currentPosition
+            val tailEnd = minOf(incoming.duration, tailStart + 2_000L)
+            progress(1f)
+            withTimeout(12_000L) {
+                while (incoming.playWhenReady && incoming.playbackState != Player.STATE_ENDED &&
+                    incoming.currentPosition < tailEnd) {
+                    checkDecks(first, second)
+                    progress(1f + (incoming.currentPosition - tailStart).coerceAtLeast(0L).toFloat() / overlap)
                     delay(20)
                 }
             }
@@ -110,10 +143,14 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
         }
     }
 
+    private fun checkDecks(first: Track, second: Track) {
+        outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
+        incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
+    }
+
     private suspend fun awaitReady(first: Track, second: Track) = withTimeout(30_000) {
         while (outgoing.playbackState != Player.STATE_READY || incoming.playbackState != Player.STATE_READY) {
-            outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
-            incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
+            checkDecks(first, second)
             delay(20)
         }
         require(outgoing.duration > 0 && incoming.duration > 0) { "No se pudo leer la duración de las pistas." }

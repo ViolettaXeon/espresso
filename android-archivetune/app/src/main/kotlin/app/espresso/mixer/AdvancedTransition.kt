@@ -92,3 +92,30 @@ internal fun MixSettings.playbackGains(x: Float, bpm: Int?, overlapMs: Long = du
     val headroom = maxOf(1f, outgoing + incoming)
     return outgoing / headroom to incoming / headroom
 }
+
+internal data class MixPreviewTiming(val transitionStartMs: Long) {
+    val previewStartMs: Long get() = (transitionStartMs - 5_000L).coerceAtLeast(0)
+    val leadInMs: Long get() = transitionStartMs - previewStartMs
+
+    fun leadInProgress(positionMs: Long, transitionSourceLengthMs: Long): Float =
+        ((positionMs - transitionStartMs).coerceIn(-leadInMs, 0L)).toFloat() /
+            transitionSourceLengthMs.coerceAtLeast(1)
+}
+
+internal data class MixPreviewAutomation(
+    val settings: MixSettings,
+    val bpm: Int?,
+    val incoming: Boolean,
+    val startMs: Long,
+    val overlapMs: Long,
+    val speed: Float,
+) {
+    fun at(sourcePositionMs: Double): AudioTreatment {
+        val progress = ((sourcePositionMs - startMs) / speed / overlapMs).toFloat()
+        if (progress < 0f || incoming && progress >= 1f) return AudioTreatment()
+        val x = progress.coerceAtMost(1f)
+        val (outgoingGain, incomingGain) = settings.playbackGains(x, bpm, overlapMs)
+        return settings.treatment(x, incoming, bpm, overlapMs, speed,
+            if (incoming) incomingGain else outgoingGain)
+    }
+}
