@@ -9,6 +9,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -38,7 +39,11 @@ internal suspend fun analyzePlaybackWaveform(
             capture,
         )
     }.setEnableDecoderFallback(true)
-    val player = ExoPlayer.Builder(context, renderers).setMediaSourceFactory(source).build()
+    val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(500, 5_000, 100, 250).build()
+    val player = ExoPlayer.Builder(context, renderers)
+        .setMediaSourceFactory(source)
+        .setLoadControl(loadControl)
+        .build()
     try {
         player.volume = 0f
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -53,11 +58,17 @@ internal suspend fun analyzePlaybackWaveform(
                 envelope.bass, envelope.treble)
         }
         var lastReport = SystemClock.elapsedRealtime()
+        var lastReportedSeconds = 0f
         while (!capture.complete && player.playbackState != Player.STATE_ENDED) {
             player.playerError?.let { throw it }
             val now = SystemClock.elapsedRealtime()
-            if (onProgress != null && now - lastReport >= 750) {
+            val covered = capture.capturedSeconds
+            val duration = player.duration
+            if (duration > startSeconds * 1000L && covered > 0f &&
+                (startSeconds + covered) * 1000 >= duration - 120) break
+            if (onProgress != null && covered > lastReportedSeconds && now - lastReport >= 350) {
                 currentAnalysis().takeIf { it.waveform.isNotEmpty() }?.let(onProgress)
+                lastReportedSeconds = covered
                 lastReport = now
             }
             delay(25)

@@ -140,14 +140,27 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         track: Track,
         startSeconds: Int,
         windowSeconds: Int = 45,
+        requestedStart: Float = startSeconds.toFloat(),
+        requestedEnd: Float = (startSeconds + windowSeconds).toFloat(),
         onProgress: ((AudioAnalysis) -> Unit)? = null,
     ): AudioAnalysis? {
         waveformFailures.remove(track.uri)
-        val identity = withContext(Dispatchers.IO) { waveformIdentity(track, startSeconds, windowSeconds) }
+        val trackIdentity = withContext(Dispatchers.IO) { waveformIdentity(track) }
+        val identity = "$trackIdentity|$startSeconds|$windowSeconds"
         val key = Triple(identity, startSeconds, windowSeconds)
-        waveformWindows[key]?.let { return it }
-        val cached = withContext(Dispatchers.IO) { waveformDiskCache.read(identity) }
-        if (cached?.complete == true) {
+        waveformWindows.entries.firstOrNull { (cachedKey, analysis) ->
+            cachedKey.first.startsWith("$trackIdentity|") && analysis.coversWaveform(requestedStart, requestedEnd)
+        }?.key?.let { return waveformWindows[it] }
+        val cached = withContext(Dispatchers.IO) {
+            val window = waveformDiskCache.read(identity)
+            if (window?.analysis?.coversWaveform(requestedStart, requestedEnd) == true) window
+            else if (track.duration <= 600) {
+                val legacyLength = if (track.duration > 0) track.duration + 5 else 605
+                waveformDiskCache.read("$trackIdentity|0|$legacyLength")
+                    ?.takeIf { it.analysis.coversWaveform(requestedStart, requestedEnd) } ?: window
+            } else window
+        }
+        if (cached?.analysis?.coversWaveform(requestedStart, requestedEnd) == true) {
             rememberWaveform(track, key, cached.analysis)
             return cached.analysis
         }
@@ -157,7 +170,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         var failure = "WAVE_TIMEOUT"
         val video = track.videoId
         val result = try {
-            val analysis = withTimeoutOrNull(if (video == null) 45_000 else 65_000) {
+            val analysis = withTimeoutOrNull(if (video == null) 25_000 else 18_000) {
                 if (video == null) {
                     withContext(Dispatchers.IO) {
                         TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
@@ -191,7 +204,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             android.util.Log.w("EspressoMixer", "Waveform analysis failed ($failure)", error)
             null
         }
-        val resolved = result ?: if (video == null) null else {
+        val usablePartial = partial?.takeIf { it.coversWaveform(requestedStart, requestedEnd) }
+        val resolved = result ?: usablePartial ?: if (video == null) null else {
             try {
                 val source = playbackSource
                 if (source == null) null else withTimeoutOrNull(45_000) {
@@ -224,7 +238,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         if (analysis.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(analysis.bpm, emptyList()))
     }
 
-    private fun waveformIdentity(track: Track, startSeconds: Int, windowSeconds: Int): String {
+    private fun waveformIdentity(track: Track): String {
         val uri = Uri.parse(track.uri)
         val revision = when {
             track.videoId != null -> ""
@@ -243,7 +257,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 }.orEmpty()
             }.getOrDefault("")
         }
-        return "${track.uri}|$revision|${track.duration}|$startSeconds|$windowSeconds"
+        return "${track.uri}|$revision|${track.duration}"
     }
 
     private fun mixKey(playlist: Playlist, first: Track, second: Track) =

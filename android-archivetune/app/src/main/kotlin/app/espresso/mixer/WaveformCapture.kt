@@ -11,7 +11,8 @@ internal class WaveformCapture(private val startUs: Long, size: Int) {
     private var bassState = 0.0
     private var trebleState = 0.0
     private val counts = IntArray(size)
-    private var lastPoint = -1
+    @Volatile private var lastPoint = -1
+    val capturedSeconds: Float get() = (lastPoint + 1) / 100f
     @Volatile var complete = false
         private set
 
