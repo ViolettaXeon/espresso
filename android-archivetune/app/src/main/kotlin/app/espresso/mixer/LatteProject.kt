@@ -36,9 +36,9 @@ internal fun MixSettings.toJson() = JSONObject()
     .put("effect", effect.name)
 
 internal fun JSONObject.mixSettings() = MixSettings(
-    optInt("seconds", 8).coerceIn(1, 30),
-    optInt("outgoingOffset").coerceIn(0, 30),
-    optInt("incomingOffset").coerceIn(0, 30),
+    optInt("seconds", 8).coerceIn(1, 60),
+    optInt("outgoingOffset").coerceIn(0, 60),
+    optInt("incomingOffset").coerceIn(0, 60),
     MixCurve.entries.find { it.name == optString("curve") } ?: MixCurve.Smooth,
     optBoolean("syncTempo", true),
     MixEq.entries.find { it.name == optString("eq") } ?: MixEq.None,
@@ -108,27 +108,43 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
     val seconds = settings.optDouble("MixSeconds").takeIf(Double::isFinite)
     val incoming = settings.optDouble("StartB", 0.0).takeIf(Double::isFinite)
     return MixSettings(
-        seconds = seconds?.roundToInt()?.coerceIn(1, 30) ?: 8,
-        incomingOffset = incoming?.roundToInt()?.coerceIn(0, 30) ?: 0,
+        seconds = seconds?.roundToInt()?.coerceIn(1, 60) ?: 8,
+        incomingOffset = incoming?.roundToInt()?.coerceIn(0, 60) ?: 0,
         curve = when (settings.optInt("Volume")) {
             1 -> MixCurve.Overlap
+            2 -> MixCurve.FadeInOut
+            3 -> MixCurve.CutFadeOut
+            4 -> MixCurve.CutFadeIn
             5 -> MixCurve.Cut
             else -> MixCurve.Smooth
         },
         syncTempo = settings.optBoolean("Sync", true),
-        eq = if (settings.optInt("Eq") in 1..6) MixEq.BassSwap else MixEq.None,
+        eq = when (settings.optInt("Eq")) {
+            1, 4 -> MixEq.BassSwap
+            2 -> MixEq.BassEnd
+            3 -> MixEq.BassStart
+            5 -> MixEq.BassFast
+            6 -> MixEq.BassLong
+            else -> MixEq.None
+        },
         filter = when (settings.optInt("Filter")) {
             1 -> MixFilter.LowOutgoing
             2 -> MixFilter.LowIncoming
             3 -> MixFilter.LowBoth
-            4, 8 -> MixFilter.Split
-            5, 7, 9 -> MixFilter.HighOutgoing
+            4 -> MixFilter.Split
+            5 -> MixFilter.HighOutgoing
+            7 -> MixFilter.HighBoth
+            8 -> MixFilter.ReverseSplit
+            9, 10 -> MixFilter.HighMidOutgoing
             6 -> MixFilter.HighIncoming
             else -> MixFilter.None
         },
         effect = when (settings.optInt("Effect")) {
-            in 1..3 -> MixEffect.Reverb
-            in 4..11 -> MixEffect.Echo
+            1 -> MixEffect.ReverbMid
+            2, 3 -> MixEffect.Reverb
+            4, 5, 10 -> MixEffect.Echo
+            6, 7, 11 -> MixEffect.EchoThreeQuarters
+            8, 9 -> MixEffect.EchoBeat
             else -> MixEffect.None
         }
     )

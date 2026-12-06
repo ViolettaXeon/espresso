@@ -9,10 +9,20 @@
 
 package moe.rukamori.archivetune.ui.screens.playlist
 
-import android.annotation.SuppressLint
-import androidx.activity.compose.BackHandler
+import app.espresso.mixer.Library as MixLibrary
+import app.espresso.mixer.MixDialog
+import app.espresso.mixer.Playlist as MixPlaylist
+import app.espresso.mixer.Track as MixTrack
+import app.espresso.mixer.shareLink
+import app.espresso.mixer.youtubeIdPattern
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -42,7 +52,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -99,11 +108,9 @@ import moe.rukamori.archivetune.extensions.move
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.extensions.togglePlayPause
 import moe.rukamori.archivetune.innertube.YouTube
-import moe.rukamori.archivetune.innertube.models.WatchEndpoint
 import moe.rukamori.archivetune.models.toMediaMetadata
 import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.playback.queues.LocalMixQueue
-import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.playlistimport.replaceSongSource
 import moe.rukamori.archivetune.ui.component.AssignTagsDialog
 import moe.rukamori.archivetune.ui.component.DefaultDialog
@@ -166,6 +173,50 @@ fun LocalPlaylistScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val coverState by viewModel.coverState.collectAsStateWithLifecycle()
     val mutableSongs = remember { mutableStateListOf<PlaylistSong>() }
+    val mixLibrary: MixLibrary = androidx.lifecycle.viewmodel.compose.viewModel(key = "playlist-transition-engine")
+    val mixSource = remember(playerConnection) { playerConnection.service.createDataSourceFactory() }
+    DisposableEffect(mixLibrary, mixSource) {
+        mixLibrary.playbackSource = mixSource
+        onDispose { mixLibrary.stopPlayback() }
+    }
+    var mixEnabled by rememberSaveable { mutableStateOf(false) }
+    var editingTransition by rememberSaveable { mutableStateOf<Int?>(null) }
+    var exportMix by remember { mutableStateOf<MixPlaylist?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) exportMix?.let { mixLibrary.exportProject(it, uri) }
+        exportMix = null
+    }
+    val eligibleMixCount = remember(songs) { songs.count { it.asMixTrack() != null } }
+    val displayedMixEntries = if (mutableSongs.isEmpty()) songs else mutableSongs
+    fun mixTracks() = displayedMixEntries.mapNotNull { it.asMixTrack() }
+    fun rememberMix(): MixPlaylist? {
+        val current = playlist ?: return null
+        val entries = mixTracks()
+        if (entries.size < 2) return null
+        return mixLibrary.rememberLibraryMix(current.id, current.playlist.name, entries)
+    }
+    fun playMix(startMapId: Int? = null, shuffle: Boolean = false) {
+        val project = rememberMix() ?: return
+        val entries = mixTracks().let { if (shuffle) it.shuffled() else it }
+        val start = startMapId?.let { id ->
+            val track = displayedMixEntries.firstOrNull { it.map.id == id }?.asMixTrack()
+            entries.indexOfFirst { it.uri == track?.uri }
+        } ?: 0
+        playerConnection.player.pause()
+        mixLibrary.playMixed(project, entries, startIndex = start)
+    }
+    if (mixEnabled) {
+        val rowIndex = editingTransition?.let { id -> displayedMixEntries.indexOfFirst { it.map.id == id } } ?: -1
+        val pairStart = displayedMixEntries.getOrNull(rowIndex)?.asMixTrack()
+        val pairEnd = displayedMixEntries.getOrNull(rowIndex + 1)?.asMixTrack()
+        val current = playlist
+        if (editingTransition != null && pairStart != null && pairEnd != null && current != null) {
+            androidx.compose.runtime.key(current.id, pairStart.uri, pairEnd.uri) {
+                MixDialog(MixPlaylist(current.id, current.playlist.name, emptyList()),
+                    pairStart, pairEnd, mixLibrary, onSaved = { rememberMix() }) { editingTransition = null }
+            }
+        }
+    }
     val playlistLength =
         remember(songs) {
             songs.fastSumBy { it.song.song.duration }
@@ -481,7 +532,8 @@ fun LocalPlaylistScreen(
             val hasContent =
                 current != null &&
                     (current.songCount > 0 || current.playlist.remoteSongCount != 0)
-            if (hasContent && !isSearching) 2 else 0
+            (if (hasContent && !isSearching) 2 else 0) +
+                (if (mixEnabled && !selection && !isSearching) 1 else 0)
         }
     }
     val lazyListState = rememberLazyListState()
@@ -630,7 +682,8 @@ fun LocalPlaylistScreen(
                                         null
                                     } else {
                                         {
-                                            playerConnection.playQueue(
+                                            if (mixEnabled) playMix(shuffle = true)
+                                            else playerConnection.playQueue(
                                                 ListQueue(
                                                     title = playlist.playlist.name,
                                                     items =
@@ -646,7 +699,8 @@ fun LocalPlaylistScreen(
                                         null
                                     } else {
                                         {
-                                            playerConnection.playQueue(
+                                            if (mixEnabled) playMix()
+                                            else playerConnection.playQueue(
                                                 ListQueue(
                                                     title = playlist.playlist.name,
                                                     items = songs.map { it.song.toMediaItem() },
@@ -765,44 +819,15 @@ fun LocalPlaylistScreen(
                                             },
                                         )
 
-                                        MediaDetailIconAction(
-                                            icon = R.drawable.radio,
-                                            contentDescription = R.string.start_radio,
-                                            contentColor = contentColor,
+                                        FilterChip(
+                                            selected = mixEnabled,
+                                            enabled = eligibleMixCount >= 2,
                                             onClick = {
-                                                val browseId = playlist.playlist.browseId
-                                                if (browseId != null) {
-                                                    playerConnection.playQueue(
-                                                        YouTubeQueue(
-                                                            WatchEndpoint(
-                                                                playlistId = "RDAMPL$browseId",
-                                                                params =
-                                                                    playlist.playlist
-                                                                        .radioEndpointParams,
-                                                            ),
-                                                        ),
-                                                    )
-                                                } else {
-                                                    playerConnection.playQueue(
-                                                        LocalMixQueue(
-                                                            database = database,
-                                                            playlistId = playlist.id,
-                                                            maxMixSize = 50,
-                                                        ),
-                                                    )
-                                                }
+                                                mixEnabled = !mixEnabled
+                                                if (!mixEnabled) mixLibrary.stopPlayback()
                                             },
+                                            label = { Text("Mix") },
                                         )
-                                    }
-
-                                    if (songs.size >= 2) {
-                                        androidx.compose.material3.TextButton(onClick = {
-                                            navController.navigate(
-                                                "settings/espresso_mixer?playlist=${android.net.Uri.encode(playlist.id)}",
-                                            )
-                                        }) {
-                                            Text(stringResource(R.string.espresso_mixer))
-                                        }
                                     }
 
                                     if (editable) {
@@ -856,6 +881,41 @@ fun LocalPlaylistScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if (mixEnabled && !selection && !isSearching) {
+                item(key = "espresso_mix_actions") {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        if (mixLibrary.mixingPlaylist) {
+                            Text(mixLibrary.current?.title.orEmpty())
+                            Row {
+                                TextButton(onClick = mixLibrary::togglePlay) {
+                                    Text(if (mixLibrary.playing) "Pausar" else "Continuar")
+                                }
+                                TextButton(onClick = mixLibrary::stopPlayback) { Text("Detener") }
+                            }
+                        }
+                        Row {
+                            TextButton(onClick = {
+                                exportMix = rememberMix()
+                                exportMix?.let { exportLauncher.launch("Espresso.latte") }
+                            }, enabled = !mixLibrary.importing) { Text("Exportar .latte") }
+                            TextButton(onClick = {
+                                rememberMix()?.let { mix ->
+                                    runCatching {
+                                        val link = mixLibrary.projectFor(mix).shareLink()
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                            .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link)
+                                        context.startActivity(android.content.Intent.createChooser(intent, null))
+                                    }.onFailure { error ->
+                                        android.widget.Toast.makeText(context, error.message, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }) { Text("Compartir enlace") }
+                        }
+                        mixLibrary.message?.let { Text(it) }
                     }
                 }
             }
@@ -983,9 +1043,13 @@ fun LocalPlaylistScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                if (song.song.id == mediaMetadata?.id) {
+                                                if (mixEnabled && song.asMixTrack() != null) {
+                                                    playMix(song.map.id)
+                                                } else if (song.song.id == mediaMetadata?.id) {
+                                                    mixLibrary.stopPlayback()
                                                     playerConnection.player.togglePlayPause()
                                                 } else {
+                                                    mixLibrary.stopPlayback()
                                                     playerConnection.playQueue(
                                                         ListQueue(
                                                             title = playlist!!.playlist.name,
@@ -1006,15 +1070,29 @@ fun LocalPlaylistScreen(
                             )
                         }
 
-                        if (isSwipeToDeleteEnabled) {
-                            SwipeToDismissBox(
-                                state = dismissBoxState,
-                                backgroundContent = {},
-                            ) {
+                        Column {
+                            if (isSwipeToDeleteEnabled) {
+                                SwipeToDismissBox(
+                                    state = dismissBoxState,
+                                    backgroundContent = {},
+                                ) {
+                                    content()
+                                }
+                            } else {
                                 content()
                             }
-                        } else {
-                            content()
+                            if (mixEnabled && !isSearching && song.asMixTrack() != null &&
+                                mutableSongs.getOrNull(index + 1)?.asMixTrack() != null
+                            ) {
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = {
+                                        mixLibrary.stopPlayback()
+                                        playerConnection.player.pause()
+                                        editingTransition = song.map.id
+                                    },
+                                    modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
+                                ) { Text("Auto ›") }
+                            }
                         }
                     }
                 }
@@ -1319,3 +1397,17 @@ fun LocalPlaylistScreen(
 }
 
 private const val MediaDetailMetadataSeparator = "  •  "
+
+
+private fun PlaylistSong.asMixTrack(): MixTrack? {
+    val entry = song
+    if (entry.song.isLocal || entry.song.isPodcast || !youtubeIdPattern.matches(entry.id)) return null
+    return MixTrack(
+        uri = "yt:${entry.id}",
+        title = entry.song.title,
+        artist = entry.artists.joinToString { it.name },
+        artwork = entry.song.thumbnailUrl,
+        videoId = entry.id,
+        duration = entry.song.duration,
+    )
+}

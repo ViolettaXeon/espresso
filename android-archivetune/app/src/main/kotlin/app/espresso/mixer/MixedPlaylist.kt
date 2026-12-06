@@ -16,6 +16,9 @@ import kotlin.math.sin
 internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
     MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
     MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
+    MixCurve.FadeInOut -> minOf(1f, (1 - fraction) * 2) to minOf(1f, fraction * 2)
+    MixCurve.CutFadeOut -> minOf(1f, (1 - fraction) * 2) to if (fraction >= .5f) 1f else 0f
+    MixCurve.CutFadeIn -> (if (fraction < .98f) 1f else 0f) to minOf(1f, fraction * 2)
     MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
 }
 

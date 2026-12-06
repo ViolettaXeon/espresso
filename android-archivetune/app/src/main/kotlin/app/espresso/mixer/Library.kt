@@ -76,12 +76,16 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             message = "La playlist necesita al menos dos canciones de YouTube Music."
             return null
         }
-        val mix = Playlist(id, list.playlist.name, entries.map(Track::uri))
+        return rememberLibraryMix(id, list.playlist.name, entries).id
+    }
+    internal fun rememberLibraryMix(id: String, title: String, entries: List<Track>): Playlist {
+        val mix = Playlist(id, title, entries.distinctBy(Track::uri).map(Track::uri))
         tracks = (entries + tracks).distinctBy(Track::uri)
         playlists = playlists.filterNot { it.id == id } + mix
         save()
-        return id
+        return mix
     }
+
     private val preferences = context.getSharedPreferences("library", 0)
     private val casualPlayer = ExoPlayer.Builder(context)
         .build().apply {
@@ -375,7 +379,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         player.play()
     }
 
-    internal fun playMixed(playlist: Playlist, entries: List<Track>, shared: LatteProject? = null) {
+    internal fun playMixed(playlist: Playlist, entries: List<Track>, shared: LatteProject? = null, startIndex: Int = 0) {
         if (entries.size < 2) return
         if (entries.any { it.videoId != null } && playbackSource == null) {
             message = "El reproductor aún no está disponible."
@@ -390,7 +394,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         shuffle = false
         val mix = MixedPlaylist(context, entries, playbackSource.takeIf { entries.any { it.videoId != null } })
         mixedPlaylist = mix
-        mix.playAt(0)
+        mix.playAt(startIndex.coerceIn(entries.indices))
         showMixPlayer(mix)
         val settings = if (shared == null) entries.zipWithNext().associate { (from, to) ->
             (from.uri to to.uri) to mixSettings(playlist, from, to)

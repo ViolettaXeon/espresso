@@ -5,17 +5,22 @@ import kotlin.math.exp
 import kotlin.math.min
 
 enum class MixEq(val label: String) {
-    None("Sin ecualización"), BassSwap("Intercambio de graves")
+    None("Sin ecualización"), BassSwap("Graves al centro"), BassStart("Graves al inicio"),
+    BassEnd("Graves al final"), BassFast("Graves rápido"), BassLong("Graves gradual")
 }
 
 enum class MixFilter(val label: String) {
     None("Sin filtro"), LowIncoming("Paso bajo en entrada"), LowOutgoing("Paso bajo en salida"),
     LowBoth("Paso bajo en ambas pistas"), HighOutgoing("Paso alto en salida"),
-    HighIncoming("Paso alto en entrada"), Split("Paso alto en salida y bajo en entrada")
+    HighIncoming("Paso alto en entrada"), Split("Paso alto en salida y bajo en entrada"),
+    HighBoth("Paso alto en ambas pistas"), ReverseSplit("Paso bajo en salida y alto en entrada"),
+    HighMidOutgoing("Paso alto desde el centro")
 }
 
 enum class MixEffect(val label: String) {
-    None("Sin efecto"), Echo("Eco en salida"), Reverb("Reverberación en salida")
+    None("Sin efecto"), Echo("Eco en salida"), Reverb("Reverberación en salida"),
+    ReverbMid("Reverberación al centro"), EchoThreeQuarters("Eco de ¾ pulso"),
+    EchoBeat("Eco de un pulso")
 }
 
 internal data class AudioTreatment(
@@ -30,33 +35,47 @@ internal data class AudioTreatment(
 internal fun MixSettings.treatment(progress: Float, incoming: Boolean, bpm: Int?): AudioTreatment {
     val x = progress.coerceIn(0f, 1f)
     val cutoff = if (incoming) (1 - x) * (1 - x) else x * x
-    val bass = if (eq == MixEq.BassSwap) {
-        val open = if (incoming) (x * 4 - 1.5f).coerceIn(0f, 1f) else (2.5f - x * 4).coerceIn(0f, 1f)
-        .12f + .88f * open
-    } else 1f
+    val bassMovement = when (eq) {
+        MixEq.None -> 1f
+        MixEq.BassStart -> (x * 4).coerceIn(0f, 1f)
+        MixEq.BassEnd -> ((x - .75f) * 4).coerceIn(0f, 1f)
+        MixEq.BassSwap -> ((x - .375f) * 4).coerceIn(0f, 1f)
+        MixEq.BassFast -> ((x - .35f) * 5).coerceIn(0f, 1f)
+        MixEq.BassLong -> x
+    }
+    val bass = if (eq == MixEq.None) 1f else .12f + .88f * if (incoming) bassMovement else 1f - bassMovement
     val low = when (filter) {
         MixFilter.LowBoth -> true
         MixFilter.LowIncoming, MixFilter.Split -> incoming
-        MixFilter.LowOutgoing -> !incoming
+        MixFilter.LowOutgoing, MixFilter.ReverseSplit -> !incoming
         else -> false
     }
     val high = when (filter) {
-        MixFilter.HighIncoming -> incoming
-        MixFilter.HighOutgoing, MixFilter.Split -> !incoming
+        MixFilter.HighIncoming, MixFilter.ReverseSplit -> incoming
+        MixFilter.HighBoth -> true
+        MixFilter.HighOutgoing, MixFilter.HighMidOutgoing, MixFilter.Split -> !incoming
         else -> false
     }
     return AudioTreatment(
         lowPass = if (low) cutoff else 0f,
-        highPass = if (high) cutoff else 0f,
+        highPass = if (!high) 0f else if (filter == MixFilter.HighMidOutgoing) minOf(1f, x * 2) else cutoff,
         bassGain = bass,
-        wet = if (incoming || effect == MixEffect.None) 0f else .42f * x,
-        delayMs = 30_000f / (bpm ?: 120).coerceIn(60, 180),
-        reverb = effect == MixEffect.Reverb
+        wet = when {
+            incoming || effect == MixEffect.None -> 0f
+            effect == MixEffect.ReverbMid -> .42f * (1 - 2 * kotlin.math.abs(x - .5f))
+            else -> .42f * x
+        },
+        delayMs = (when (effect) {
+            MixEffect.EchoThreeQuarters -> 45_000f
+            MixEffect.EchoBeat -> 60_000f
+            else -> 30_000f
+        }) / (bpm ?: 120).coerceIn(60, 180),
+        reverb = effect == MixEffect.Reverb || effect == MixEffect.ReverbMid
     )
 }
 
 internal class PcmTreatment(private val sampleRate: Int, private val channels: Int) {
-    private val tapCapacity = (sampleRate * 6 / 10).coerceAtLeast(1)
+    private val tapCapacity = (sampleRate + 1).coerceAtLeast(1)
     private val delay = FloatArray(tapCapacity * channels)
     private val low = FloatArray(channels)
     private val high = FloatArray(channels)
