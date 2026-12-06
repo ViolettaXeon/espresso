@@ -142,7 +142,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         }
         if (result != null) {
             waveformWindows[key] = result
-            if (result.bpm != null) analyzed[track.uri] = AudioAnalysis(result.bpm, emptyList())
+            if (result.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(result.bpm, emptyList()))
         }
         return result
     }

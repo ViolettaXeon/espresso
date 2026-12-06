@@ -50,7 +50,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var analyzing by remember { mutableStateOf(true) }
     var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
     val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, advanced)
-    val tempo = advanced.bpmA.takeIf { it > 0 } ?: firstAnalysis?.bpm
+    var detectedTempo by remember(first.uri) { mutableStateOf<Int?>(null) }
+    val tempo = advanced.bpmA.takeIf { it > 0 } ?: detectedTempo
     val estimatedDuration = settings.durationMs(tempo).coerceAtLeast(1000)
     val outgoingStart = (advanced.startA ?: if (first.duration > 0)
         first.duration - outgoing - estimatedDuration / 1000f else 0f).coerceAtLeast(0f)
@@ -65,6 +66,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 val nextOutgoing = async { library.analyzeWindow(first, outgoingWindow) }
                 val nextIncoming = async { library.analyzeWindow(second, incomingWindow) }
                 firstAnalysis = nextOutgoing.await()
+                if (detectedTempo == null) detectedTempo = firstAnalysis?.bpm
                 secondAnalysis = nextIncoming.await()
             }
         } finally {
