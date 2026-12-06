@@ -361,6 +361,9 @@ import kotlin.time.Duration.Companion.days
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject
+    lateinit var appIcons: moe.rukamori.archivetune.appicon.AppIconRepository
+
+    @Inject
     lateinit var database: MusicDatabase
 
     @Inject
@@ -663,7 +666,25 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            if (!appLocaleInitialized) return@setContent
+            var startupIcon by remember { mutableStateOf(R.drawable.espresso_icon_preview) }
+            var startupIconVisible by remember { mutableStateOf(savedInstanceState == null) }
+            LaunchedEffect(Unit) {
+                if (startupIconVisible) {
+                    try {
+                        startupIcon = appIcons.selectedPreviewDrawable()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        reportException(error)
+                    }
+                    delay(450)
+                    startupIconVisible = false
+                }
+            }
+            if (startupIconVisible || !appLocaleInitialized) {
+                EspressoStartupArtwork(startupIcon)
+                return@setContent
+            }
 
             val whatsNewViewModel: WhatsNewViewModel = hiltViewModel()
             val whatsNewState by whatsNewViewModel.state.collectAsStateWithLifecycle()
@@ -3287,6 +3308,20 @@ private fun HomeOverflowFab(
 private const val TopAppBarIconButtonContainerAlpha = 0.48f
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EspressoStartupArtwork(icon: Int) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(icon),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(192.dp),
+        )
+    }
+}
+
 @Composable
 private fun TopAppBarBrand() {
     androidx.compose.foundation.Image(

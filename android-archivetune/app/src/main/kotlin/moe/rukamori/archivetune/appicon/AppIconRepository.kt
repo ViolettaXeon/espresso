@@ -67,6 +67,16 @@ class AppIconRepository
         private val json = Json { ignoreUnknownKeys = true }
         private val stateLock = Mutex()
 
+        suspend fun selectedPreviewDrawable(): Int =
+            withContext(Dispatchers.IO) {
+                stateLock.withLock {
+                    val generatedIcons = readGeneratedIcons()
+                    val selected = findSelectedAlias(launcherAliases(generatedIcons))
+                    generatedIcons.firstOrNull { it.id == selected.id }?.let { communityAppIcon(it).previewDrawableResId }
+                        ?: R.drawable.espresso_icon_preview
+                }
+            }
+
         suspend fun loadCatalog(): AppIconCatalog =
             withContext(Dispatchers.IO) {
                 stateLock.withLock {
