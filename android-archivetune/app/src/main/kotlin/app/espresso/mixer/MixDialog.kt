@@ -15,6 +15,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,10 +67,6 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var secondLoading by remember(second.uri) { mutableStateOf(true) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var effectPage by rememberSaveable { mutableStateOf<Int?>(null) }
-    val effectsScroll = rememberScrollState()
-    LaunchedEffect(effectPage != null) {
-        if (effectPage != null) effectsScroll.scrollTo(0)
-    }
     val editorScroll = rememberScrollState()
     val advancedScroll = rememberScrollState()
     var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
@@ -205,7 +205,10 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 }
             } else {
                 Column(
-                    Modifier.fillMaxSize().padding(padding).verticalScroll(if (effectPage == null) editorScroll else effectsScroll).padding(16.dp),
+                    Modifier.fillMaxSize().padding(padding)
+                        .then(if (effectPage == null) Modifier.verticalScroll(editorScroll) else Modifier)
+                        .padding(start = 16.dp, top = 16.dp, end = 16.dp,
+                            bottom = if (effectPage == null) 16.dp else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val bars = listOf(0, 1, 2, 4, 8, 16)
@@ -269,28 +272,57 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 )
                             }
                         }
-                        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(330.dp)) { index ->
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { index ->
+                            var dragOffset by remember { mutableFloatStateOf(0f) }
+                            val closeDistance = with(LocalDensity.current) { 64.dp.toPx() }
                             Surface(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)
+                                    .offset { IntOffset(0, dragOffset.roundToInt()) },
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
-                                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        EffectAccent(accents[index])
-                                        Text(labels[index], style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.weight(1f))
-                                        TextButton(onClick = { effectPage = null }) { Text("Listo") }
+                                Column(Modifier.fillMaxSize()) {
+                                    Column(
+                                        Modifier.fillMaxWidth().pointerInput(closeDistance) {
+                                            detectVerticalDragGestures(
+                                                onDragCancel = { dragOffset = 0f },
+                                                onDragEnd = {
+                                                    if (dragOffset >= closeDistance) effectPage = null
+                                                    dragOffset = 0f
+                                                },
+                                                onVerticalDrag = { change, amount ->
+                                                    if (amount > 0f || dragOffset > 0f) {
+                                                        change.consume()
+                                                        dragOffset = (dragOffset + amount).coerceAtLeast(0f)
+                                                    }
+                                                },
+                                            )
+                                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                            shape = MaterialTheme.shapes.extraLarge,
+                                        ) { Spacer(Modifier.size(30.dp, 4.dp)) }
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            EffectAccent(accents[index])
+                                            Text(labels[index], style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier.weight(1f))
+                                            TextButton(onClick = { effectPage = null }) { Text("Listo") }
+                                        }
                                     }
-                                    when (index) {
-                                        0 -> EffectOptions(MixCurve.entries, curve, MixCurve::label, available) { curve = it }
-                                        1 -> EffectOptions(MixEq.entries, eq, MixEq::label, available) { eq = it }
-                                        2 -> EffectOptions(MixFilter.entries, filter, MixFilter::label, available) { filter = it }
-                                        3 -> EffectOptions(MixEffect.entries, effect, MixEffect::label, available) { effect = it }
-                                        4 -> EffectOptions(bars, advanced.loopBeats,
-                                            { if (it == 0) "Ninguno" else "Bucle de $it pulsos" }, available) {
-                                            advanced = advanced.copy(loopBeats = it)
+                                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                        when (index) {
+                                            0 -> EffectOptions(MixCurve.entries, curve, MixCurve::label, available) { curve = it }
+                                            1 -> EffectOptions(MixEq.entries, eq, MixEq::label, available) { eq = it }
+                                            2 -> EffectOptions(MixFilter.entries, filter, MixFilter::label, available) { filter = it }
+                                            3 -> EffectOptions(MixEffect.entries, effect, MixEffect::label, available) { effect = it }
+                                            4 -> EffectOptions(bars, advanced.loopBeats,
+                                                { if (it == 0) "Ninguno" else "Bucle de $it pulsos" }, available) {
+                                                advanced = advanced.copy(loopBeats = it)
+                                            }
                                         }
                                     }
                                 }
@@ -485,6 +517,9 @@ private fun TransitionTimeline(
     effectPage: Int?,
     selectStart: (lane: Int, start: Float) -> Float,
 ) {
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val windowHeight = with(LocalDensity.current) { windowHeightPx.toDp() }
+    val effectTimelineHeight = (windowHeight * .34f).coerceIn(100.dp, 240.dp)
     val playhead = progress?.takeIf { it.isFinite() }?.let {
         animateFloatAsState(it, animationSpec = tween(36, easing = LinearEasing), label = "mix playhead")
     }
@@ -544,7 +579,7 @@ private fun TransitionTimeline(
     Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer) {
         Canvas(
             Modifier.fillMaxWidth().then(
-                if (effectPage == null) Modifier.aspectRatio(1.13f) else Modifier.height(240.dp)
+                if (effectPage == null) Modifier.aspectRatio(1.13f) else Modifier.height(effectTimelineHeight)
             ).semantics { contentDescription = "Ondas de salida y entrada. Toca o arrastra para elegir el fragmento." }
                 .then(gestures),
         ) {
