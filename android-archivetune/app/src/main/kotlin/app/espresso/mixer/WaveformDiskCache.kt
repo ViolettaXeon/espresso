@@ -15,7 +15,8 @@ internal class WaveformDiskCache(private val directory: File) {
         val entry = runCatching {
             check(file.length() in 1..maxEntryBytes && now - file.lastModified() <= maxAgeMs)
             DataInputStream(file.inputStream().buffered()).use { input ->
-                check(input.readInt() == formatVersion)
+                val version = input.readInt()
+                check(version in 1..formatVersion)
                 val complete = input.readBoolean()
                 val bpm = input.readInt().takeIf { it in 40..240 }
                 val start = input.readFloat()
@@ -24,8 +25,11 @@ internal class WaveformDiskCache(private val directory: File) {
                 check(start.isFinite() && start >= 0f && length.isFinite() && length > 0f)
                 val waveform = input.readBand()
                 check(waveform.isNotEmpty())
-                Entry(AudioAnalysis(bpm, waveform, input.readBand(), input.readBand(),
-                    start, length, duration.takeIf { it.isFinite() && it > 0f }), complete)
+                val bass = input.readBand()
+                val treble = input.readBand()
+                val phase = if (version >= 2) input.readDouble().takeIf(Double::isFinite) else null
+                Entry(AudioAnalysis(bpm, waveform, bass, treble,
+                    start, length, duration.takeIf { it.isFinite() && it > 0f }, phase), complete)
             }
         }.getOrNull()
         if (entry == null) file.delete() else file.setLastModified(now)
@@ -53,6 +57,7 @@ internal class WaveformDiskCache(private val directory: File) {
                     output.writeBand(analysis.waveform)
                     output.writeBand(analysis.bass)
                     output.writeBand(analysis.treble)
+                    output.writeDouble(analysis.beatPhaseMs ?: Double.NaN)
                 }
                 check(temporary.renameTo(target))
                 trim()
@@ -97,7 +102,7 @@ internal class WaveformDiskCache(private val directory: File) {
 
     private companion object {
         val lock = Any()
-        const val formatVersion = 1
+        const val formatVersion = 2
         const val maxBandPoints = 16_384
         const val maxEntryBytes = 256L * 1024
         const val maxCacheBytes = 24L * 1024 * 1024

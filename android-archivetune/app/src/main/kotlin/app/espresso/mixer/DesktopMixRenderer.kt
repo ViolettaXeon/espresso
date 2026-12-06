@@ -72,7 +72,6 @@ internal object DesktopMixRenderer {
         val shape = DeckShape()
         var bassA = 1.0
         var bassB = if (overlap > 0) settings.bassGain(true, 0.0) else 1.0
-        val effectTime = if (effect == MixEffect.ReverbMid) duration * .5 else duration
         val random = DesktopRandom(42)
 
         for (frame in 0 until frames) {
@@ -84,7 +83,8 @@ internal object DesktopMixRenderer {
             val loopFrame = if (repeatsA && inMix) elapsed % loop else elapsed
             val remaining = overlap - elapsed
             val posB = if (remaining <= 0) endB - remaining else startB + elapsed * speedB
-            var volumeA = if (inMix) settings.volumeGain(false, x, bpm, overlapMs) else if (elapsed < 0) 1.0 else 0.0
+            val volumeA = if (inMix) settings.volumeGain(false, x, bpm, overlapMs) *
+                effect.outgoingDryGain(relative, duration) else if (elapsed < 0) 1.0 else 0.0
             val volumeB = if (inMix) settings.volumeGain(true, x, bpm, overlapMs) else if (elapsed < 0) 0.0 else 1.0
             val filterA = if (inMix) settings.filterAmount(false, x) else 0.0
             val filterB = if (inMix) settings.filterAmount(true, x) else 0.0
@@ -96,9 +96,6 @@ internal object DesktopMixRenderer {
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
-            if (effect == MixEffect.ReverbMid && relative > effectTime)
-                volumeA *= (1 - (relative - effectTime) * 4).coerceIn(0.0, 1.0)
-            if (effect.isCut && inMix && relative >= (effectTime - .02).coerceAtLeast(0.0)) volumeA = 0.0
             val effectSend = if (inMix) effect.send(x, duration) else 0.0
             val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
 

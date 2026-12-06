@@ -14,8 +14,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -127,10 +125,17 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             size > 12
     }
 
-    internal fun analyzedTempo(track: Track): Int? = analyzed[track.uri]?.bpm
+    internal fun mixTiming(track: Track, durationMs: Long = track.duration * 1000L): MixTrackTiming {
+        val analysis = analyzed[track.uri]
+        return MixTrackTiming(durationMs.coerceAtLeast(0), analysis?.bpm, analysis?.beatPhaseMs)
+    }
 
-    suspend fun analyze(track: Track): AudioAnalysis? =
-        if (track.videoId == null) analyzeWindow(track, 0) else analyzed[track.uri]
+    internal suspend fun analyzeMixTiming(track: Track): MixTrackTiming {
+        if (analyzed[track.uri]?.takeIf { it.startSeconds == 0f }?.beatPhaseMs == null) {
+            withTimeoutOrNull(18_000) { analyzeWindow(track, 0, requirePhase = true) }
+        }
+        return mixTiming(track)
+    }
 
     private val waveformFailures = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
@@ -142,25 +147,28 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         windowSeconds: Int = 45,
         requestedStart: Float = startSeconds.toFloat(),
         requestedEnd: Float = (startSeconds + windowSeconds).toFloat(),
+        requirePhase: Boolean = false,
         onProgress: ((AudioAnalysis) -> Unit)? = null,
     ): AudioAnalysis? {
         waveformFailures.remove(track.uri)
         val trackIdentity = withContext(Dispatchers.IO) { waveformIdentity(track) }
         val identity = "$trackIdentity|$startSeconds|$windowSeconds"
         val key = Triple(identity, startSeconds, windowSeconds)
+        fun AudioAnalysis.usable() = coversWaveform(requestedStart, requestedEnd) &&
+            (!requirePhase || this.startSeconds == 0f && (bpm == null || beatPhaseMs != null))
         waveformWindows.entries.firstOrNull { (cachedKey, analysis) ->
-            cachedKey.first.startsWith("$trackIdentity|") && analysis.coversWaveform(requestedStart, requestedEnd)
+            cachedKey.first.startsWith("$trackIdentity|") && analysis.usable()
         }?.key?.let { return waveformWindows[it] }
         val cached = withContext(Dispatchers.IO) {
             val window = waveformDiskCache.read(identity)
-            if (window?.analysis?.coversWaveform(requestedStart, requestedEnd) == true) window
+            if (window?.analysis?.usable() == true) window
             else if (track.duration <= 600) {
                 val legacyLength = if (track.duration > 0) track.duration + 5 else 605
                 waveformDiskCache.read("$trackIdentity|0|$legacyLength")
-                    ?.takeIf { it.analysis.coversWaveform(requestedStart, requestedEnd) } ?: window
+                    ?.takeIf { it.analysis.usable() } ?: window
             } else window
         }
-        if (cached?.analysis?.coversWaveform(requestedStart, requestedEnd) == true) {
+        if (cached?.analysis?.usable() == true) {
             rememberWaveform(track, key, cached.analysis)
             return cached.analysis
         }
@@ -235,7 +243,11 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     private fun rememberWaveform(track: Track, key: Triple<String, Int, Int>, analysis: AudioAnalysis) {
         waveformWindows[key] = analysis
-        if (analysis.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(analysis.bpm, emptyList()))
+        val previous = analyzed[track.uri]
+        if (analysis.bpm != null && (previous == null || analysis.startSeconds < previous.startSeconds ||
+                previous.beatPhaseMs == null && analysis.beatPhaseMs != null)) {
+            analyzed[track.uri] = analysis.copy(waveform = emptyList(), bass = emptyList(), treble = emptyList())
+        }
     }
 
     private fun waveformIdentity(track: Track): String {
@@ -264,7 +276,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         "mix:" + JSONArray(listOf(playlist.id, first.uri, second.uri)).toString()
 
     fun mixSettings(playlist: Playlist, first: Track, second: Track): MixSettings =
-        savedMix(playlist, first, second) ?: MixSettings()
+        savedMix(playlist, first, second) ?: MixSettings(automatic = true)
 
     private fun savedMix(playlist: Playlist, first: Track, second: Track): MixSettings? = runCatching {
         preferences.getString(mixKey(playlist, first, second), null)?.let { JSONObject(it).mixSettings() }
@@ -400,7 +412,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
 
-    fun previewMix(first: Track, second: Track, settings: MixSettings) {
+    internal fun previewMix(first: Track, second: Track, settings: MixSettings, a: MixTrackTiming, b: MixTrackTiming) {
         val mix = mixedPlaylist
         if (mix == null) player.pause() else if (player.playWhenReady) mix.pauseOrResume()
         val previous = previewJob
@@ -409,14 +421,8 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             previewProgress = Float.NaN
             previewError = null
             try {
-                val outgoingBpm = settings.advanced.bpmA.takeIf { it > 0 } ?: analyzed[first.uri]?.bpm
-                val incomingBpm = settings.advanced.bpmB.takeIf { it > 0 } ?: analyzed[second.uri]?.bpm
-                val speed = if (settings.syncTempo) TempoAnalysis.matchingSpeed(
-                    settings.advanced.targetBpm.takeIf { it > 0 } ?: outgoingBpm, incomingBpm,
-                ) else 1.0
-                val outgoingSpeed = outgoingSpeedFor(settings, outgoingBpm)
                 playMixPreview(context, DesktopMixAudio(context, mixMediaSource, playbackSource),
-                    first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
+                    first, second, settings, a, b) { previewProgress = it }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -523,38 +529,20 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 (tracksById.getValue(from) to tracksById.getValue(to)) to config
             }
         }
-        val tempoJob = viewModelScope.launch {
-            snapshotFlow { current?.uri }.collectLatest { uri ->
-                val index = entries.indexOfFirst { it.uri == uri }.coerceAtLeast(0)
-                entries.getOrNull(index)?.let { analyze(it) }
-                entries.getOrNull(index + 1)?.let { analyze(it) }
-            }
-        }
         mixedJob = viewModelScope.launch {
-            try {
-                mix.run(
-                    settingsFor = { from, to -> settings[entries[from].uri to entries[to].uri] ?: MixSettings() },
-                    speedFor = { from, to, config ->
-                        if (config.syncTempo) TempoAnalysis.matchingSpeed(
-                            config.advanced.targetBpm.takeIf { it > 0 } ?: config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[from].uri]?.bpm,
-                            config.advanced.bpmB.takeIf { it > 0 } ?: analyzed[entries[to].uri]?.bpm,
-                        ) else 1.0
-                    },
-                    bpmFor = { index -> analyzed[entries[index].uri]?.bpm },
-                    outgoingSpeedFor = { index, config ->
-                        outgoingSpeedFor(config, config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[index].uri]?.bpm)
-                    },
-                    repeat = { repeat },
-                    changed = { showMixPlayer(mix) },
-                    skippedMix = { message = "No se pudo preparar una transición. La playlist seguirá reproduciéndose." },
-                    failed = { track, error ->
-                        stopPlayback()
-                        message = formatMixPlaybackError(track, error)
-                    }
-                )
-            } finally {
-                tempoJob.cancel()
-            }
+            mix.run(
+                settingsFor = { from, to ->
+                    settings[entries[from].uri to entries[to].uri] ?: MixSettings(automatic = true)
+                },
+                timingFor = { index -> analyzeMixTiming(entries[index]) },
+                repeat = { repeat },
+                changed = { showMixPlayer(mix) },
+                skippedMix = { message = "No se pudo preparar una transición. La playlist seguirá reproduciéndose." },
+                failed = { track, error ->
+                    stopPlayback()
+                    message = formatMixPlaybackError(track, error)
+                }
+            )
         }
     }
 

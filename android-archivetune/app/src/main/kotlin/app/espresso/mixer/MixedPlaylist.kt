@@ -32,6 +32,7 @@ internal class MixedPlaylist(
     }
     private val segments = mutableListOf<Segment>()
     private val durations = mutableMapOf<Int, Long>()
+    private val timings = mutableMapOf<Int, MixTrackTiming>()
     private var generation = 0
     private var requestedTrack = 0
     private var requestedStart = 0L
@@ -61,9 +62,7 @@ internal class MixedPlaylist(
 
     suspend fun run(
         settingsFor: (Int, Int) -> MixSettings,
-        speedFor: (Int, Int, MixSettings) -> Double,
-        bpmFor: (Int) -> Int?,
-        outgoingSpeedFor: (Int, MixSettings) -> Double,
+        timingFor: suspend (Int) -> MixTrackTiming,
         repeat: () -> Boolean,
         changed: () -> Unit,
         skippedMix: () -> Unit,
@@ -110,11 +109,7 @@ internal class MixedPlaylist(
             val a = items[from]
             val plan = if (to >= 0) {
                 val settings = settingsFor(from, to)
-                val bpm = settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(from)
-                val job = async {
-                    prepare(from, to, settings, bpm, speedFor(from, to, settings),
-                        outgoingSpeedFor(from, settings), cursor)
-                }
+                val job = async { prepare(from, to, settings, timingFor, cursor) }
                 while (!job.isCompleted && generation == preparedGeneration && active.playerError == null) {
                     updateTrack()
                     delay(20)
@@ -166,9 +161,7 @@ internal class MixedPlaylist(
         from: Int,
         to: Int,
         settings: MixSettings,
-        bpm: Int?,
-        speed: Double,
-        outgoingSpeed: Double,
+        timingFor: suspend (Int) -> MixTrackTiming,
         cursor: Long,
     ): Pair<DesktopMixWindow, File?>? {
         var file: File? = null
@@ -182,11 +175,17 @@ internal class MixedPlaylist(
                 durations[from] = it.first
                 durations[to] = it.second
             }
-            val window = settings.desktopWindow(durationA, durationB, bpm, speed, outgoingSpeed,
-                cursor.coerceAtMost(durationA), audition = false)
+            val (timingA, timingB) = coroutineScope {
+                val left = async { timings[from] ?: timingFor(from).also { timings[from] = it } }
+                val right = async { timings[to] ?: timingFor(to).also { timings[to] = it } }
+                left.await().copy(durationMs = durationA) to right.await().copy(durationMs = durationB)
+            }
+            val (resolved, bpm, window) = settings.desktopPlan(
+                timingA, timingB, audition = false, cursor = cursor.coerceAtMost(durationA),
+            )
             if (window.overlap > 0) {
                 file = File.createTempFile("mix-playlist-", ".wav", context.cacheDir)
-                audio.render(a, b, settings, bpm, window, audition = false, file)
+                audio.render(a, b, resolved, bpm, window, audition = false, file)
             }
             ready = true
             return window to file

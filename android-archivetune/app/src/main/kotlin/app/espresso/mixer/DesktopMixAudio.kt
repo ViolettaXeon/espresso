@@ -87,7 +87,7 @@ internal class DesktopMixAudio(
         audition: Boolean,
         file: File,
     ) = coroutineScope {
-        val (startA, startB, overlap, lead, _, speedA, _) = window
+        val (startA, startB, overlap, lead, _, speedA, speedB) = window
         val beat = 60_000.0 / settings.mixTempo(bpm)
         val loop = settings.advanced.loopBeats * beat
         val playedA = if (loop > 0 && loop < overlap) loop + 6 else overlap.toDouble()
@@ -98,7 +98,7 @@ internal class DesktopMixAudio(
         }
         val incoming = async {
             if (overlap + window.tail == 0L) MixPcm(0, FloatArray(0))
-            else seekable(b) { capture(it, (startB - lead).coerceAtLeast(0), window.endB + 65) }
+            else seekable(b) { capture(it, (startB - (lead * speedB).roundToLong()).coerceAtLeast(0), window.endB + 65) }
         }
         val pcmA = outgoing.await()
         val pcmB = incoming.await()
@@ -142,30 +142,6 @@ internal class DesktopMixAudio(
             player.release()
         }
     }
-}
-
-internal fun MixSettings.desktopWindow(
-    durationA: Long,
-    durationB: Long,
-    bpmA: Int?,
-    speedB: Double,
-    speedA: Double,
-    cursor: Long = 0,
-    audition: Boolean,
-): DesktopMixWindow {
-    val startB = incomingStartMs().coerceIn(0, durationB)
-    val requested = durationMs(bpmA).coerceIn(0, 60_000)
-    val overlap = minOf(
-        playbackOverlapMs(requested, durationA, durationB - startB, speedA, speedB),
-        ((durationA - cursor).coerceAtLeast(0) / speedA).toLong(),
-    )
-    val sourceLength = (overlap.toDouble() * speedA).roundToLong().coerceAtMost(durationA - cursor)
-    val startA = (outgoingEndMs(durationA, overlap, speedA) - sourceLength).coerceIn(cursor, durationA - sourceLength)
-    val effectTail = if (overlap > 0) (effect.tailSeconds(60.0 / mixTempo(bpmA)) * 1000).roundToLong() else 0L
-    val after = if (audition) maxOf(2_000, effectTail) else effectTail
-    val available = (durationB - startB - (overlap.toDouble() * speedB).roundToLong()).coerceAtLeast(0)
-    return DesktopMixWindow(startA, startB, overlap, if (audition) minOf(5_000, startA) else 0L,
-        minOf(after, available), speedA, speedB)
 }
 
 // Map timestamped decoder output onto the desktop's 44.1 kHz stereo frame clock.

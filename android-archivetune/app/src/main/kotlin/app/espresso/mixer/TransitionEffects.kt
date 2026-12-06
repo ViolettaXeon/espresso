@@ -97,3 +97,9 @@ internal fun MixEffect.send(x: Double, duration: Double): Double = when {
 }
 
 private fun smoothBand(x: Double): Double = (1 - kotlin.math.cos(PI * x)) * .5
+
+internal fun MixEffect.outgoingDryGain(elapsed: Double, duration: Double): Double = when {
+    this == MixEffect.ReverbMid -> (1 - (elapsed - duration * .5).coerceAtLeast(0.0) * 4).coerceIn(0.0, 1.0)
+    isCut && elapsed >= (duration - .02).coerceAtLeast(0.0) -> 0.0
+    else -> 1.0
+}

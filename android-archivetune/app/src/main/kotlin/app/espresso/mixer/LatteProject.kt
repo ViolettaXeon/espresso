@@ -56,6 +56,7 @@ private fun JSONObject.advanced(windows: Boolean = false) = AdvancedTransition(
     filter = curves("FilterCurve", MixEnvelopes.Filter),
     bpmA = optInt("BpmA").takeIf { it in 40..240 } ?: 0,
     bpmB = optInt("BpmB").takeIf { it in 40..240 } ?: 0,
+    mixSeconds = optDouble("MixSeconds").takeIf { it.isFinite() && it in .1..60.0 },
 )
 
 private fun AdvancedTransition.json() = JSONObject()
@@ -70,6 +71,7 @@ private fun AdvancedTransition.json() = JSONObject()
     .put("FilterCurve", filter.json())
     .put("BpmA", bpmA)
     .put("BpmB", bpmB)
+    .put("MixSeconds", mixSeconds)
 
 internal fun MixSettings.toJson() = JSONObject()
     .put("seconds", seconds)
@@ -81,6 +83,7 @@ internal fun MixSettings.toJson() = JSONObject()
     .put("filter", filter.name)
     .put("effect", effect.name)
     .put("advanced", advanced.json())
+    .put("automatic", automatic)
 
 internal fun JSONObject.mixSettings() = MixSettings(
     optInt("seconds", 8).coerceIn(1, 60),
@@ -92,7 +95,17 @@ internal fun JSONObject.mixSettings() = MixSettings(
     MixFilter.entries.find { it.name == optString("filter") } ?: MixFilter.None,
     MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None,
     optJSONObject("advanced")?.advanced() ?: AdvancedTransition(),
-)
+    automatic = optBoolean("automatic"),
+).let { mix ->
+    // The earlier Auto preset was saved without an identifier. Recognize its untouched defaults.
+    val advanced = mix.advanced
+    val legacyAuto = !has("automatic") && mix.curve == MixCurve.Overlap && mix.eq == MixEq.BassSwap &&
+        mix.filter == MixFilter.LowIncoming && mix.effect == MixEffect.None && mix.syncTempo &&
+        mix.outgoingOffset == 0 && mix.incomingOffset == 0 && advanced.bars == 8 &&
+        advanced.targetBpm == 0 && advanced.overlapLimit == 0f && advanced.loopBeats == 0 &&
+        advanced.startA == null && advanced.startB == null && advanced.mixSeconds == null
+    if (legacyAuto) mix.copy(automatic = true) else mix
+}
 
 internal fun LatteProject.encode() = JSONObject()
     .put("Format", androidFormat)

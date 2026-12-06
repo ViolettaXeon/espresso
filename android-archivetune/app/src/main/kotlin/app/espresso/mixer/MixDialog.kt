@@ -52,15 +52,8 @@ import kotlin.math.roundToInt
 @Composable
 fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library, onSaved: () -> Unit = {}, close: () -> Unit) {
     val initial = remember(playlist.id, first.uri, second.uri) { library.mixSettings(playlist, first, second) }
-    var seconds by rememberSaveable { mutableIntStateOf(initial.seconds) }
-    var outgoing by rememberSaveable { mutableIntStateOf(initial.outgoingOffset) }
-    var incoming by rememberSaveable { mutableIntStateOf(initial.incomingOffset) }
-    var curve by rememberSaveable { mutableStateOf(initial.curve) }
+    var draft by rememberSaveable(playlist.id, first.uri, second.uri) { mutableStateOf(initial) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    var syncTempo by rememberSaveable { mutableStateOf(initial.syncTempo) }
-    var eq by rememberSaveable { mutableStateOf(initial.eq) }
-    var filter by rememberSaveable { mutableStateOf(initial.filter) }
-    var effect by rememberSaveable { mutableStateOf(initial.effect) }
     var firstAnalysis by remember(first.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var secondAnalysis by remember(second.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var firstLoading by remember(first.uri) { mutableStateOf(true) }
@@ -69,27 +62,41 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var effectPage by rememberSaveable { mutableStateOf<Int?>(null) }
     val editorScroll = rememberScrollState()
     val advancedScroll = rememberScrollState()
-    var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
-    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, advanced)
-    var detectedTempo by remember(first.uri) { mutableStateOf(library.analyzedTempo(first)) }
-    var detectedIncomingTempo by remember(second.uri) { mutableStateOf(library.analyzedTempo(second)) }
-    val tempo = advanced.bpmA.takeIf { it > 0 } ?: detectedTempo
-    val incomingTempo = advanced.bpmB.takeIf { it > 0 } ?: detectedIncomingTempo
-    val targetTempo = advanced.targetBpm.takeIf { it > 0 }
-    val outgoingSpeed = outgoingSpeedFor(settings, tempo)
-    val incomingSpeed = if (syncTempo) TempoAnalysis.matchingSpeed(targetTempo ?: tempo, incomingTempo) else 1.0
-    val requested = settings.durationMs(tempo).coerceAtLeast(500)
+    var firstTiming by remember(first.uri) { mutableStateOf(library.mixTiming(first)) }
+    var secondTiming by remember(second.uri) { mutableStateOf(library.mixTiming(second)) }
     var firstDuration by remember(first.uri) { mutableFloatStateOf(first.duration.toFloat()) }
     var secondDuration by remember(second.uri) { mutableFloatStateOf(second.duration.toFloat()) }
-    val incomingStart = settings.incomingStartMs() / 1000f
-    val incomingAvailable = if (secondDuration > 0f) (secondDuration * 1000).toLong() - settings.incomingStartMs()
-        else Long.MAX_VALUE
-    val overlap = settings.playbackOverlapMs(
-        requested, (firstDuration * 1000).toLong(), incomingAvailable, outgoingSpeed, incomingSpeed,
-    ).takeIf { it >= 500 } ?: requested
-    val outgoingDuration = (overlap / 1000.0 * outgoingSpeed).toFloat()
-    val incomingDuration = (overlap / 1000.0 * incomingSpeed).toFloat()
-    val outgoingStart = (advanced.startA ?: (firstDuration - outgoing - outgoingDuration)).coerceAtLeast(0f)
+    val preview = library.previewProgress
+    var previewInputs by remember { mutableStateOf<Pair<MixTrackTiming, MixTrackTiming>?>(null) }
+    val estimate = draft.durationMs(draft.advanced.bpmA.takeIf { it > 0 } ?: firstTiming.bpm).coerceAtLeast(500)
+    val frozenInputs = previewInputs.takeIf { preview != null }
+    val timingA = frozenInputs?.first ?: firstTiming.copy(
+        durationMs = if (firstDuration > 0) (firstDuration * 1000).toLong() else estimate,
+    )
+    val timingB = frozenInputs?.second ?: secondTiming.copy(
+        durationMs = if (secondDuration > 0) (secondDuration * 1000).toLong() else estimate,
+    )
+    val (settings, tempo, window) = draft.desktopPlan(timingA, timingB, audition = true)
+    val advanced = settings.advanced
+    val seconds = settings.seconds
+    val curve = settings.curve
+    val outgoing = settings.outgoingOffset
+    val incoming = settings.incomingOffset
+    val eq = settings.eq
+    val filter = settings.filter
+    val effect = settings.effect
+    val syncTempo = settings.syncTempo
+    val incomingTempo = advanced.bpmB.takeIf { it > 0 } ?: timingB.bpm
+    val outgoingStart = window.startA / 1000f
+    val incomingStart = window.startB / 1000f
+    val outgoingDuration = (window.overlap / 1000.0 * window.speedA).toFloat()
+    val incomingDuration = (window.overlap / 1000.0 * window.speedB).toFloat()
+    LaunchedEffect(first.uri) {
+        firstTiming = library.analyzeMixTiming(first)
+    }
+    LaunchedEffect(second.uri) {
+        secondTiming = library.analyzeMixTiming(second)
+    }
     var retryWaveforms by remember { mutableIntStateOf(0) }
     val outgoingWindow = WaveformWindow.around(outgoingStart, outgoingDuration)
     val incomingWindow = WaveformWindow.around(incomingStart, incomingDuration)
@@ -101,7 +108,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         if (analysis != null) firstAnalysis = analysis
         analysis?.trackSeconds?.let { firstDuration = it }
-        if (detectedTempo == null) detectedTempo = library.analyzedTempo(first)
+        firstTiming = library.mixTiming(first)
         firstLoading = false
     }
     LaunchedEffect(second.uri, incomingWindow, retryWaveforms) {
@@ -112,7 +119,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         if (analysis != null) secondAnalysis = analysis
         secondAnalysis?.trackSeconds?.let { secondDuration = it }
-        if (detectedIncomingTempo == null) detectedIncomingTempo = library.analyzedTempo(second)
+        secondTiming = library.mixTiming(second)
         secondLoading = false
     }
     val leave = {
@@ -123,12 +130,10 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         when {
             effectPage != null -> effectPage = null
             showAdvanced -> showAdvanced = false
-            settings == initial -> leave()
+            draft == initial -> leave()
             else -> confirmDiscard = true
         }
     }
-    val preview = library.previewProgress
-
     Dialog(
         onDismissRequest = dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -153,7 +158,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                     FilledTonalButton(onClick = {
-                        library.saveMix(playlist, first, second, settings)
+                        library.saveMix(playlist, first, second, draft)
                         onSaved()
                         leave()
                     }) { Text("Guardar") }
@@ -167,41 +172,42 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Temporización avanzada", style = MaterialTheme.typography.titleMedium)
-                    AdvancedNumber("Límite de solapamiento (s)", advanced.overlapLimit.takeIf { it > 0f }, available, 0f..120f) {
-                        advanced = advanced.copy(overlapLimit = it ?: 0f)
+                    AdvancedNumber("Límite de solapamiento (s)", advanced.overlapLimit.takeIf { it > 0f },
+                        available && advanced.bars > 0, 0f..120f) {
+                        draft = settings.copy(advanced = advanced.copy(overlapLimit = it ?: 0f))
                     }
                     AdvancedNumber("BPM de salida", advanced.bpmA.takeIf { it > 0 }?.toFloat(), available, 40f..240f) {
-                        advanced = advanced.copy(bpmA = it?.roundToInt() ?: 0)
+                        draft = settings.copy(advanced = advanced.copy(bpmA = it?.roundToInt() ?: 0))
                     }
                     AdvancedNumber("BPM de entrada", advanced.bpmB.takeIf { it > 0 }?.toFloat(), available, 40f..240f) {
-                        advanced = advanced.copy(bpmB = it?.roundToInt() ?: 0)
+                        draft = settings.copy(advanced = advanced.copy(bpmB = it?.roundToInt() ?: 0))
                     }
                     AdvancedNumber("BPM objetivo", advanced.targetBpm.takeIf { it > 0 }?.toFloat(), available, 40f..179f) {
-                        advanced = advanced.copy(targetBpm = it?.roundToInt() ?: 0)
+                        draft = settings.copy(advanced = advanced.copy(targetBpm = it?.roundToInt() ?: 0))
                     }
                     AdvancedNumber("Inicio absoluto A (s)", advanced.startA, available, 0f..86_400f) {
-                        advanced = advanced.copy(startA = it)
+                        draft = settings.copy(advanced = advanced.copy(startA = it))
                     }
                     AdvancedNumber("Inicio absoluto B (s)", advanced.startB, available, 0f..86_400f) {
-                        advanced = advanced.copy(startB = it)
+                        draft = settings.copy(advanced = advanced.copy(startB = it))
                     }
                     if (curve == MixCurve.Custom) EnvelopeControls("Volumen", advanced.volume, available) {
-                        advanced = advanced.copy(volume = it)
+                        draft = settings.copy(advanced = advanced.copy(volume = it))
                     }
                     if (eq == MixEq.Custom) EnvelopeControls("Ecualización", advanced.eq, available) {
-                        advanced = advanced.copy(eq = it)
+                        draft = settings.copy(advanced = advanced.copy(eq = it))
                     }
                     if (filter == MixFilter.Custom) EnvelopeControls("Filtro", advanced.filter, available) {
-                        advanced = advanced.copy(filter = it)
+                        draft = settings.copy(advanced = advanced.copy(filter = it))
                     }
-                    Text("Duración · $seconds s")
-                    Slider(seconds.toFloat(), { seconds = it.roundToInt() }, valueRange = 1f..60f, steps = 58,
+                    Text("Duración · ${advanced.mixSeconds ?: seconds} s")
+                    Slider(seconds.toFloat(), { draft = settings.copy(seconds = it.roundToInt(), advanced = advanced.copy(mixSeconds = null)) }, valueRange = 1f..60f, steps = 58,
                         enabled = available && advanced.bars == 0)
                     Text("Salida · $outgoing s antes del final")
-                    Slider(outgoing.toFloat(), { outgoing = it.roundToInt() }, valueRange = 0f..60f, steps = 59,
+                    Slider(outgoing.toFloat(), { draft = settings.copy(outgoingOffset = it.roundToInt()) }, valueRange = 0f..60f, steps = 59,
                         enabled = available && advanced.startA == null)
                     Text("Entrada · $incoming s desde el inicio")
-                    Slider(incoming.toFloat(), { incoming = it.roundToInt() }, valueRange = 0f..60f, steps = 59,
+                    Slider(incoming.toFloat(), { draft = settings.copy(incomingOffset = it.roundToInt()) }, valueRange = 0f..60f, steps = 59,
                         enabled = available && advanced.startB == null)
                 }
             } else {
@@ -226,6 +232,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             incomingStart = incomingStart,
                             outgoingDuration = outgoingDuration,
                             incomingDuration = incomingDuration,
+                            overlapMs = window.overlap,
                             bpm = tempo,
                             effectPage = effectPage,
                             selectStart = { lane, start ->
@@ -234,14 +241,17 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 } else {
                                     clampMixStart(start, secondDuration, incomingDuration)
                                 }
-                                advanced = if (lane == 0) advanced.copy(startA = selected) else advanced.copy(startB = selected)
+                                draft = settings.copy(advanced = if (lane == 0) advanced.copy(startA = selected) else advanced.copy(startB = selected))
                                 selected
                             },
                         )
                         FilledTonalIconButton(
                             modifier = Modifier.align(Alignment.Center),
                             onClick = {
-                                if (preview == null) library.previewMix(first, second, settings) else library.stopMixPreview()
+                                if (preview == null) {
+                                    previewInputs = timingA to timingB
+                                    library.previewMix(first, second, settings, timingA, timingB)
+                                } else library.stopMixPreview()
                             },
                         ) {
                             Icon(painterResource(if (preview == null) R.drawable.play else R.drawable.espresso_stop_preview),
@@ -249,7 +259,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             DurationSelector(bars, advanced.bars, seconds, available) {
-                                advanced = advanced.copy(bars = it)
+                                draft = settings.copy(advanced = advanced.copy(bars = it, mixSeconds = null))
                             }
                         }
                     }
@@ -316,13 +326,13 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                                         .padding(horizontal = 12.dp, vertical = 4.dp)) {
                                         when (index) {
-                                            0 -> EffectOptions(MixCurve.entries, curve, MixCurve::label, available) { curve = it }
-                                            1 -> EffectOptions(MixEq.entries, eq, MixEq::label, available) { eq = it }
-                                            2 -> EffectOptions(MixFilter.entries, filter, MixFilter::label, available) { filter = it }
-                                            3 -> EffectOptions(MixEffect.entries, effect, MixEffect::label, available) { effect = it }
+                                            0 -> EffectOptions(MixCurve.entries, curve, MixCurve::label, available) { draft = settings.copy(curve = it) }
+                                            1 -> EffectOptions(MixEq.entries, eq, MixEq::label, available) { draft = settings.copy(eq = it) }
+                                            2 -> EffectOptions(MixFilter.entries, filter, MixFilter::label, available) { draft = settings.copy(filter = it) }
+                                            3 -> EffectOptions(MixEffect.entries, effect, MixEffect::label, available) { draft = settings.copy(effect = it) }
                                             4 -> EffectOptions(bars, advanced.loopBeats,
                                                 { if (it == 0) "Ninguno" else "Bucle de $it pulsos" }, available) {
-                                                advanced = advanced.copy(loopBeats = it)
+                                                draft = settings.copy(advanced = advanced.copy(loopBeats = it))
                                             }
                                         }
                                     }
@@ -365,15 +375,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TransitionPreset.entries.forEach { choice ->
-                            FilterChip(selected = choice.matches(settings), enabled = preview == null,
+                            FilterChip(selected = if (draft.automatic) choice == TransitionPreset.Auto else choice.matches(settings),
+                                enabled = preview == null,
                                 label = { Text(choice.label) }, onClick = {
-                                    curve = choice.curve
-                                    eq = choice.eq
-                                    filter = choice.filter
-                                    effect = choice.effect
-                                    choice.seconds?.let { seconds = it }
-                                    advanced = advanced.copy(bars = choice.bars, loopBeats = choice.loop,
-                                        targetBpm = if (choice == TransitionPreset.Auto) 0 else advanced.targetBpm)
+                                    draft = choice.apply(settings, (window.startA + window.overlap / 2) / 1000f)
+                                    if (choice == TransitionPreset.Custom) showAdvanced = true
                                 })
                         }
                     }
@@ -386,7 +392,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     ListItem(
                         headlineContent = { Text("Sincronización de ritmos") },
                         trailingContent = {
-                            Switch(checked = syncTempo, onCheckedChange = { syncTempo = it }, enabled = available)
+                            Switch(checked = syncTempo, onCheckedChange = { draft = settings.copy(syncTempo = it) }, enabled = available)
                         },
                     )
                     FilledTonalButton(onClick = { showAdvanced = true }, modifier = Modifier.fillMaxWidth()) {
@@ -438,10 +444,30 @@ private enum class TransitionPreset(
     LoopEcho("Bucle con eco", MixCurve.Overlap, MixEq.ThreeBands, MixFilter.HighIncoming, MixEffect.Echo, bars = 4, loop = 4),
     LoopReverb("Bucle con reverberación", MixCurve.Smooth, MixEq.BassSwap, MixFilter.Split, MixEffect.Reverb, bars = 2, loop = 1);
 
+    fun apply(settings: MixSettings, cutStart: Float): MixSettings {
+        val advanced = settings.advanced
+        if (this == Auto) return MixSettings(
+            automatic = true,
+            advanced = AdvancedTransition(bpmA = advanced.bpmA, bpmB = advanced.bpmB),
+        )
+        if (this == Custom) return settings
+        return settings.copy(
+            seconds = seconds ?: settings.seconds,
+            curve = curve, eq = eq, filter = filter, effect = effect,
+            advanced = advanced.copy(
+                bars = if (seconds != null) 0 else bars.takeIf { it > 0 } ?: advanced.bars,
+                mixSeconds = if (seconds != null || bars > 0) null else advanced.mixSeconds,
+                overlapLimit = if (bars > 0) 0f else advanced.overlapLimit,
+                loopBeats = loop,
+                startA = if (this == NoTransition && settings.curve != MixCurve.None) cutStart else advanced.startA,
+            ),
+        )
+    }
+
     fun matches(settings: MixSettings): Boolean =
-        curve == settings.curve && eq == settings.eq && filter == settings.filter &&
+        this != Auto && curve == settings.curve && eq == settings.eq && filter == settings.filter &&
             effect == settings.effect && (seconds == null || seconds == settings.seconds) &&
-            bars == settings.advanced.bars && loop == settings.advanced.loopBeats
+            (bars == 0 || bars == settings.advanced.bars) && loop == settings.advanced.loopBeats
 }
 
 @Composable
@@ -506,6 +532,7 @@ private fun TransitionTimeline(
     incomingStart: Float,
     outgoingDuration: Float,
     incomingDuration: Float,
+    overlapMs: Long,
     bpm: Int?,
     effectPage: Int?,
     selectStart: (lane: Int, start: Float) -> Float,
@@ -528,14 +555,15 @@ private fun TransitionTimeline(
     )
     val colors = listOf(MixVolumeColor, MixEqColor, MixEqColor.copy(alpha = .63f),
         MixEqColor.copy(alpha = .38f), MixFilterColor, MixEffectColor)
-    val overlapMs = (outgoingDuration * 1000 / outgoingSpeedFor(settings, bpm)).toLong()
     val curves = remember(curveSettings, bpm, overlapMs) {
         List(2) { lane ->
             List(201) { step ->
                 val x = step / 200.0
                 val incoming = lane == 1
+                val duration = overlapMs / 1000.0
+                val dry = if (incoming) 1.0 else curveSettings.effect.outgoingDryGain(x * duration, duration)
                 listOf(
-                    curveSettings.volumeGain(incoming, x, bpm, overlapMs).toFloat(),
+                    (curveSettings.volumeGain(incoming, x, bpm, overlapMs) * dry).toFloat(),
                     curveSettings.bassGain(incoming, x).toFloat(),
                     curveSettings.midGain(incoming, x).toFloat(),
                     curveSettings.trebleGain(incoming, x).toFloat(),

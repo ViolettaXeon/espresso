@@ -19,17 +19,18 @@ internal suspend fun playMixPreview(
     first: Track,
     second: Track,
     settings: MixSettings,
-    incomingSpeed: Double,
-    bpm: Int?,
-    outgoingSpeed: Double,
+    a: MixTrackTiming,
+    b: MixTrackTiming,
     progress: (Float) -> Unit,
 ) {
     val (firstDuration, secondDuration) = audio.durations(first, second)
-    val window = settings.desktopWindow(firstDuration, secondDuration, bpm, incomingSpeed, outgoingSpeed, audition = true)
-    require(window.overlap > 0 || settings.curve == MixCurve.None && window.lead + window.tail > 0) { "Los puntos elegidos no dejan suficiente audio para la transición." }
+    val (resolved, bpm, window) = settings.desktopPlan(
+        a.copy(durationMs = firstDuration), b.copy(durationMs = secondDuration), audition = true,
+    )
+    require(window.overlap > 0 || resolved.curve == MixCurve.None && window.lead + window.tail > 0) { "Los puntos elegidos no dejan suficiente audio para la transición." }
     val file = File.createTempFile("mix-preview-", ".wav", context.cacheDir)
     try {
-        audio.render(first, second, settings, bpm, window, audition = true, file)
+        audio.render(first, second, resolved, bpm, window, audition = true, file)
         val player = mixPlayer(context)
         try {
             player.setMediaSource(audio.wave(file))
