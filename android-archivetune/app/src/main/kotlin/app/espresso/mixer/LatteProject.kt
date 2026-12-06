@@ -25,6 +25,52 @@ internal data class LatteProject(
 private const val androidFormat = "Espresso Android"
 internal const val maxProjectBytes = 2 * 1024 * 1024
 
+private fun Envelope.json() = JSONObject().put("Start", start).put("Middle", middle).put("End", end)
+private fun MixEnvelopes.json() = JSONObject().put("A", outgoing.json()).put("B", incoming.json())
+
+private fun JSONObject.envelope(fallback: Envelope) = Envelope(
+    optDouble("Start", fallback.start.toDouble()).toFloat().finiteGain(fallback.start),
+    optDouble("Middle", fallback.middle.toDouble()).toFloat().finiteGain(fallback.middle),
+    optDouble("End", fallback.end.toDouble()).toFloat().finiteGain(fallback.end),
+)
+
+private fun Float.finiteGain(fallback: Float) = if (isFinite()) coerceIn(0f, 1f) else fallback
+
+private fun JSONObject.curves(key: String, fallback: MixEnvelopes): MixEnvelopes {
+    val value = optJSONObject(key) ?: return fallback
+    return MixEnvelopes(
+        value.optJSONObject("A")?.envelope(fallback.outgoing) ?: fallback.outgoing,
+        value.optJSONObject("B")?.envelope(fallback.incoming) ?: fallback.incoming,
+    )
+}
+
+private fun JSONObject.advanced(windows: Boolean = false) = AdvancedTransition(
+    bars = if (windows && !isNull("MixSeconds")) 0 else optInt("Bars").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0,
+    overlapLimit = optDouble("OverlapLimit", 0.0).toFloat().takeIf { it.isFinite() && it in 0f..120f } ?: 0f,
+    targetBpm = optInt("TargetBpm").takeIf { it in 40..179 } ?: 0,
+    loopBeats = optInt("LoopBeats").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0,
+    startA = optDouble("StartA").toFloat().takeIf { it.isFinite() && it in 0f..86_400f },
+    startB = optDouble("StartB").toFloat().takeIf { it.isFinite() && it in 0f..86_400f },
+    volume = curves("VolumeCurve", MixEnvelopes.Crossfade),
+    eq = curves("EqCurve", MixEnvelopes.Bass),
+    filter = curves("FilterCurve", MixEnvelopes.Filter),
+    bpmA = optInt("BpmA").takeIf { it in 40..240 } ?: 0,
+    bpmB = optInt("BpmB").takeIf { it in 40..240 } ?: 0,
+)
+
+private fun AdvancedTransition.json() = JSONObject()
+    .put("Bars", bars)
+    .put("OverlapLimit", overlapLimit)
+    .put("TargetBpm", targetBpm)
+    .put("LoopBeats", loopBeats)
+    .put("StartA", startA)
+    .put("StartB", startB)
+    .put("VolumeCurve", volume.json())
+    .put("EqCurve", eq.json())
+    .put("FilterCurve", filter.json())
+    .put("BpmA", bpmA)
+    .put("BpmB", bpmB)
+
 internal fun MixSettings.toJson() = JSONObject()
     .put("seconds", seconds)
     .put("outgoingOffset", outgoingOffset)
@@ -34,6 +80,7 @@ internal fun MixSettings.toJson() = JSONObject()
     .put("eq", eq.name)
     .put("filter", filter.name)
     .put("effect", effect.name)
+    .put("advanced", advanced.json())
 
 internal fun JSONObject.mixSettings() = MixSettings(
     optInt("seconds", 8).coerceIn(1, 60),
@@ -43,7 +90,8 @@ internal fun JSONObject.mixSettings() = MixSettings(
     optBoolean("syncTempo", true),
     MixEq.entries.find { it.name == optString("eq") } ?: MixEq.None,
     MixFilter.entries.find { it.name == optString("filter") } ?: MixFilter.None,
-    MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None
+    MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None,
+    optJSONObject("advanced")?.advanced() ?: AdvancedTransition(),
 )
 
 internal fun LatteProject.encode() = JSONObject()
@@ -110,17 +158,20 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
     return MixSettings(
         seconds = seconds?.roundToInt()?.coerceIn(1, 60) ?: 8,
         incomingOffset = incoming?.roundToInt()?.coerceIn(0, 60) ?: 0,
-        curve = when (settings.optInt("Volume")) {
+        curve = if (settings.optInt("Preset", -1) == 11) MixCurve.None else when (settings.optInt("Volume")) {
             1 -> MixCurve.Overlap
             2 -> MixCurve.FadeInOut
             3 -> MixCurve.CutFadeOut
             4 -> MixCurve.CutFadeIn
             5 -> MixCurve.Cut
+            6 -> MixCurve.Custom
             else -> MixCurve.Smooth
         },
         syncTempo = settings.optBoolean("Sync", true),
         eq = when (settings.optInt("Eq")) {
-            1, 4 -> MixEq.BassSwap
+            1 -> MixEq.BassSwap
+            4 -> MixEq.ThreeBands
+            7 -> MixEq.Custom
             2 -> MixEq.BassEnd
             3 -> MixEq.BassStart
             5 -> MixEq.BassFast
@@ -135,17 +186,26 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
             5 -> MixFilter.HighOutgoing
             7 -> MixFilter.HighBoth
             8 -> MixFilter.ReverseSplit
-            9, 10 -> MixFilter.HighMidOutgoing
+            9 -> MixFilter.HighMidOutgoing
+            10 -> MixFilter.NoiseOut
+            11 -> MixFilter.Custom
             6 -> MixFilter.HighIncoming
             else -> MixFilter.None
         },
         effect = when (settings.optInt("Effect")) {
             1 -> MixEffect.ReverbMid
-            2, 3 -> MixEffect.Reverb
-            4, 5, 10 -> MixEffect.Echo
-            6, 7, 11 -> MixEffect.EchoThreeQuarters
-            8, 9 -> MixEffect.EchoBeat
+            2 -> MixEffect.ReverbCut
+            3 -> MixEffect.Reverb
+            4 -> MixEffect.EchoHalfCut
+            5 -> MixEffect.Echo
+            6 -> MixEffect.EchoThreeQuartersCut
+            7 -> MixEffect.EchoThreeQuarters
+            8 -> MixEffect.EchoBeatCut
+            9 -> MixEffect.EchoBeat
+            10 -> MixEffect.DelayHalfCut
+            11 -> MixEffect.DelayThreeQuartersCut
             else -> MixEffect.None
-        }
+        },
+        advanced = settings.advanced(windows = true),
     )
 }

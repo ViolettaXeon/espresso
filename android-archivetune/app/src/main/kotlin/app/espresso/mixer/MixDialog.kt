@@ -50,7 +50,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         analyzing = false
     }
-    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect)
+    var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
+    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, advanced)
     val leave = {
         library.stopMixPreview()
         close()
@@ -86,7 +87,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
             ) {
                 TransitionTrack(first, firstAnalysis)
                 if (analyzing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                TransitionTimeline(curve, firstAnalysis, secondAnalysis, preview)
+                TransitionTimeline(settings, firstAnalysis, secondAnalysis, preview)
                 FilledTonalButton(
                     enabled = !analyzing,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -96,14 +97,6 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 ) { Text(if (preview == null) "Escuchar transición" else "Detener vista previa") }
                 library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 TransitionTrack(second, secondAnalysis)
-                val beat = firstAnalysis?.bpm
-                if (beat != null) {
-                    EffectSelector("Compases", listOf(1, 2, 4, 8, 16),
-                        listOf(1, 2, 4, 8, 16).minBy { kotlin.math.abs(it * 240f / beat - seconds) },
-                        { "${it} compases" }, preview == null) {
-                        seconds = (it * 240f / beat).roundToInt().coerceIn(1, 60)
-                    }
-                }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, preview == null) { curve = it }
@@ -121,21 +114,69 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 filter = choice.filter
                                 effect = choice.effect
                                 choice.seconds?.let { seconds = it }
+                                advanced = advanced.copy(bars = choice.bars, loopBeats = choice.loop,
+                                    targetBpm = if (choice == TransitionPreset.Auto) 0 else advanced.targetBpm)
                             })
                     }
                 }
+                val available = preview == null
+                Text("Temporización avanzada", style = MaterialTheme.typography.titleMedium)
+                val bars = listOf(0, 1, 2, 4, 8, 16)
+                EffectSelector("Compases", bars, advanced.bars,
+                    { if (it == 0) "Duración manual" else "$it compases" }, available) {
+                    advanced = advanced.copy(bars = it)
+                }
+                if (advanced.bars > 0) {
+                    val tempo = advanced.bpmA.takeIf { it > 0 } ?: firstAnalysis?.bpm
+                    Text(
+                        if (tempo != null) "Duración calculada con $tempo BPM"
+                        else "Duración estimada con 120 BPM",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                AdvancedNumber("Límite de solapamiento (s)", advanced.overlapLimit.takeIf { it > 0f }, available, 0f..120f) {
+                    advanced = advanced.copy(overlapLimit = it ?: 0f)
+                }
+                AdvancedNumber("BPM de salida", advanced.bpmA.takeIf { it > 0 }?.toFloat(), available, 40f..240f) {
+                    advanced = advanced.copy(bpmA = it?.roundToInt() ?: 0)
+                }
+                AdvancedNumber("BPM de entrada", advanced.bpmB.takeIf { it > 0 }?.toFloat(), available, 40f..240f) {
+                    advanced = advanced.copy(bpmB = it?.roundToInt() ?: 0)
+                }
+                AdvancedNumber("BPM objetivo", advanced.targetBpm.takeIf { it > 0 }?.toFloat(), available, 40f..179f) {
+                    advanced = advanced.copy(targetBpm = it?.roundToInt() ?: 0)
+                }
+                EffectSelector("Bucle de salida", bars, advanced.loopBeats,
+                    { if (it == 0) "Sin bucle" else "$it pulsos" }, available) {
+                    advanced = advanced.copy(loopBeats = it)
+                }
+                AdvancedNumber("Inicio absoluto A (s)", advanced.startA, available, 0f..86_400f) {
+                    advanced = advanced.copy(startA = it)
+                }
+                AdvancedNumber("Inicio absoluto B (s)", advanced.startB, available, 0f..86_400f) {
+                    advanced = advanced.copy(startB = it)
+                }
+                if (curve == MixCurve.Custom) EnvelopeControls("Volumen", advanced.volume, available) {
+                    advanced = advanced.copy(volume = it)
+                }
+                if (eq == MixEq.Custom) EnvelopeControls("Ecualización", advanced.eq, available) {
+                    advanced = advanced.copy(eq = it)
+                }
+                if (filter == MixFilter.Custom) EnvelopeControls("Filtro", advanced.filter, available) {
+                    advanced = advanced.copy(filter = it)
+                }
                 Text("Duración · $seconds s")
                 Slider(seconds.toFloat(), { seconds = it.roundToInt() }, valueRange = 1f..60f, steps = 58,
-                    enabled = preview == null)
+                    enabled = available && advanced.bars == 0)
                 Text("Salida · $outgoing s antes del final")
                 Slider(outgoing.toFloat(), { outgoing = it.roundToInt() }, valueRange = 0f..60f, steps = 59,
-                    enabled = preview == null)
+                    enabled = available && advanced.startA == null)
                 Text("Entrada · $incoming s desde el inicio")
                 Slider(incoming.toFloat(), { incoming = it.roundToInt() }, valueRange = 0f..60f, steps = 59,
-                    enabled = preview == null)
+                    enabled = available && advanced.startB == null)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Switch(checked = syncTempo, onCheckedChange = { syncTempo = it },
-                        enabled = preview == null && firstAnalysis?.bpm != null && secondAnalysis?.bpm != null)
+                        enabled = available)
                     Text("Sincronizar tempo")
                 }
             }
@@ -160,10 +201,14 @@ private enum class TransitionPreset(
     val filter: MixFilter = MixFilter.None,
     val effect: MixEffect = MixEffect.None,
     val seconds: Int? = null,
+    val bars: Int = 0,
+    val loop: Int = 0,
 ) {
-    Auto("Auto", MixCurve.Smooth),
+    Auto("Auto", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowIncoming, bars = 8),
+    Custom("Personalizado", MixCurve.Custom, MixEq.Custom, MixFilter.Custom),
     Fade("Fundido", MixCurve.Smooth, MixEq.BassSwap),
     Crescendo("Crescendo", MixCurve.Overlap, MixEq.BassEnd, MixFilter.Split),
+    Fusion("Fusión", MixCurve.Overlap, MixEq.ThreeBands),
     BassWave("Onda de graves", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowBoth),
     Gradual("Gradual", MixCurve.FadeInOut, MixEq.BassSwap, MixFilter.HighBoth),
     Cut("Corte", MixCurve.Cut),
@@ -171,11 +216,17 @@ private enum class TransitionPreset(
     Impact("Impacto", MixCurve.CutFadeIn, MixEq.BassEnd, MixFilter.HighMidOutgoing, MixEffect.Reverb),
     WarmEcho("Eco cálido", MixCurve.Smooth, MixEq.BassSwap, effect = MixEffect.ReverbMid),
     ShortLowPass("Paso bajo corto", MixCurve.Smooth, MixEq.BassSwap, MixFilter.LowBoth, seconds = 5),
-    ShortSplit("Filtro dividido corto", MixCurve.Smooth, MixEq.BassSwap, MixFilter.Split, seconds = 5);
+    NoTransition("Sin transición", MixCurve.None),
+    StartBass("Graves al inicio", MixCurve.Overlap, MixEq.BassStart, bars = 8),
+    OverlapHighPass("Superposición paso alto", MixCurve.Overlap, MixEq.BassSwap, MixFilter.HighBoth, bars = 4),
+    ShortSplit("Filtro dividido corto", MixCurve.Smooth, MixEq.BassSwap, MixFilter.Split, seconds = 5),
+    LoopEcho("Bucle con eco", MixCurve.Overlap, MixEq.ThreeBands, MixFilter.HighIncoming, MixEffect.Echo, bars = 4, loop = 4),
+    LoopReverb("Bucle con reverberación", MixCurve.Smooth, MixEq.BassSwap, MixFilter.Split, MixEffect.Reverb, bars = 2, loop = 1);
 
     fun matches(settings: MixSettings): Boolean =
         curve == settings.curve && eq == settings.eq && filter == settings.filter &&
-            effect == settings.effect && (seconds == null || seconds == settings.seconds)
+            effect == settings.effect && (seconds == null || seconds == settings.seconds) &&
+            bars == settings.advanced.bars && loop == settings.advanced.loopBeats
 }
 
 @Composable
@@ -202,7 +253,7 @@ private fun TransitionTrack(track: Track, analysis: AudioAnalysis?) {
 }
 
 @Composable
-private fun TransitionTimeline(curve: MixCurve, first: AudioAnalysis?, second: AudioAnalysis?, progress: Float?) {
+private fun TransitionTimeline(settings: MixSettings, first: AudioAnalysis?, second: AudioAnalysis?, progress: Float?) {
     val scheme = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerHigh) {
         Canvas(Modifier.fillMaxWidth().height(184.dp).padding(12.dp)) {
@@ -223,7 +274,7 @@ private fun TransitionTimeline(curve: MixCurve, first: AudioAnalysis?, second: A
                 val path = Path()
                 for (step in 0..100) {
                     val fraction = step / 100f
-                    val (outgoing, incoming) = curve.gains(fraction)
+                    val (outgoing, incoming) = settings.gains(fraction)
                     val gain = if (lane == 0) outgoing else incoming
                     val y = laneHeight * (lane + .95f - gain * .9f)
                     if (step == 0) path.moveTo(0f, y) else path.lineTo(size.width * fraction, y)
@@ -234,6 +285,47 @@ private fun TransitionTimeline(curve: MixCurve, first: AudioAnalysis?, second: A
                 val x = size.width * it.coerceIn(0f, 1f)
                 drawLine(scheme.onSurface, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
             }
+        }
+    }
+}
+
+@Composable
+private fun AdvancedNumber(label: String, value: Float?, enabled: Boolean, range: ClosedFloatingPointRange<Float>,
+    onValue: (Float?) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf(value?.toString().orEmpty()) }
+    val parsed = draft.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in range }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { text ->
+            draft = text
+            if (text.isBlank()) onValue(null)
+            else text.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in range }?.let(onValue)
+        },
+        label = { Text(label) },
+        supportingText = { Text(if (draft.isNotBlank() && parsed == null) "Valor fuera de rango" else "Vacío para automático") },
+        isError = draft.isNotBlank() && parsed == null,
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun EnvelopeControls(label: String, curves: MixEnvelopes, enabled: Boolean, update: (MixEnvelopes) -> Unit) {
+    Text("$label · curva personalizada", style = MaterialTheme.typography.titleSmall)
+    listOf("Salida" to curves.outgoing, "Entrada" to curves.incoming).forEachIndexed { index, (track, envelope) ->
+        Text(track)
+        listOf("Inicio" to envelope.start, "Centro" to envelope.middle, "Final" to envelope.end).forEachIndexed { point, (name, value) ->
+            Text("$name · ${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            Slider(value, { amount ->
+                val changed = when (point) {
+                    0 -> envelope.copy(start = amount)
+                    1 -> envelope.copy(middle = amount)
+                    else -> envelope.copy(end = amount)
+                }
+                update(if (index == 0) curves.copy(outgoing = changed) else curves.copy(incoming = changed))
+            }, enabled = enabled)
         }
     }
 }

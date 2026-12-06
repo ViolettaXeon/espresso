@@ -15,11 +15,12 @@ import kotlin.math.sin
 
 internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
     MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
-    MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
+    MixCurve.Overlap -> 1f to 1f
+    MixCurve.Custom -> MixEnvelopes.Crossfade.outgoing.at(fraction) to MixEnvelopes.Crossfade.incoming.at(fraction)
     MixCurve.FadeInOut -> minOf(1f, (1 - fraction) * 2) to minOf(1f, fraction * 2)
     MixCurve.CutFadeOut -> minOf(1f, (1 - fraction) * 2) to if (fraction >= .5f) 1f else 0f
     MixCurve.CutFadeIn -> (if (fraction < .98f) 1f else 0f) to minOf(1f, fraction * 2)
-    MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
+    MixCurve.Cut, MixCurve.None -> if (fraction < .5f) 1f to 0f else 0f to 1f
 }
 
 @OptIn(UnstableApi::class)
@@ -72,6 +73,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
         settingsFor: (Int, Int) -> MixSettings,
         speedFor: (Int, Int, MixSettings) -> Float,
         bpmFor: (Int) -> Int?,
+        outgoingSpeedFor: (Int, MixSettings) -> Float,
         repeat: () -> Boolean,
         changed: () -> Unit,
         failed: () -> Unit
@@ -94,8 +96,8 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
                 preparedIndex = upcoming
                 val settings = settingsFor(index, upcoming)
                 next.volume = 0f
-                processor(next).treatment = settings.treatment(0f, incoming = true, bpmFor(index))
-                next.setMediaItem(items[upcoming].toMixMediaItem(), settings.incomingOffset * 1000L)
+                processor(next).treatment = settings.treatment(0f, incoming = true, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
+                next.setMediaItem(items[upcoming].toMixMediaItem(), settings.incomingStartMs())
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
             }
@@ -111,21 +113,25 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
                 val speed = speedFor(index, upcoming, settings)
                 if (fadeStart == null && next.playbackParameters.speed != speed) next.setPlaybackSpeed(speed)
                 if (fadeStart != null && !next.playWhenReady) next.play()
-                val end = active.duration - settings.outgoingOffset * 1000L
+                val requested = settings.durationMs(settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
+                val outgoingSpeed = outgoingSpeedFor(index, settings)
+                val end = settings.outgoingEndMs(active.duration, requested, outgoingSpeed)
                 val available = ((next.duration - next.currentPosition) / next.playbackParameters.speed).toLong()
-                val length = minOf(settings.seconds * 1000L, end, available)
+                val length = minOf(requested, (end / outgoingSpeed).toLong(), available)
+                val sourceLength = (length * outgoingSpeed).toLong()
                 val position = active.currentPosition
                 if (fadeStart == null && active.duration > 0 && next.duration > 0 && length >= 500 &&
-                    position >= end - length && position < end) {
+                    position >= end - sourceLength && position < end) {
+                    active.setPlaybackSpeed(outgoingSpeed)
                     fadeStart = position
                     fadeDuration = (end - position).coerceAtLeast(1)
                     next.play()
                 }
                 fadeStart?.let { start ->
                     val fraction = ((position - start).toFloat() / fadeDuration).coerceIn(0f, 1f)
-                    val (outgoing, incoming) = settings.curve.gains(fraction)
-                    processor(active).treatment = settings.treatment(fraction, incoming = false, bpmFor(index))
-                    processor(next).treatment = settings.treatment(fraction, incoming = true, bpmFor(index))
+                    val (outgoing, incoming) = settings.gains(fraction)
+                    processor(active).treatment = settings.treatment(fraction, incoming = false, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
+                    processor(next).treatment = settings.treatment(fraction, incoming = true, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
                     active.volume = outgoing
                     next.volume = incoming
                     if (fraction >= 1f) handOff(upcoming, changed)

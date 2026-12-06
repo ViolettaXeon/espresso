@@ -280,9 +280,16 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             previewProgress = 0f
             previewError = null
             try {
-                val speed = if (settings.syncTempo)
-                    TempoAnalysis.matchingSpeed(analyzed[first.uri]?.bpm, analyzed[second.uri]?.bpm) else 1f
-                MixPreview(context, playbackSource).use { preview -> preview.play(first, second, settings, speed, analyzed[first.uri]?.bpm) { previewProgress = it } }
+                val outgoingBpm = settings.advanced.bpmA.takeIf { it > 0 } ?: analyzed[first.uri]?.bpm
+                val incomingBpm = settings.advanced.bpmB.takeIf { it > 0 } ?: analyzed[second.uri]?.bpm
+                val speed = if (settings.syncTempo) TempoAnalysis.matchingSpeed(
+                    settings.advanced.targetBpm.takeIf { it > 0 } ?: outgoingBpm, incomingBpm,
+                ) else 1f
+                val outgoingSpeed = if (settings.syncTempo && settings.advanced.targetBpm > 0)
+                    TempoAnalysis.matchingSpeed(settings.advanced.targetBpm, outgoingBpm) else 1f
+                MixPreview(context, playbackSource).use { preview ->
+                    preview.play(first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
+                }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -401,10 +408,17 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 mix.run(
                     settingsFor = { from, to -> settings[entries[from].uri to entries[to].uri] ?: MixSettings() },
                     speedFor = { from, to, config ->
-                        if (config.syncTempo) TempoAnalysis.matchingSpeed(analyzed[entries[from].uri]?.bpm,
-                            analyzed[entries[to].uri]?.bpm) else 1f
+                        if (config.syncTempo) TempoAnalysis.matchingSpeed(
+                            config.advanced.targetBpm.takeIf { it > 0 } ?: config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[from].uri]?.bpm,
+                            config.advanced.bpmB.takeIf { it > 0 } ?: analyzed[entries[to].uri]?.bpm,
+                        ) else 1f
                     },
                     bpmFor = { index -> analyzed[entries[index].uri]?.bpm },
+                    outgoingSpeedFor = { index, config ->
+                        if (config.syncTempo && config.advanced.targetBpm > 0)
+                            TempoAnalysis.matchingSpeed(config.advanced.targetBpm,
+                                config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[index].uri]?.bpm) else 1f
+                    },
                     repeat = { repeat },
                     changed = { showMixPlayer(mix) },
                     failed = { message = "No se pudo reproducir una pista de la mezcla." }

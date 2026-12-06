@@ -14,7 +14,7 @@ import kotlinx.coroutines.withTimeout
 enum class MixCurve(val label: String) {
     Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central"),
     FadeInOut("Fundido de entrada y salida"), CutFadeOut("Corte con salida gradual"),
-    CutFadeIn("Corte con entrada gradual")
+    CutFadeIn("Corte con entrada gradual"), Custom("Personalizado"), None("Sin transición")
 }
 
 data class MixSettings(
@@ -25,7 +25,8 @@ data class MixSettings(
     val syncTempo: Boolean = true,
     val eq: MixEq = MixEq.None,
     val filter: MixFilter = MixFilter.None,
-    val effect: MixEffect = MixEffect.None
+    val effect: MixEffect = MixEffect.None,
+    val advanced: AdvancedTransition = AdvancedTransition(),
 )
 
 @OptIn(UnstableApi::class)
@@ -43,7 +44,7 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
         setHandleAudioBecomingNoisy(true)
     }
 
-    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, progress: (Float) -> Unit) {
+    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, outgoingSpeed: Float = 1f, progress: (Float) -> Unit) {
         try {
             outgoingProcessor.treatment = settings.treatment(0f, incoming = false, bpm)
             incomingProcessor.treatment = settings.treatment(0f, incoming = true, bpm)
@@ -55,11 +56,14 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
             incoming.prepare()
             awaitReady()
 
-            val end = outgoing.duration - settings.outgoingOffset * 1000L
-            val start = settings.incomingOffset * 1000L
-            val overlap = minOf(settings.seconds * 1000L, end, ((incoming.duration - start) / incomingSpeed).toLong())
+            val requested = settings.durationMs(bpm).coerceAtLeast(500)
+            val end = settings.outgoingEndMs(outgoing.duration, requested, outgoingSpeed)
+            val start = settings.incomingStartMs()
+            val overlap = minOf(requested, (end / outgoingSpeed).toLong(), ((incoming.duration - start) / incomingSpeed).toLong())
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
-            outgoing.seekTo(end - overlap)
+            val sourceStart = end - (overlap * outgoingSpeed).toLong()
+            outgoing.seekTo(sourceStart)
+            outgoing.setPlaybackSpeed(outgoingSpeed)
             incoming.seekTo(start)
             incoming.setPlaybackSpeed(incomingSpeed)
             awaitReady()
@@ -79,9 +83,9 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
                     outgoing.playerError?.let { throw it }
                     incoming.playerError?.let { throw it }
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
-                    elapsed = (outgoing.currentPosition - (end - overlap)).coerceIn(0, overlap)
+                    elapsed = ((outgoing.currentPosition - sourceStart) / outgoingSpeed).toLong().coerceIn(0L, overlap)
                     val fraction = elapsed.toFloat() / overlap
-                    val (a, b) = settings.curve.gains(fraction)
+                    val (a, b) = settings.gains(fraction)
                     outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm)
                     incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm)
                     outgoing.volume = a
