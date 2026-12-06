@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -109,8 +108,6 @@ import moe.rukamori.archivetune.viewmodels.LibraryRefreshState
 import moe.rukamori.archivetune.viewmodels.LibraryTopMixEmptyReason
 import moe.rukamori.archivetune.viewmodels.LibraryTopMixUiModel
 import moe.rukamori.archivetune.viewmodels.LibraryTopMixesUiState
-import moe.rukamori.archivetune.viewmodels.MostPlayedAlbumUiModel
-import moe.rukamori.archivetune.viewmodels.MostPlayedAlbumUiState
 
 private const val LibraryMixRowLimit = 12
 
@@ -138,7 +135,6 @@ fun LibraryMixScreen(
     val isPlaying by playerConnection.isPlaying.collectAsState()
 
     val likedSongsCount by database.likedSongsCount().collectAsState(initial = 0)
-    val topSize by viewModel.topValue.collectAsStateWithLifecycle(initialValue = "50")
 
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
@@ -146,7 +142,6 @@ fun LibraryMixScreen(
     val refreshState by viewModel.refreshState.collectAsStateWithLifecycle()
     val refreshLibrary = remember(viewModel) { { viewModel.syncAllLibrary() } }
     val onRefreshErrorShown = remember(viewModel) { { viewModel.onRefreshErrorShown() } }
-    val mostPlayedAlbumUiState by viewModel.mostPlayedAlbumUiState.collectAsStateWithLifecycle()
     val topMixesUiState by viewModel.topMixesUiState.collectAsStateWithLifecycle()
     val spotifyPlaylists by spotifyLibraryViewModel.playlists.collectAsStateWithLifecycle()
     val (showSpotifyPlaylists) = rememberPreference(ShowSpotifyPlaylistsKey, false)
@@ -230,35 +225,59 @@ fun LibraryMixScreen(
                 item(key = "quick_access", contentType = "quick_access") {
                     LibraryQuickAccessBento(
                         likedSongsCount = likedSongsCount,
-                        topSize = topSize,
                         onOpenLiked = { navController.navigate("auto_playlist/liked") },
                         onOpenDownloaded = { navController.navigate("auto_playlist/downloaded") },
                         onOpenCached = { navController.navigate("cache_playlist/cached") },
                         onOpenLocal = { navController.navigate("local_songs") },
-                        onOpenTop = { navController.navigate("top_playlist/$topSize") },
                         modifier = Modifier.padding(horizontal = LibraryContentHorizontalPadding),
                     )
                 }
 
-                val mostPlayedState = mostPlayedAlbumUiState
-                if (mostPlayedState is MostPlayedAlbumUiState.Success) {
-                    item(key = "most_played_album", contentType = "spotlight") {
-                        val album = mostPlayedState.album
-                        MostPlayedAlbumSpotlight(
-                            album = album,
-                            onOpenAlbum = { navController.navigateToAlbum(album.id) },
-                            onPlay = {
-                                playerConnection.playQueue(
-                                    ListQueue(title = album.title, items = album.tracks.map { it.toMediaItem() }),
-                                )
-                            },
-                            onShuffle = {
-                                playerConnection.playQueue(
-                                    ListQueue(title = album.title, items = album.tracks.shuffled().map { it.toMediaItem() }),
-                                )
-                            },
-                            modifier = Modifier.padding(horizontal = LibraryContentHorizontalPadding),
-                        )
+                val playlistCount = visiblePlaylists.size + visibleSpotifyPlaylists.size
+                if (playlistCount > 0 || filterContent != null) {
+                    item(key = "your_playlists", contentType = "playlist_heading") {
+                        LibraryMixSection(
+                            title = stringResource(R.string.your_playlists),
+                            subtitle = pluralStringResource(R.plurals.n_playlist, playlistCount, playlistCount),
+                            onSeeAll = { onTabSelected(LibraryFilter.PLAYLISTS) },
+                        ) { filterContent?.invoke() }
+                    }
+                    items(
+                        count = (playlistCount + 2) / 3,
+                        key = { row -> "library_playlist_row_$row" },
+                        contentType = { "playlist_grid_row" },
+                    ) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = LibraryContentHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            repeat(3) { column ->
+                                val index = row * 3 + column
+                                Box(Modifier.weight(1f)) {
+                                    val playlist = visiblePlaylists.getOrNull(index)
+                                    if (playlist != null) {
+                                        val songCount = playlist.displaySongCount()
+                                        LibraryMixArtworkCard(
+                                            title = playlist.playlist.name,
+                                            subtitle = pluralStringResource(R.plurals.n_song, songCount, songCount),
+                                            artworkUrls = playlist.thumbnails,
+                                            fallbackIconRes = R.drawable.queue_music,
+                                            onClick = { openPlaylist(navController, playlist) },
+                                            onPlay = { playPlaylist(playlist) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    } else {
+                                        visibleSpotifyPlaylists.getOrNull(index - visiblePlaylists.size)?.let { spotify ->
+                                            SpotifyPlaylistTile(
+                                                playlist = spotify,
+                                                onClick = { navController.navigate("spotify_playlist/${spotify.id}") },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -276,57 +295,6 @@ fun LibraryMixScreen(
                     )
                 }
 
-                }
-
-                if (visiblePlaylists.isNotEmpty() || visibleSpotifyPlaylists.isNotEmpty() || filterContent != null) {
-                    item(key = "your_playlists", contentType = "media_row") {
-                        val playlistCount = visiblePlaylists.size + visibleSpotifyPlaylists.size
-                        LibraryMixSection(
-                            title = stringResource(R.string.your_playlists),
-                            subtitle = pluralStringResource(R.plurals.n_playlist, playlistCount, playlistCount),
-                            onSeeAll = { onTabSelected(LibraryFilter.PLAYLISTS) },
-                        ) {
-                            filterContent?.invoke()
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = LibraryContentHorizontalPadding),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                            ) {
-                                items(
-                                    items = visiblePlaylists.take(LibraryMixRowLimit),
-                                    key = { playlist -> "playlist_${playlist.id}" },
-                                    contentType = { "library_playlist" },
-                                ) { playlist ->
-                                    val songCount = playlist.displaySongCount()
-                                    LibraryMixArtworkCard(
-                                        title = playlist.playlist.name,
-                                        subtitle = pluralStringResource(R.plurals.n_song, songCount, songCount),
-                                        artworkUrls = playlist.thumbnails,
-                                        fallbackIconRes = R.drawable.queue_music,
-                                        onClick = { openPlaylist(navController, playlist) },
-                                        onPlay = { playPlaylist(playlist) },
-                                        modifier =
-                                            Modifier.animateItem(
-                                                fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                            ),
-                                    )
-                                }
-                                items(
-                                    items = visibleSpotifyPlaylists.take(LibraryMixRowLimit),
-                                    key = { playlist -> "spotify_playlist_${playlist.id}" },
-                                    contentType = { "library_spotify_playlist" },
-                                ) { playlist ->
-                                    SpotifyPlaylistTile(
-                                        playlist = playlist,
-                                        onClick = { navController.navigate("spotify_playlist/${playlist.id}") },
-                                        modifier = Modifier.width(148.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
 
                 if (albums.isNotEmpty()) {
@@ -427,12 +395,10 @@ private fun LibraryMixSection(
 @Composable
 private fun LibraryQuickAccessBento(
     likedSongsCount: Int,
-    topSize: String,
     onOpenLiked: () -> Unit,
     onOpenDownloaded: () -> Unit,
     onOpenCached: () -> Unit,
     onOpenLocal: () -> Unit,
-    onOpenTop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val heartShape = MaterialShapes.Heart.toShape()
@@ -488,14 +454,7 @@ private fun LibraryQuickAccessBento(
                 onClick = onOpenLocal,
                 modifier = Modifier.weight(1f),
             )
-            QuickAccessTile(
-                title = "${stringResource(R.string.my_top)} $topSize",
-                subtitle = stringResource(R.string.all_time),
-                iconRes = R.drawable.trending_up,
-                accent = MaterialTheme.colorScheme.tertiary,
-                onClick = onOpenTop,
-                modifier = Modifier.weight(1f),
-            )
+
         }
     }
 }
@@ -624,110 +583,6 @@ private fun QuickAccessTile(
 }
 
 @Composable
-private fun MostPlayedAlbumSpotlight(
-    album: MostPlayedAlbumUiModel,
-    onOpenAlbum: () -> Unit,
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val containerColor =
-        rememberArtworkCardColor(
-            thumbnailUrl = album.thumbnailUrl,
-            fallbackColor = MaterialTheme.colorScheme.surfaceContainer,
-        )
-    Surface(
-        onClick = onOpenAlbum,
-        shape = MaterialTheme.shapes.extraLarge,
-        color = containerColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ItemThumbnail(
-                thumbnailUrl = album.thumbnailUrl,
-                isActive = false,
-                isPlaying = false,
-                shape = MaterialTheme.shapes.large,
-                contentScale = ContentScale.Crop,
-                showPlaceholder = true,
-                placeholderIconRes = R.drawable.album,
-                modifier = Modifier.size(112.dp),
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.star),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.most_played_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = album.title,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.n_song, album.trackCount, album.trackCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = onPlay,
-                        enabled = album.tracks.isNotEmpty(),
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.play),
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
-                        )
-                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(text = stringResource(R.string.play_all), maxLines = 1)
-                    }
-                    FilledTonalIconButton(
-                        onClick = onShuffle,
-                        enabled = album.tracks.isNotEmpty(),
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.shuffle),
-                            contentDescription = stringResource(R.string.shuffle),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun RecentSongCard(
     title: String,
     subtitle: String,
@@ -789,14 +644,13 @@ private fun LibraryMixArtworkCard(
     @DrawableRes fallbackIconRes: Int,
     onClick: () -> Unit,
     onPlay: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.width(148.dp),
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scale by rememberLibraryPressScale(interactionSource)
     Column(
         modifier =
             modifier
-                .width(148.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
