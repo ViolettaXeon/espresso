@@ -29,9 +29,17 @@ data class AdvancedTransition(
     val bpmB: Int = 0,
 ) : Serializable
 
+internal fun outgoingSpeedFor(settings: MixSettings, bpm: Int?): Float =
+    if (settings.syncTempo && settings.advanced.targetBpm > 0) {
+        TempoAnalysis.matchingSpeed(settings.advanced.targetBpm, bpm)
+    } else 1f
+
+internal fun MixSettings.mixTempo(bpm: Int?): Float =
+    (bpm ?: advanced.targetBpm.takeIf { it > 0 } ?: 120).coerceIn(40, 240) * outgoingSpeedFor(this, bpm)
+
 internal fun MixSettings.durationMs(bpm: Int?): Long {
     if (curve == MixCurve.None) return 0L
-    val duration = if (advanced.bars > 0) advanced.bars * 240_000L / (bpm ?: 120) else seconds * 1000L
+    val duration = if (advanced.bars > 0) (advanced.bars * 240_000f / mixTempo(bpm)).toLong() else seconds * 1000L
     return if (advanced.overlapLimit > 0f) minOf(duration, (advanced.overlapLimit * 1000).toLong()) else duration
 }
 
@@ -58,6 +66,22 @@ internal fun MixSettings.playbackOverlapMs(
     return minOf(requested, outgoingAvailable, (incomingAvailable / incomingSpeed).toLong()).coerceAtLeast(0)
 }
 
-internal fun MixSettings.gains(x: Float): Pair<Float, Float> =
-    if (curve == MixCurve.Custom) advanced.volume.outgoing.at(x) to advanced.volume.incoming.at(x)
-    else curve.gains(x)
+internal fun MixSettings.gains(x: Float, bpm: Int?, overlapMs: Long = durationMs(bpm)): Pair<Float, Float> {
+    return when (curve) {
+        MixCurve.Custom -> advanced.volume.outgoing.at(x) to advanced.volume.incoming.at(x)
+        MixCurve.BarFade, MixCurve.BarOverlap -> {
+            val oneBar = (240_000f / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1f)
+            val cut = 1f - oneBar
+            val outgoing = if (x < cut || x == 0f) 1f else 0f
+            val incoming = if (curve == MixCurve.BarOverlap) 1f else (x / oneBar).coerceAtMost(1f)
+            outgoing to incoming
+        }
+        else -> curve.gains(x)
+    }
+}
+
+internal fun MixSettings.playbackGains(x: Float, bpm: Int?, overlapMs: Long = durationMs(bpm)): Pair<Float, Float> {
+    val (outgoing, incoming) = gains(x, bpm, overlapMs)
+    val headroom = maxOf(1f, outgoing + incoming)
+    return outgoing / headroom to incoming / headroom
+}

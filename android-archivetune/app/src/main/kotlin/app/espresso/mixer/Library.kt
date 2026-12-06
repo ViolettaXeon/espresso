@@ -344,8 +344,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 val speed = if (settings.syncTempo) TempoAnalysis.matchingSpeed(
                     settings.advanced.targetBpm.takeIf { it > 0 } ?: outgoingBpm, incomingBpm,
                 ) else 1f
-                val outgoingSpeed = if (settings.syncTempo && settings.advanced.targetBpm > 0)
-                    TempoAnalysis.matchingSpeed(settings.advanced.targetBpm, outgoingBpm) else 1f
+                val outgoingSpeed = outgoingSpeedFor(settings, outgoingBpm)
                 try {
                     MixPreview(context, mixMediaSource).use { preview ->
                         preview.play(first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
@@ -503,9 +502,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     },
                     bpmFor = { index -> analyzed[entries[index].uri]?.bpm },
                     outgoingSpeedFor = { index, config ->
-                        if (config.syncTempo && config.advanced.targetBpm > 0)
-                            TempoAnalysis.matchingSpeed(config.advanced.targetBpm,
-                                config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[index].uri]?.bpm) else 1f
+                        outgoingSpeedFor(config, config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[index].uri]?.bpm)
                     },
                     repeat = { repeat },
                     changed = { showMixPlayer(mix) },

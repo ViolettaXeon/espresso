@@ -11,15 +11,19 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import kotlin.math.cos
-import kotlin.math.sin
 
 internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
-    MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
-    MixCurve.Overlap -> 1f to 1f
+    MixCurve.Smooth -> {
+        val incoming = ((1 - cos(fraction * Math.PI)) / 2).toFloat()
+        (1f - incoming) to incoming
+    }
+    MixCurve.Linear -> (1f - fraction) to fraction
+    MixCurve.Overlap, MixCurve.BarOverlap -> (if (fraction < 1f) 1f else 0f) to 1f
     MixCurve.Custom -> MixEnvelopes.Crossfade.outgoing.at(fraction) to MixEnvelopes.Crossfade.incoming.at(fraction)
     MixCurve.FadeInOut -> minOf(1f, (1 - fraction) * 2) to minOf(1f, fraction * 2)
-    MixCurve.CutFadeOut -> minOf(1f, (1 - fraction) * 2) to if (fraction >= .5f) 1f else 0f
-    MixCurve.CutFadeIn -> (if (fraction < .98f) 1f else 0f) to minOf(1f, fraction * 2)
+    MixCurve.CutFadeOut -> minOf(1f, (1 - fraction) * 2) to 1f
+    MixCurve.CutFadeIn, MixCurve.BarFade -> (if (fraction < 1f) 1f else 0f) to minOf(1f, fraction * 2)
+    MixCurve.FastExit -> (1f - (fraction - .6f).coerceAtLeast(0f) / .4f).coerceAtLeast(0f) to minOf(1f, fraction * 2)
     MixCurve.Cut, MixCurve.None -> if (fraction < .5f) 1f to 0f else 0f to 1f
 }
 
@@ -96,7 +100,10 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: M
                 preparedIndex = upcoming
                 val settings = settingsFor(index, upcoming)
                 next.volume = 0f
-                processor(next).treatment = settings.treatment(0f, incoming = true, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
+                val bpm = settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index)
+                processor(next).treatment = settings.treatment(
+                    0f, true, bpm, dryGain = settings.playbackGains(0f, bpm).second,
+                )
                 next.setMediaItem(items[upcoming].toMixMediaItem(), settings.incomingStartMs())
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
@@ -130,11 +137,13 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: M
                 }
                 fadeStart?.let { start ->
                     val fraction = ((position - start).toFloat() / fadeDuration).coerceIn(0f, 1f)
-                    val (outgoing, incoming) = settings.gains(fraction)
-                    processor(active).treatment = settings.treatment(fraction, incoming = false, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
-                    processor(next).treatment = settings.treatment(fraction, incoming = true, settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
-                    active.volume = outgoing
-                    next.volume = incoming
+                    val bpm = settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index)
+                    val overlapMs = (fadeDuration / outgoingSpeed).toLong()
+                    val (outgoing, incoming) = settings.playbackGains(fraction, bpm, overlapMs)
+                    processor(active).treatment = settings.treatment(fraction, false, bpm, overlapMs, outgoingSpeed, outgoing)
+                    processor(next).treatment = settings.treatment(fraction, true, bpm, overlapMs, speed, incoming)
+                    active.volume = 1f
+                    next.volume = 1f
                     if (fraction >= 1f) handOff(upcoming, changed)
                 }
             } else if (fadeStart != null && (next.playerError != null ||

@@ -177,11 +177,19 @@ object TempoAnalysis {
         return Bands(peaks, bassPeaks, treblePeaks)
     }
 
-    internal fun fromPlaybackEnvelope(samples: List<Double>, start: Float, duration: Float?): AudioAnalysis {
+    internal fun fromPlaybackEnvelope(
+        samples: List<Double>,
+        start: Float,
+        duration: Float?,
+        bass: List<Double> = emptyList(),
+        treble: List<Double> = emptyList(),
+    ): AudioAnalysis {
         val scale = samples.maxOrNull() ?: 0.0
         return AudioAnalysis(
             bpm = estimateTempo(samples.take(tempoWindowSeconds * envelopeRate)),
             waveform = waveform(samples, scale),
+            bass = waveform(bass, scale),
+            treble = waveform(treble, scale),
             startSeconds = start,
             windowSeconds = samples.size.toFloat() / envelopeRate,
             trackSeconds = duration,

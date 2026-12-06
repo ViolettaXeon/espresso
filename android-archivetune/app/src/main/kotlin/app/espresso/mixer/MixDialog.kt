@@ -66,7 +66,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val tempo = advanced.bpmA.takeIf { it > 0 } ?: detectedTempo
     val incomingTempo = advanced.bpmB.takeIf { it > 0 } ?: detectedIncomingTempo
     val targetTempo = advanced.targetBpm.takeIf { it > 0 }
-    val outgoingSpeed = if (syncTempo && targetTempo != null) TempoAnalysis.matchingSpeed(targetTempo, tempo) else 1f
+    val outgoingSpeed = outgoingSpeedFor(settings, tempo)
     val incomingSpeed = if (syncTempo) TempoAnalysis.matchingSpeed(targetTempo ?: tempo, incomingTempo) else 1f
     val requested = settings.durationMs(tempo).coerceAtLeast(500)
     var firstDuration by remember(first.uri) { mutableFloatStateOf(first.duration.toFloat()) }
@@ -426,17 +426,22 @@ private fun TransitionTimeline(
         incomingOffset = 0,
         advanced = settings.advanced.copy(startA = null, startB = null),
     )
-    val curves = remember(curveSettings, bpm) {
+    val colors = listOf(MixVolumeColor, MixEqColor, MixEqColor.copy(alpha = .63f),
+        MixEqColor.copy(alpha = .38f), MixFilterColor, MixEffectColor)
+    val overlapMs = (outgoingDuration * 1000 / outgoingSpeedFor(settings, bpm)).toLong()
+    val curves = remember(curveSettings, bpm, overlapMs) {
         List(2) { lane ->
-            List(101) { step ->
-                val x = step / 100f
-                val (a, b) = curveSettings.gains(x)
-                val treatment = curveSettings.treatment(x, incoming = lane == 1, bpm = bpm)
+            List(201) { step ->
+                val x = step / 200f
+                val (a, b) = curveSettings.gains(x, bpm, overlapMs)
+                val treatment = curveSettings.treatment(x, incoming = lane == 1, bpm = bpm, overlapMs = overlapMs)
                 listOf(
                     if (lane == 0) a else b,
                     treatment.bassGain,
-                    1f - maxOf(treatment.lowPass, treatment.highPass),
-                    treatment.wet,
+                    treatment.midGain,
+                    treatment.trebleGain,
+                    .5f + .5f * (treatment.highPass - treatment.lowPass + treatment.noise * 10f),
+                    treatment.wet / .65f,
                 )
             }
         }
@@ -476,19 +481,24 @@ private fun TransitionTimeline(
             val laneHeight = size.height / 2
             drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
                 Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
-            val loopSeconds = settings.treatment(0f, incoming = false, bpm).loopMs / 1000f
+            val loopSeconds = settings.treatment(0f, false, bpm,
+                sourceSpeed = outgoingSpeedFor(settings, bpm)).loopMs / 1000f
             val loopWidth = span * (loopSeconds / outgoingDuration).coerceIn(0f, 1f)
             val loopInset = 12.dp.toPx()
             val loopStart = Offset(left, loopInset)
             val loopSize = Size(loopWidth, (laneHeight - 2 * loopInset).coerceAtLeast(0f))
             val loopCorner = CornerRadius(10.dp.toPx())
             if (loopWidth > 0f) {
-                drawRoundRect(MixLoopColor.copy(alpha = .25f), loopStart, loopSize, loopCorner)
+                var x = left
+                while (x < right - .5f) {
+                    drawRoundRect(MixLoopColor.copy(alpha = if (x == left) .25f else .11f),
+                        Offset(x, loopInset), Size(minOf(loopWidth, right - x), loopSize.height), loopCorner)
+                    x += loopWidth
+                }
             }
-            val bars = (settings.advanced.bars.takeIf { it > 0 } ?: 4).coerceAtMost(16)
-            val beats = bars * 4
-            for (index in 0..beats) {
-                val x = left + index * span / beats
+            val visibleBeats = (overlapMs * settings.mixTempo(bpm) / 60_000f).coerceAtLeast(1f)
+            for (index in 0..visibleBeats.toInt()) {
+                val x = left + index * span / visibleBeats
                 val alpha = if (index % 4 == 0) .77f else .28f
                 drawLine(scheme.outlineVariant.copy(alpha = alpha), Offset(x, 8.dp.toPx()),
                     Offset(x, size.height - 8.dp.toPx()))
@@ -501,7 +511,10 @@ private fun TransitionTimeline(
                     val stepWidth = size.width / 320
                     for (sample in 0 until 320) {
                         val x = stepWidth * sample
-                        val position = start + (x - left) / span * durations[lane]
+                        val elapsed = (x - left) / span * durations[lane]
+                        val position = start + if (lane == 0 && loopSeconds > 0f && x in left..right) {
+                            elapsed % loopSeconds
+                        } else elapsed
                         val index = floor((position - analysis.startSeconds) / analysis.windowSeconds * samples.size).toInt()
                         val amplitude = samples.getOrNull(index) ?: continue
                         val halfHeight = amplitude * laneHeight * multiplier
@@ -514,17 +527,20 @@ private fun TransitionTimeline(
                     drawBand(analysis.bass, MixEqColor.copy(alpha = .78f), .40f)
                     drawBand(analysis.treble, scheme.onSurface.copy(alpha = .54f), .30f)
                 }
-                val tones = listOf(MixVolumeColor, MixEqColor, MixFilterColor, MixEffectColor)
-                tones.forEachIndexed curve@{ index, color ->
+                colors.forEachIndexed curve@{ index, color ->
                     val points = curves[lane]
+                    if (index in 2..3 && settings.eq != MixEq.ThreeBands) return@curve
                     if (index != 0 && points.all { it[index] == points.first()[index] }) return@curve
                     val path = Path()
+                    val floor = laneHeight * (lane + .91f)
+                    if (index == 0 && lane == 1) path.moveTo(left, floor)
                     points.forEachIndexed { step, values ->
-                        val y = laneHeight * (lane + .91f - values[index].coerceIn(0f, 1f) * .78f)
-                        val x = left + span * step / 100
-                        if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        val value = values[index].coerceIn(0f, 1f)
+                        val y = floor - value * laneHeight * (if (index == 0 || index == 4) .82f else .42f)
+                        val x = left + span * step / points.lastIndex
+                        if (step == 0 && (index != 0 || lane != 1)) path.moveTo(x, y) else path.lineTo(x, y)
                     }
-                    drawPath(path, color, style = Stroke(width = 1.6.dp.toPx()))
+                    drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
                 }
             }
             if (loopWidth > 0f) {

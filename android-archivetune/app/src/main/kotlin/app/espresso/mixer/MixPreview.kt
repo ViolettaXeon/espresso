@@ -12,9 +12,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
 enum class MixCurve(val label: String) {
-    Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central"),
+    Smooth("Crossfade suave"), Overlap("Superposición"), Cut("Corte central"),
     FadeInOut("Fundido de entrada y salida"), CutFadeOut("Corte con salida gradual"),
-    CutFadeIn("Corte con entrada gradual"), Custom("Personalizado"), None("Sin transición")
+    CutFadeIn("Corte con entrada gradual"), Custom("Personalizado"), None("Sin transición"),
+    Linear("Crossfade"), FastExit("Fade in, salida rápida"),
+    BarFade("Corte con fade in de 1 compás"), BarOverlap("Corte con superposición de 1 compás")
 }
 
 data class MixSettings(
@@ -46,8 +48,9 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
 
     suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, outgoingSpeed: Float = 1f, progress: (Float) -> Unit) {
         try {
-            outgoingProcessor.treatment = settings.treatment(0f, incoming = false, bpm)
-            incomingProcessor.treatment = settings.treatment(0f, incoming = true, bpm)
+            val (startOutgoing, startIncoming) = settings.playbackGains(0f, bpm)
+            outgoingProcessor.treatment = settings.treatment(0f, false, bpm, dryGain = startOutgoing)
+            incomingProcessor.treatment = settings.treatment(0f, true, bpm, dryGain = startIncoming)
             outgoing.volume = 0f
             incoming.volume = 0f
             outgoing.setMediaItem(first.toMixMediaItem())
@@ -72,9 +75,10 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
             if (kotlin.math.abs(outgoing.currentPosition - sourceStart) >= 1_000 ||
                 kotlin.math.abs(incoming.currentPosition - start) >= 1_000) throw MixSeekException()
             var elapsed = 0L
-            val (startOutgoing, startIncoming) = settings.gains(0f)
-            outgoing.volume = startOutgoing
-            incoming.volume = startIncoming
+            outgoingProcessor.treatment = settings.treatment(0f, false, bpm, overlap, outgoingSpeed, startOutgoing)
+            incomingProcessor.treatment = settings.treatment(0f, true, bpm, overlap, incomingSpeed, startIncoming)
+            outgoing.volume = 1f
+            incoming.volume = 1f
             outgoing.play()
             incoming.play()
 
@@ -83,13 +87,19 @@ class MixPreview(context: Context, source: MediaSource.Factory?) : AutoCloseable
                     outgoing.playerError?.let { throw IllegalStateException(formatMixPlaybackError(first, it), it) }
                     incoming.playerError?.let { throw IllegalStateException(formatMixPlaybackError(second, it), it) }
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
+                    if (outgoing.playbackState == Player.STATE_BUFFERING ||
+                        incoming.playbackState == Player.STATE_BUFFERING) {
+                        outgoing.pause()
+                        incoming.pause()
+                        awaitReady(first, second)
+                        outgoing.play()
+                        incoming.play()
+                    }
                     elapsed = ((outgoing.currentPosition - sourceStart) / outgoingSpeed).toLong().coerceIn(0L, overlap)
                     val fraction = elapsed.toFloat() / overlap
-                    val (a, b) = settings.gains(fraction)
-                    outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm)
-                    incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm)
-                    outgoing.volume = a
-                    incoming.volume = b
+                    val (a, b) = settings.playbackGains(fraction, bpm, overlap)
+                    outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm, overlap, outgoingSpeed, a)
+                    incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm, overlap, incomingSpeed, b)
                     progress(fraction)
                     delay(20)
                 }

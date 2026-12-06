@@ -50,9 +50,9 @@ internal suspend fun analyzePlaybackWaveform(
             delay(25)
         }
         val envelope = capture.snapshot()
-        check(envelope.isNotEmpty()) { "WAVE_PCM_EMPTY" }
+        check(envelope.full.isNotEmpty()) { "WAVE_PCM_EMPTY" }
         val duration = player.duration.takeIf { it > 0 }?.div(1000f)
-        return TempoAnalysis.fromPlaybackEnvelope(envelope, startSeconds.toFloat(), duration)
+        return TempoAnalysis.fromPlaybackEnvelope(envelope.full, startSeconds.toFloat(), duration, envelope.bass, envelope.treble)
     } finally {
         player.release()
     }
