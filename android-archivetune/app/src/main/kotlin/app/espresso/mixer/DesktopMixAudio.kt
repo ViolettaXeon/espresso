@@ -2,6 +2,7 @@ package app.espresso.mixer
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Timeline
@@ -112,9 +113,11 @@ internal class DesktopMixAudio(
         MediaItem.Builder().setUri(Uri.fromFile(file)).setMediaId(RENDERED_MIX_MEDIA_ID).build(),
     )
 
-    private suspend fun capture(track: Track, start: Long, end: Long): MixPcm = withTimeout(30_000) {
+    private suspend fun capture(track: Track, start: Long, end: Long): MixPcm = withTimeout(35_000 + end - start) {
         val capture = StereoCapture(start, end)
-        val player = ExoPlayer.Builder(context, pcmCaptureRenderers(context, capture::add)).build()
+        val player = ExoPlayer.Builder(context, pcmCaptureRenderers(context, capture::add))
+            .setLoadControl(pcmCaptureLoadControl())
+            .build()
         try {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
@@ -124,6 +127,8 @@ internal class DesktopMixAudio(
             val timelineWindow = Timeline.Window()
             while (!capture.complete && player.playbackState != Player.STATE_ENDED) {
                 player.playerError?.let { throw it }
+                val duration = player.duration
+                if (duration > start && end >= duration && capture.reachedTrackEnd(duration)) break
                 val timeline = player.currentTimeline
                 if (start > 0 && !timeline.isEmpty && !timeline.getWindow(0, timelineWindow).isPlaceholder &&
                     !player.isCurrentMediaItemSeekable) throw MixSeekException()
@@ -167,6 +172,7 @@ private class StereoCapture(private val startMs: Long, private val endMs: Long) 
     private var endNative = 0L
     private var filled = 0
     private var writtenFrom = Int.MAX_VALUE
+    private var lastFrameTimeMs = 0L
     private var samples = FloatArray(0)
     @Volatile var complete = false
         private set
@@ -187,7 +193,8 @@ private class StereoCapture(private val startMs: Long, private val endMs: Long) 
         val start = (presentationUs * rate / 1_000_000.0).roundToLong()
         val skip = (firstNative - start).coerceIn(0L, frames.toLong()).toInt()
         pcm.position(pcm.position() + skip * bytes)
-        var frame = start + skip
+        val first = start + skip
+        var frame = first
         while (pcm.remaining() >= bytes && frame < endNative) {
             val index = (frame++ - firstNative).toInt()
             val left = if (floatPcm) pcm.float else pcm.short / 32768f
@@ -195,10 +202,23 @@ private class StereoCapture(private val startMs: Long, private val endMs: Long) 
             pcm.position(pcm.position() + (channels - 2).coerceAtLeast(0) * bytes / channels)
             samples[index * 2] = left
             samples[index * 2 + 1] = right
-            writtenFrom = minOf(writtenFrom, index)
-            filled = maxOf(filled, index + 1)
+        }
+        if (frame > first) {
+            writtenFrom = minOf(writtenFrom, (first - firstNative).toInt())
+            filled = maxOf(filled, (frame - firstNative).toInt())
+            lastFrameTimeMs = SystemClock.elapsedRealtime()
         }
         complete = frame >= endNative
+    }
+
+    // An end-of-file request includes decoder lookahead. Stop once the actual track
+    // ends, including sources whose last PCM buffer arrives before the reported EOS.
+    @Synchronized
+    fun reachedTrackEnd(durationMs: Long): Boolean {
+        if (filled == 0) return false
+        val capturedEndMs = (firstNative + filled) * 1000 / rate
+        return capturedEndMs >= durationMs ||
+            capturedEndMs >= durationMs - 25 && SystemClock.elapsedRealtime() - lastFrameTimeMs > 250
     }
 
     @Synchronized
@@ -234,11 +254,17 @@ private fun writeWave(file: File, samples: FloatArray, checkActive: () -> Unit) 
     header.putInt(MIX_SAMPLE_RATE * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(size)
     file.outputStream().buffered().use { output ->
         output.write(header.array())
-        for (index in samples.indices) {
-            if (index and 8191 == 0) checkActive()
-            val value = (samples[index] * 32768).roundToInt().coerceIn(-32768, 32767)
-            output.write(value and 255)
-            output.write(value ushr 8 and 255)
+        val block = ByteArray(16_384)
+        val samplesPerBlock = block.size / 2
+        for (start in samples.indices step samplesPerBlock) {
+            checkActive()
+            val count = minOf(samplesPerBlock, samples.size - start)
+            for (index in 0 until count) {
+                val value = (samples[start + index] * 32768).roundToInt().coerceIn(-32768, 32767)
+                block[index * 2] = value.toByte()
+                block[index * 2 + 1] = (value ushr 8).toByte()
+            }
+            output.write(block, 0, count * 2)
         }
     }
 }

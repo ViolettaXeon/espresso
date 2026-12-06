@@ -30,7 +30,7 @@ internal suspend fun analyzePlaybackWaveform(
 ): AudioAnalysis {
     val capture = WaveformCapture(startSeconds * 1_000_000L, windowSeconds * 100)
     val renderers = pcmCaptureRenderers(context, capture::add)
-    val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(500, 5_000, 100, 250).build()
+    val loadControl = pcmCaptureLoadControl()
     val player = ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(source)
         .setLoadControl(loadControl)
@@ -69,6 +69,10 @@ internal suspend fun analyzePlaybackWaveform(
         player.release()
     }
 }
+
+@OptIn(UnstableApi::class)
+internal fun pcmCaptureLoadControl(): DefaultLoadControl =
+    DefaultLoadControl.Builder().setBufferDurationsMs(500, 5_000, 100, 250).build()
 
 @OptIn(UnstableApi::class)
 internal fun pcmCaptureRenderers(
