@@ -22,7 +22,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import moe.rukamori.archivetune.R
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -94,7 +93,6 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val incomingWindow = analysisWindow(second, incomingStart, minimumWindow)
     LaunchedEffect(first.uri, outgoingWindow, retryWaveforms) {
         firstLoading = true
-        delay(200)
         val analysis = library.analyzeWindow(first, outgoingWindow.first, outgoingWindow.second) { partial ->
             if (partial.startSeconds + partial.windowSeconds > outgoingStart) firstAnalysis = partial
         }
@@ -105,7 +103,6 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     }
     LaunchedEffect(second.uri, incomingWindow, retryWaveforms) {
         secondLoading = true
-        delay(200)
         val analysis = library.analyzeWindow(second, incomingWindow.first, incomingWindow.second) { partial ->
             if (partial.startSeconds + partial.windowSeconds > incomingStart) secondAnalysis = partial
         }

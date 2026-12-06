@@ -120,6 +120,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         private set
     private var previewJob: Job? = null
     private val analyzed = mutableMapOf<String, AudioAnalysis>()
+    private val waveformDiskCache = WaveformDiskCache(java.io.File(context.cacheDir, "mix-waveforms"))
 
     private val waveformWindows = object : LinkedHashMap<Triple<String, Int, Int>, AudioAnalysis>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<String, Int, Int>, AudioAnalysis>?): Boolean =
@@ -141,9 +142,18 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         windowSeconds: Int = 45,
         onProgress: ((AudioAnalysis) -> Unit)? = null,
     ): AudioAnalysis? {
-        val key = Triple(track.uri, startSeconds, windowSeconds)
         waveformFailures.remove(track.uri)
+        val identity = withContext(Dispatchers.IO) { waveformIdentity(track, startSeconds, windowSeconds) }
+        val key = Triple(identity, startSeconds, windowSeconds)
         waveformWindows[key]?.let { return it }
+        val cached = withContext(Dispatchers.IO) { waveformDiskCache.read(identity) }
+        if (cached?.complete == true) {
+            rememberWaveform(track, key, cached.analysis)
+            return cached.analysis
+        }
+        var partial = cached?.analysis
+        partial?.let { onProgress?.invoke(it) }
+        var checkpointAt = 0L
         var failure = "WAVE_TIMEOUT"
         val video = track.videoId
         val result = try {
@@ -154,7 +164,19 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     }
                 } else {
                     val source = checkNotNull(mixMediaSource) { "WAVE_SOURCE" }
-                    analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds, onProgress)
+                    analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds) { progress ->
+                        if (progress.windowSeconds > (partial?.windowSeconds ?: 0f)) {
+                            partial = progress
+                            onProgress?.invoke(progress)
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (checkpointAt == 0L || now - checkpointAt >= 5_000L) {
+                                checkpointAt = now
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    waveformDiskCache.write(identity, WaveformDiskCache.Entry(progress, false))
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (analysis != null && analysis.waveform.isEmpty()) failure = "WAVE_SILENT"
@@ -187,12 +209,41 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             }
         }
         if (resolved != null) {
-            waveformWindows[key] = resolved
-            if (resolved.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(resolved.bpm, emptyList()))
+            rememberWaveform(track, key, resolved)
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                waveformDiskCache.write(identity, WaveformDiskCache.Entry(resolved, true))
+            }
         } else {
             waveformFailures[track.uri] = failure
         }
-        return resolved
+        return resolved ?: partial
+    }
+
+    private fun rememberWaveform(track: Track, key: Triple<String, Int, Int>, analysis: AudioAnalysis) {
+        waveformWindows[key] = analysis
+        if (analysis.bpm != null) analyzed.putIfAbsent(track.uri, AudioAnalysis(analysis.bpm, emptyList()))
+    }
+
+    private fun waveformIdentity(track: Track, startSeconds: Int, windowSeconds: Int): String {
+        val uri = Uri.parse(track.uri)
+        val revision = when {
+            track.videoId != null -> ""
+            uri.scheme == "file" -> uri.path?.let { path ->
+                val file = java.io.File(path)
+                "${file.length()}:${file.lastModified()}"
+            }.orEmpty()
+            else -> runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use ""
+                    val size = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                    val modified = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    listOf(size, modified).joinToString(":") { index ->
+                        if (index < 0 || cursor.isNull(index)) "" else cursor.getLong(index).toString()
+                    }
+                }.orEmpty()
+            }.getOrDefault("")
+        }
+        return "${track.uri}|$revision|${track.duration}|$startSeconds|$windowSeconds"
     }
 
     private fun mixKey(playlist: Playlist, first: Track, second: Track) =
