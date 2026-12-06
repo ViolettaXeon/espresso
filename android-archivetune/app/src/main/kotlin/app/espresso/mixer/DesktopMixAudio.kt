@@ -113,11 +113,9 @@ internal class DesktopMixAudio(
         MediaItem.Builder().setUri(Uri.fromFile(file)).setMediaId(RENDERED_MIX_MEDIA_ID).build(),
     )
 
-    private suspend fun capture(track: Track, start: Long, end: Long): MixPcm = withTimeout(35_000 + end - start) {
+    private suspend fun capture(track: Track, start: Long, end: Long): MixPcm {
         val capture = StereoCapture(start, end)
-        val player = ExoPlayer.Builder(context, pcmCaptureRenderers(context, capture::add))
-            .setLoadControl(pcmCaptureLoadControl())
-            .build()
+        val player = ExoPlayer.Builder(context, pcmCaptureRenderers(context, capture::add)).build()
         try {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
@@ -125,16 +123,21 @@ internal class DesktopMixAudio(
             player.prepare()
             player.play()
             val timelineWindow = Timeline.Window()
+            val startedAt = SystemClock.elapsedRealtime()
             while (!capture.complete && player.playbackState != Player.STATE_ENDED) {
                 player.playerError?.let { throw it }
                 val duration = player.duration
                 if (duration > start && end >= duration && capture.reachedTrackEnd(duration)) break
+                val lastProgress = maxOf(startedAt, capture.lastFrameTimeMs)
+                check(SystemClock.elapsedRealtime() - lastProgress < 25_000) {
+                    "La pista «${track.title}» dejó de entregar audio durante la preparación de la mezcla."
+                }
                 val timeline = player.currentTimeline
                 if (start > 0 && !timeline.isEmpty && !timeline.getWindow(0, timelineWindow).isPlaceholder &&
                     !player.isCurrentMediaItemSeekable) throw MixSeekException()
                 delay(10)
             }
-            capture.build(minOf(end, player.duration.takeIf { it > 0 } ?: end))
+            return capture.build(minOf(end, player.duration.takeIf { it > 0 } ?: end))
         } finally {
             player.release()
         }
@@ -172,7 +175,8 @@ private class StereoCapture(private val startMs: Long, private val endMs: Long) 
     private var endNative = 0L
     private var filled = 0
     private var writtenFrom = Int.MAX_VALUE
-    private var lastFrameTimeMs = 0L
+    @Volatile var lastFrameTimeMs = 0L
+        private set
     private var samples = FloatArray(0)
     @Volatile var complete = false
         private set
@@ -205,8 +209,11 @@ private class StereoCapture(private val startMs: Long, private val endMs: Long) 
         }
         if (frame > first) {
             writtenFrom = minOf(writtenFrom, (first - firstNative).toInt())
-            filled = maxOf(filled, (frame - firstNative).toInt())
-            lastFrameTimeMs = SystemClock.elapsedRealtime()
+            val capturedFrames = (frame - firstNative).toInt()
+            if (capturedFrames > filled) {
+                filled = capturedFrames
+                lastFrameTimeMs = SystemClock.elapsedRealtime()
+            }
         }
         complete = frame >= endNative
     }
