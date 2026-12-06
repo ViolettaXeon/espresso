@@ -81,22 +81,27 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val incomingDuration = overlap / 1000f * incomingSpeed
     val outgoingStart = (advanced.startA ?: (firstDuration - outgoing - outgoingDuration)).coerceAtLeast(0f)
     var retryWaveforms by remember { mutableIntStateOf(0) }
-    val outgoingWindow = analysisWindow(outgoingStart)
-    val incomingWindow = analysisWindow(incomingStart)
-    val windowLength = if (maxOf(outgoingDuration, incomingDuration) > 28f) 135 else 45
-    LaunchedEffect(first.uri, outgoingWindow, windowLength, retryWaveforms) {
+    val minimumWindow = if (maxOf(outgoingDuration, incomingDuration) > 28f) 135 else 65
+    val outgoingWindow = analysisWindow(first, outgoingStart, minimumWindow)
+    val incomingWindow = analysisWindow(second, incomingStart, minimumWindow)
+    LaunchedEffect(first.uri, outgoingWindow, retryWaveforms) {
         firstLoading = true
         delay(200)
-        val analysis = library.analyzeWindow(first, outgoingWindow, windowLength)
-        firstAnalysis = analysis
+        val analysis = library.analyzeWindow(first, outgoingWindow.first, outgoingWindow.second) { partial ->
+            if (partial.startSeconds + partial.windowSeconds > outgoingStart) firstAnalysis = partial
+        }
+        if (analysis != null) firstAnalysis = analysis
         analysis?.trackSeconds?.let { firstDuration = it }
         if (detectedTempo == null) detectedTempo = library.analyzedTempo(first)
         firstLoading = false
     }
-    LaunchedEffect(second.uri, incomingWindow, windowLength, retryWaveforms) {
+    LaunchedEffect(second.uri, incomingWindow, retryWaveforms) {
         secondLoading = true
         delay(200)
-        secondAnalysis = library.analyzeWindow(second, incomingWindow, windowLength)
+        val analysis = library.analyzeWindow(second, incomingWindow.first, incomingWindow.second) { partial ->
+            if (partial.startSeconds + partial.windowSeconds > incomingStart) secondAnalysis = partial
+        }
+        if (analysis != null) secondAnalysis = analysis
         secondAnalysis?.trackSeconds?.let { secondDuration = it }
         if (detectedIncomingTempo == null) detectedIncomingTempo = library.analyzedTempo(second)
         secondLoading = false
@@ -378,8 +383,13 @@ private fun TransitionTrack(
     }
 }
 
-private fun analysisWindow(start: Float): Int =
-    ((start - 8f).toInt().coerceAtLeast(0) / 5) * 5
+private fun analysisWindow(track: Track, start: Float, minimumWindow: Int): Pair<Int, Int> {
+    if (track.duration <= 600 && start < 580f) {
+        return 0 to if (track.duration > 0) track.duration + 5 else 605
+    }
+    val startBucket = ((start - 12f).toInt().coerceAtLeast(0) / 20) * 20
+    return startBucket to minimumWindow
+}
 
 private fun clampMixStart(start: Float, trackLength: Float, overlap: Float): Float {
     val maximum = if (trackLength > 0f) (trackLength - overlap).coerceAtLeast(0f) else 86_400f

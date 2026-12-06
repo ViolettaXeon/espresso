@@ -135,7 +135,12 @@ class Library(application: Application) : AndroidViewModel(application), Player.
 
     internal fun waveformFailure(track: Track): String? = waveformFailures[track.uri]
 
-    internal suspend fun analyzeWindow(track: Track, startSeconds: Int, windowSeconds: Int = 45): AudioAnalysis? {
+    internal suspend fun analyzeWindow(
+        track: Track,
+        startSeconds: Int,
+        windowSeconds: Int = 45,
+        onProgress: ((AudioAnalysis) -> Unit)? = null,
+    ): AudioAnalysis? {
         val key = Triple(track.uri, startSeconds, windowSeconds)
         waveformFailures.remove(track.uri)
         waveformWindows[key]?.let { return it }
@@ -149,7 +154,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     }
                 } else {
                     val source = checkNotNull(mixMediaSource) { "WAVE_SOURCE" }
-                    analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds)
+                    analyzePlaybackWaveform(context, source, track, startSeconds, windowSeconds, onProgress)
                 }
             }
             if (analysis != null && analysis.waveform.isEmpty()) failure = "WAVE_SILENT"

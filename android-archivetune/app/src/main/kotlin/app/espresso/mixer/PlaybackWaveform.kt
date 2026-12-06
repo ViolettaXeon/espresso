@@ -1,6 +1,7 @@
 package app.espresso.mixer
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -24,6 +25,7 @@ internal suspend fun analyzePlaybackWaveform(
     track: Track,
     startSeconds: Int,
     windowSeconds: Int,
+    onProgress: ((AudioAnalysis) -> Unit)? = null,
 ): AudioAnalysis {
     val capture = WaveformCapture(startSeconds * 1_000_000L, windowSeconds * 100)
     val renderers = object : DefaultRenderersFactory(context) {
@@ -42,17 +44,25 @@ internal suspend fun analyzePlaybackWaveform(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         player.setMediaItem(track.toMixMediaItem(), startSeconds * 1000L)
-        player.setPlaybackSpeed(4f)
         player.prepare()
         player.play()
+        fun currentAnalysis(): AudioAnalysis {
+            val envelope = capture.snapshot()
+            val duration = player.duration.takeIf { it > 0 }?.div(1000f)
+            return TempoAnalysis.fromPlaybackEnvelope(envelope.full, startSeconds.toFloat(), duration,
+                envelope.bass, envelope.treble)
+        }
+        var lastReport = SystemClock.elapsedRealtime()
         while (!capture.complete && player.playbackState != Player.STATE_ENDED) {
             player.playerError?.let { throw it }
+            val now = SystemClock.elapsedRealtime()
+            if (onProgress != null && now - lastReport >= 750) {
+                currentAnalysis().takeIf { it.waveform.isNotEmpty() }?.let(onProgress)
+                lastReport = now
+            }
             delay(25)
         }
-        val envelope = capture.snapshot()
-        check(envelope.full.isNotEmpty()) { "WAVE_PCM_EMPTY" }
-        val duration = player.duration.takeIf { it > 0 }?.div(1000f)
-        return TempoAnalysis.fromPlaybackEnvelope(envelope.full, startSeconds.toFloat(), duration, envelope.bass, envelope.treble)
+        return currentAnalysis().also { check(it.windowSeconds > 0f) { "WAVE_PCM_EMPTY" } }
     } finally {
         player.release()
     }
@@ -62,7 +72,7 @@ internal suspend fun analyzePlaybackWaveform(
 private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture) : ForwardingAudioSink(sink) {
     private var format: Format? = null
     private var streamOffsetUs = 0L
-    private var bufferInProgress: ByteBuffer? = null
+    private var positionUs = AudioSink.CURRENT_POSITION_NOT_SET
 
     override fun supportsFormat(format: Format): Boolean =
         format.sampleMimeType == MimeTypes.AUDIO_RAW && super.supportsFormat(format)
@@ -75,7 +85,6 @@ private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture
         AudioOffloadSupport.DEFAULT_UNSUPPORTED
 
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
-        super.configure(audioSinkConfig)
         format = audioSinkConfig.format
     }
 
@@ -85,22 +94,24 @@ private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        if (buffer !== bufferInProgress) {
-            bufferInProgress = buffer
-            format?.let { pcm ->
-                if (pcm.pcmEncoding == C.ENCODING_PCM_16BIT || pcm.pcmEncoding == C.ENCODING_PCM_FLOAT) {
-                    capture.add(buffer, pcm.sampleRate, pcm.channelCount,
-                        pcm.pcmEncoding == C.ENCODING_PCM_FLOAT, presentationTimeUs - streamOffsetUs)
-                }
+        format?.let { pcm ->
+            if (pcm.pcmEncoding == C.ENCODING_PCM_16BIT || pcm.pcmEncoding == C.ENCODING_PCM_FLOAT) {
+                capture.add(buffer, pcm.sampleRate, pcm.channelCount,
+                    pcm.pcmEncoding == C.ENCODING_PCM_FLOAT, presentationTimeUs - streamOffsetUs)
+                positionUs = presentationTimeUs
             }
         }
-        return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount).also { consumed ->
-            if (consumed) bufferInProgress = null
-        }
+        buffer.position(buffer.limit())
+        return true
     }
 
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long = positionUs
+    override fun hasPendingData(): Boolean = false
+    override fun isEnded(): Boolean = true
+    override fun playToEndOfStream() = Unit
+
     override fun flush() {
-        bufferInProgress = null
+        positionUs = AudioSink.CURRENT_POSITION_NOT_SET
         super.flush()
     }
 }

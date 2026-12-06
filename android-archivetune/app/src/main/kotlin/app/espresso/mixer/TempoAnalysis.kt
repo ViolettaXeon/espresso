@@ -53,17 +53,10 @@ object TempoAnalysis {
                 decoder.configure(format, null, null, 0)
                 decoder.start()
                 val samples = decodeEnvelope(extractor, decoder, format, startUs, windowSeconds)
-                val scale = samples.full.maxOrNull() ?: 0.0
-                val tempo = estimateTempo(samples.full.take(tempoWindowSeconds * envelopeRate))
-                return AudioAnalysis(
-                    bpm = tempo,
-                    waveform = waveform(samples.full, scale),
-                    bass = waveform(samples.bass, scale),
-                    treble = waveform(samples.treble, scale),
-                    startSeconds = startSeconds.toFloat(),
-                    windowSeconds = samples.full.size.toFloat() / envelopeRate,
-                    trackSeconds = format.takeIf { it.containsKey(MediaFormat.KEY_DURATION) }
-                        ?.getLong(MediaFormat.KEY_DURATION)?.takeIf { it > 0L }?.div(1_000_000f),
+                val trackDuration = format.takeIf { it.containsKey(MediaFormat.KEY_DURATION) }
+                    ?.getLong(MediaFormat.KEY_DURATION)?.takeIf { it > 0L }?.div(1_000_000f)
+                return fromPlaybackEnvelope(
+                    samples.full, startSeconds.toFloat(), trackDuration, samples.bass, samples.treble,
                 )
             } finally {
                 decoder.release()
@@ -185,11 +178,12 @@ object TempoAnalysis {
         treble: List<Double> = emptyList(),
     ): AudioAnalysis {
         val scale = samples.maxOrNull() ?: 0.0
+        val points = maxOf(waveformSize, samples.size / 5)
         return AudioAnalysis(
             bpm = estimateTempo(samples.take(tempoWindowSeconds * envelopeRate)),
-            waveform = waveform(samples, scale),
-            bass = waveform(bass, scale),
-            treble = waveform(treble, scale),
+            waveform = waveform(samples, scale, points),
+            bass = waveform(bass, scale, points),
+            treble = waveform(treble, scale, points),
             startSeconds = start,
             windowSeconds = samples.size.toFloat() / envelopeRate,
             trackSeconds = duration,
@@ -199,9 +193,9 @@ object TempoAnalysis {
     private fun bandCoefficient(frequency: Int, sampleRate: Int): Double =
         1 - kotlin.math.exp(-2 * Math.PI * frequency / sampleRate)
 
-    private fun waveform(envelope: List<Double>, scale: Double): List<Float> {
+    private fun waveform(envelope: List<Double>, scale: Double, points: Int = waveformSize): List<Float> {
         if (envelope.isEmpty() || scale < .0001) return emptyList()
-        val count = minOf(waveformSize, envelope.size)
+        val count = minOf(points, envelope.size)
         return List(count) { index ->
             val from = index * envelope.size / count
             val until = (index + 1) * envelope.size / count

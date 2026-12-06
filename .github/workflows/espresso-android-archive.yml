@@ -82,6 +82,6 @@ jobs:
           mv Espresso-midnightly-14-win-x64.zip Espresso-midnightly-24-win-x64.zip
           gh release create midnightly-24 --draft --prerelease --latest=false \
             --target "$GITHUB_SHA" --title 'Espresso Midnightly 24' \
-            --notes 'Espresso Android 0.1.24 ajusta las curvas de volumen, ecualización, filtro y efectos, y alinea la cuadrícula y los bucles con el tempo de la mezcla. El ZIP conserva la compilación existente de Windows.' \
+            --notes 'Espresso Android 0.1.24 ajusta las curvas de volumen, ecualización, filtro y efectos, y alinea la cuadrícula y los bucles con el tempo, y carga ondas completas reutilizables. El ZIP conserva la compilación existente de Windows.' \
             'Espresso-midnightly-24-android.apk#Espresso Android 0.1.24' Espresso-midnightly-24-win-x64.zip
           gh release edit midnightly-24 --draft=false --latest=false
