@@ -24,7 +24,7 @@ import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 
 @Composable
-internal fun MixStudio(sourceId: String? = null, sharedLink: String? = null, back: () -> Unit) {
+internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
     val library: Library = viewModel()
     val connection = LocalPlayerConnection.current
     val upstream = connection?.player
@@ -67,9 +67,6 @@ internal fun MixStudio(sourceId: String? = null, sharedLink: String? = null, bac
         return
     }
     var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(sourceId) {
-        if (sourceId != null) playlistId = library.openLibraryPlaylist(database, sourceId)
-    }
     var title by rememberSaveable { mutableStateOf("") }
     var creating by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }

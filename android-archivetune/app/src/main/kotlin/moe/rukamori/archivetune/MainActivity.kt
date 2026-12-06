@@ -2871,7 +2871,7 @@ class MainActivity : ComponentActivity() {
         if (rawUri.scheme == "espresso" && rawUri.host == "mix") {
             val link = rawUri.toString()
             if (link.length <= 24_100) {
-                navController.navigate("settings/espresso_mixer?link=${Uri.encode(link)}")
+                navController.navigate("shared_mix/${Uri.encode(link)}")
             }
             return
         }

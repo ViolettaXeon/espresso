@@ -8,7 +8,6 @@ import moe.rukamori.archivetune.db.entities.SongEntity
 import moe.rukamori.archivetune.db.entities.ArtistEntity
 import moe.rukamori.archivetune.db.entities.SongArtistMap
 import java.time.LocalDateTime
-import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -64,20 +63,6 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private val context = application
     internal var playbackSource: DataSource.Factory? = null
 
-    internal suspend fun openLibraryPlaylist(database: MusicDatabase, id: String): String? {
-        val list = database.playlist(id).first() ?: return null
-        val entries = database.playlistSongs(id).first().mapNotNull { entry ->
-            val song = entry.song
-            if (song.song.isLocal || song.song.isPodcast || !youtubeIdPattern.matches(song.id)) return@mapNotNull null
-            Track("yt:${song.id}", song.song.title, song.artists.joinToString { it.name },
-                artwork = song.song.thumbnailUrl, videoId = song.id, duration = song.song.duration)
-        }.distinctBy(Track::uri)
-        if (entries.size < 2) {
-            message = "La playlist necesita al menos dos canciones de YouTube Music."
-            return null
-        }
-        return rememberLibraryMix(id, list.playlist.name, entries).id
-    }
     internal fun rememberLibraryMix(id: String, title: String, entries: List<Track>): Playlist {
         val mix = Playlist(id, title, entries.distinctBy(Track::uri).map(Track::uri))
         tracks = (entries + tracks).distinctBy(Track::uri)
