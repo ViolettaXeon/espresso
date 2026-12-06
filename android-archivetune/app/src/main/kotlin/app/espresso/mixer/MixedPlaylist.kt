@@ -150,8 +150,10 @@ internal class MixedPlaylist(
             }
             if (newSegments.isNotEmpty()) {
                 val hadMedia = segments.isNotEmpty()
+                val endedWhileRendering = active.playbackState == Player.STATE_ENDED
                 segments.addAll(newSegments)
                 active.addMediaSources(newSegments.map { it.source })
+                if (endedWhileRendering) active.seekToDefaultPosition(preparedAt)
                 if (!hadMedia || active.playbackState == Player.STATE_IDLE) active.prepare()
                 prepareAfterItem = preparedAt
             }

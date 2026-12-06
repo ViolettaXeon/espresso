@@ -12,6 +12,7 @@ permissions:
 
 concurrency:
   group: espresso-midnightly-28
+  cancel-in-progress: true
 
 jobs:
   build:
