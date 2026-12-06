@@ -82,6 +82,13 @@ internal fun MixSettings.gains(x: Float, bpm: Int?, overlapMs: Long = durationMs
 
 internal fun MixSettings.playbackGains(x: Float, bpm: Int?, overlapMs: Long = durationMs(bpm)): Pair<Float, Float> {
     val (outgoing, incoming) = gains(x, bpm, overlapMs)
+    // Keep the unfiltered deck at its normal level while the other deck is behind its filter.
+    // Transfer the foreground over the middle of the blend instead of summing two lead vocals.
+    if (curve == MixCurve.Overlap && eq == MixEq.BassSwap) {
+        val handoff = ((x - .28f) / .44f).coerceIn(0f, 1f)
+        val incomingGain = handoff * handoff * (3f - 2f * handoff)
+        return (1f - incomingGain) to incomingGain
+    }
     val headroom = maxOf(1f, outgoing + incoming)
     return outgoing / headroom to incoming / headroom
 }

@@ -6,6 +6,9 @@
 package app.espresso.mixer
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -57,6 +60,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var firstLoading by remember(first.uri) { mutableStateOf(true) }
     var secondLoading by remember(second.uri) { mutableStateOf(true) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var effectPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    val effectsScroll = rememberScrollState()
+    LaunchedEffect(effectPage != null) {
+        if (effectPage != null) effectsScroll.scrollTo(0)
+    }
     val editorScroll = rememberScrollState()
     val advancedScroll = rememberScrollState()
     var advanced by rememberSaveable { mutableStateOf(initial.advanced) }
@@ -112,6 +120,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     }
     val dismiss = {
         when {
+            effectPage != null -> effectPage = null
             showAdvanced -> showAdvanced = false
             settings == initial -> leave()
             else -> confirmDiscard = true
@@ -133,8 +142,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 ) {
                     IconButton(onClick = dismiss) {
                         Icon(
-                            painterResource(if (showAdvanced) R.drawable.arrow_back else R.drawable.close),
-                            contentDescription = if (showAdvanced) "Volver a la transición" else "Cerrar editor",
+                            painterResource(if (showAdvanced || effectPage != null) R.drawable.arrow_back else R.drawable.close),
+                            contentDescription = if (showAdvanced || effectPage != null) "Volver a la transición" else "Cerrar editor",
                         )
                     }
                     Text(
@@ -196,11 +205,13 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 }
             } else {
                 Column(
-                    Modifier.fillMaxSize().padding(padding).verticalScroll(editorScroll).padding(16.dp),
+                    Modifier.fillMaxSize().padding(padding).verticalScroll(if (effectPage == null) editorScroll else effectsScroll).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val bars = listOf(0, 1, 2, 4, 8, 16)
-                    TransitionTrack(first, tempo, "Salida", outgoingStart, outgoingDuration, firstDuration)
+                    if (effectPage == null) {
+                        TransitionTrack(first, tempo, "Salida", outgoingStart, outgoingDuration, firstDuration)
+                    }
                     Box(Modifier.fillMaxWidth()) {
                         TransitionTimeline(
                             settings = settings,
@@ -212,6 +223,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             outgoingDuration = outgoingDuration,
                             incomingDuration = incomingDuration,
                             bpm = tempo,
+                            effectPage = effectPage,
                             selectStart = { lane, start ->
                                 val selected = if (lane == 0) {
                                     clampMixStart(start, firstDuration, outgoingDuration)
@@ -232,13 +244,61 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 contentDescription = if (preview == null) "Escuchar transición" else "Detener vista previa")
                         }
                         Box(Modifier.align(Alignment.BottomCenter)) {
-                            EffectSelector("Compases", bars, advanced.bars,
-                                { if (it == 0) "${seconds} s" else "$it compases" }, available, compact = true) {
+                            DurationSelector(bars, advanced.bars, seconds, available) {
                                 advanced = advanced.copy(bars = it)
                             }
                         }
                     }
-                    TransitionTrack(second, incomingTempo, "Entrada", incomingStart, incomingDuration, secondDuration)
+                    val page = effectPage
+                    if (page == null) {
+                        TransitionTrack(second, incomingTempo, "Entrada", incomingStart, incomingDuration, secondDuration)
+                    }
+                    if (page != null) {
+                        val mainScope = rememberCoroutineScope()
+                        val labels = listOf("Volumen", "Ecualizador", "Filtro", "Efectos", "Bucles")
+                        val accents = listOf(MixVolumeColor, MixEqColor, MixFilterColor, MixEffectColor, MixLoopColor)
+                        val pager = rememberPagerState(initialPage = page) { labels.size }
+                        LaunchedEffect(pager.currentPage) { effectPage = pager.currentPage }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            labels.forEachIndexed { index, label ->
+                                FilterChip(
+                                    selected = pager.currentPage == index,
+                                    onClick = { mainScope.launch { pager.animateScrollToPage(index) } },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(330.dp)) { index ->
+                            Surface(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                                shape = MaterialTheme.shapes.extraLarge,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        EffectAccent(accents[index])
+                                        Text(labels[index], style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f))
+                                        TextButton(onClick = { effectPage = null }) { Text("Listo") }
+                                    }
+                                    when (index) {
+                                        0 -> EffectOptions(MixCurve.entries, curve, MixCurve::label, available) { curve = it }
+                                        1 -> EffectOptions(MixEq.entries, eq, MixEq::label, available) { eq = it }
+                                        2 -> EffectOptions(MixFilter.entries, filter, MixFilter::label, available) { filter = it }
+                                        3 -> EffectOptions(MixEffect.entries, effect, MixEffect::label, available) { effect = it }
+                                        4 -> EffectOptions(bars, advanced.loopBeats,
+                                            { if (it == 0) "Ninguno" else "Bucle de $it pulsos" }, available) {
+                                            advanced = advanced.copy(loopBeats = it)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        return@Column
+                    }
                     if (firstLoading || secondLoading) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
@@ -284,14 +344,12 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 })
                         }
                     }
-                    EffectSelector("Volumen", MixCurve.entries, curve, MixCurve::label, available, accent = MixVolumeColor) { curve = it }
-                    EffectSelector("Ecualizador", MixEq.entries, eq, MixEq::label, available, accent = MixEqColor) { eq = it }
-                    EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, available, accent = MixFilterColor) { filter = it }
-                    EffectSelector("Efectos", MixEffect.entries, effect, MixEffect::label, available, accent = MixEffectColor) { effect = it }
-                    EffectSelector("Bucles", bars, advanced.loopBeats,
-                        { if (it == 0) "Ninguno" else "$it pulsos" }, available, accent = MixLoopColor) {
-                        advanced = advanced.copy(loopBeats = it)
-                    }
+                    EffectRow("Volumen", curve.label, MixVolumeColor, available) { effectPage = 0 }
+                    EffectRow("Ecualizador", eq.label, MixEqColor, available) { effectPage = 1 }
+                    EffectRow("Filtro", filter.label, MixFilterColor, available) { effectPage = 2 }
+                    EffectRow("Efectos", effect.label, MixEffectColor, available) { effectPage = 3 }
+                    EffectRow("Bucles", advanced.loopBeats.takeIf { it > 0 }?.let { "$it pulsos" } ?: "Ninguno",
+                        MixLoopColor, available) { effectPage = 4 }
                     ListItem(
                         headlineContent = { Text("Sincronización de ritmos") },
                         trailingContent = {
@@ -424,6 +482,7 @@ private fun TransitionTimeline(
     outgoingDuration: Float,
     incomingDuration: Float,
     bpm: Int?,
+    effectPage: Int?,
     selectStart: (lane: Int, start: Float) -> Float,
 ) {
     val currentStarts by rememberUpdatedState(listOf(outgoingStart, incomingStart))
@@ -481,8 +540,9 @@ private fun TransitionTimeline(
     } else Modifier
     Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer) {
         Canvas(
-            Modifier.fillMaxWidth().aspectRatio(1.13f)
-                .semantics { contentDescription = "Ondas de salida y entrada. Toca o arrastra para elegir el fragmento." }
+            Modifier.fillMaxWidth().then(
+                if (effectPage == null) Modifier.aspectRatio(1.13f) else Modifier.height(240.dp)
+            ).semantics { contentDescription = "Ondas de salida y entrada. Toca o arrastra para elegir el fragmento." }
                 .then(gestures),
         ) {
             val left = size.width * TimelineInset
@@ -498,7 +558,7 @@ private fun TransitionTimeline(
             val loopStart = Offset(left, loopInset)
             val loopSize = Size(loopWidth, (laneHeight - 2 * loopInset).coerceAtLeast(0f))
             val loopCorner = CornerRadius(10.dp.toPx())
-            if (loopWidth > 0f) {
+            if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
                 var x = left
                 while (x < right - .5f) {
                     drawRoundRect(MixLoopColor.copy(alpha = if (x == left) .25f else .11f),
@@ -538,6 +598,13 @@ private fun TransitionTimeline(
                     drawBand(analysis.treble, scheme.onSurface.copy(alpha = .54f), .30f)
                 }
                 colors.forEachIndexed curve@{ index, color ->
+                    val category = when (index) {
+                        0 -> 0
+                        in 1..3 -> 1
+                        4 -> 2
+                        else -> 3
+                    }
+                    if (effectPage != null && effectPage != category) return@curve
                     val points = curves[lane]
                     if (index in 2..3 && settings.eq != MixEq.ThreeBands) return@curve
                     if (index != 0 && points.all { it[index] == points.first()[index] }) return@curve
@@ -553,7 +620,7 @@ private fun TransitionTimeline(
                     drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
                 }
             }
-            if (loopWidth > 0f) {
+            if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
                 drawRoundRect(MixLoopColor, loopStart, loopSize, loopCorner, style = Stroke(width = 2.dp.toPx()))
             }
             progress?.let {
@@ -607,44 +674,48 @@ private fun EnvelopeControls(label: String, curves: MixEnvelopes, enabled: Boole
 }
 
 @Composable
-private fun <T> EffectSelector(label: String, options: List<T>, selected: T, title: (T) -> String,
-    enabled: Boolean, compact: Boolean = false, accent: Color? = null, select: (T) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    if (compact) {
-        FilledTonalButton(enabled = enabled, onClick = { expanded = true }) {
-            Text("${title(selected)} ▾")
-        }
-    } else {
-        val leading: (@Composable () -> Unit)? = if (accent == null) null else ({ EffectAccent(accent) })
+private fun EffectRow(label: String, value: String, accent: Color, enabled: Boolean, open: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { EffectAccent(accent) },
+        trailingContent = { Text("$value ▾", maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 205.dp)) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = enabled, onClick = open),
+    )
+}
+
+@Composable
+private fun <T> EffectOptions(
+    options: List<T>, selected: T, title: (T) -> String, enabled: Boolean, select: (T) -> Unit,
+) {
+    options.forEach { option ->
         ListItem(
-            headlineContent = { Text(label) },
-            leadingContent = leading,
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            trailingContent = { Text("${title(selected)} ▾", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 205.dp)) },
-            modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = enabled) { expanded = true },
+            headlineContent = { Text(title(option)) },
+            trailingContent = { RadioButton(selected = option == selected, onClick = null, enabled = enabled) },
+            colors = ListItemDefaults.colors(containerColor =
+                if (option == selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+            modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = enabled) { select(option) },
         )
+    }
+}
+
+@Composable
+private fun DurationSelector(
+    options: List<Int>, selected: Int, seconds: Int, enabled: Boolean, select: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val title: (Int) -> String = { if (it == 0) "$seconds s" else "$it compases" }
+    FilledTonalButton(enabled = enabled, onClick = { expanded = true }) {
+        Text("${title(selected)} ▾")
     }
     if (expanded) {
         ModalBottomSheet(onDismissRequest = { expanded = false }) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)) {
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    accent?.let { EffectAccent(it) }
-                    Text(label, style = MaterialTheme.typography.titleLarge)
-                }
-                options.forEach { option ->
-                    ListItem(
-                        headlineContent = { Text(title(option)) },
-                        leadingContent = { RadioButton(selected = option == selected, onClick = null) },
-                        colors = ListItemDefaults.colors(containerColor =
-                            if (option == selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
-                        modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
-                            select(option)
-                            expanded = false
-                        },
-                    )
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Compases", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
+                EffectOptions(options, selected, title, enabled) {
+                    select(it)
+                    expanded = false
                 }
             }
         }

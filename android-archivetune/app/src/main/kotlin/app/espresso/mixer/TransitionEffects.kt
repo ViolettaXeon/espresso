@@ -126,6 +126,7 @@ internal class PcmTreatment(private val sampleRate: Int, private val channels: I
     private val tapCapacity = (sampleRate + 1).coerceAtLeast(1)
     private val delay = FloatArray(tapCapacity * channels)
     private val low = FloatArray(channels)
+    private val lowSecond = FloatArray(channels)
     private val high = FloatArray(channels)
     private val bass = FloatArray(channels)
     private val mid = FloatArray(channels)
@@ -188,8 +189,9 @@ internal class PcmTreatment(private val sampleRate: Int, private val channels: I
             }
         }
         low[channel] += lowCoefficient * (source - low[channel])
-        high[channel] += highCoefficient * (low[channel] - high[channel])
-        val filtered = low[channel] - if (highCoefficient > .00001f) high[channel] else 0f
+        lowSecond[channel] += lowCoefficient * (low[channel] - lowSecond[channel])
+        high[channel] += highCoefficient * (lowSecond[channel] - high[channel])
+        val filtered = lowSecond[channel] - if (highCoefficient > .00001f) high[channel] else 0f
         bass[channel] += bassCoefficient * (filtered - bass[channel])
         mid[channel] += midCoefficient * (filtered - mid[channel])
         random = random * 1_664_525 + 1_013_904_223
