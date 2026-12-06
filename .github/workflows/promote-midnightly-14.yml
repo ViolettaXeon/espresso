@@ -1,0 +1,57 @@
+name: Promote verified Midnightly 14 Android APK
+on:
+  push:
+    branches: [midnightly]
+    paths: [.github/workflows/promote-midnightly-14.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47592336308'
+          name: espresso-android
+      - name: Verify and promote APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=Espresso-midnightly-14-android.apk
+          previous=Espresso-midnightly-14-previous.apk
+          staging=Espresso-midnightly-14-staged.apk
+          version='Espresso Android 0.1.17'
+          sdk_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -n 1)"
+          "$sdk_tools/apksigner" verify --print-certs "$apk" |
+            grep -F 'certificate SHA-256 digest: c87ab16dc9b1fe2b18db059551291a60245395586db8fedba905fea5c2c10e07'
+          "$sdk_tools/aapt" dump badging "$apk" |
+            grep -F "package: name='app.espresso.mixer' versionCode='18' versionName='0.1.17'"
+          digest="sha256:$(sha256sum "$apk" | cut -d ' ' -f1)"
+          api="repos/$GH_REPO/releases"
+          release="$(gh api "$api/tags/midnightly-14")"
+          old="$(jq -er --arg name "$apk" '.assets[] | select(.name == $name) | .id' <<< "$release")"
+          windows="$(jq -er '.assets[] | select(.name == "Espresso-midnightly-14-win-x64.zip") | .id' <<< "$release")"
+          if jq -e --arg name "$apk" --arg digest "$digest" '.assets[] | select(.name == $name) | .digest == $digest' <<< "$release" >/dev/null; then
+            exit 0
+          fi
+          cp "$apk" "$staging"
+          gh release upload midnightly-14 "$staging"
+          new="$(gh api "$api/tags/midnightly-14" | jq -er --arg name "$staging" --arg digest "$digest" '.assets[] | select(.name == $name and .digest == $digest and .state == "uploaded") | .id')"
+          gh api --method PATCH "$api/assets/$old" -f "name=$previous" --silent
+          if ! gh api --method PATCH "$api/assets/$new" -f "name=$apk" -f "label=$version" --silent; then
+            gh api --method PATCH "$api/assets/$old" -f "name=$apk" -f "label=$version" --silent
+            exit 1
+          fi
+          gh api "$api/tags/midnightly-14" | jq -e --arg name "$apk" --arg digest "$digest" --argjson windows "$windows" '
+            any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded") and
+            any(.assets[]; .name == "Espresso-midnightly-14-win-x64.zip" and .id == $windows)
+          '
+          gh api --method DELETE "$api/assets/$old" --silent
+          jq -r '.body // ""' <<< "$release" > "$RUNNER_TEMP/release-notes"
+          printf '\n\nActualización del APK de desarrollo: controles avanzados de mezcla, PNG completo en el arranque y cuadrícula de playlists. Código fuente del APK: https://github.com/ViolettaXeon/espresso/tree/6c9e850daa7a37b3da0e9b8e4cbb7290b6054c02/android-archivetune\n' >> "$RUNNER_TEMP/release-notes"
+          gh release edit midnightly-14 --notes-file "$RUNNER_TEMP/release-notes"
