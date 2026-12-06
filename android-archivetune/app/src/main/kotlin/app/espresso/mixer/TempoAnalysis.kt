@@ -230,9 +230,6 @@ object TempoAnalysis {
         return (60.0 * envelopeRate / best).roundToInt().takeIf { score(best) > .12 }
     }
 
-    fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Float {
-        if (firstBpm == null || secondBpm == null) return 1f
-        val ratio = listOf(.5, 1.0, 2.0).map { firstBpm / (secondBpm * it) }.minBy { abs(1 - it) }
-        return ratio.takeIf { it in .85..1.15 }?.toFloat() ?: 1f
-    }
+    fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Double =
+        desktopTempoRatio(firstBpm, secondBpm)
 }

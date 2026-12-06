@@ -29,16 +29,7 @@ internal suspend fun analyzePlaybackWaveform(
     onProgress: ((AudioAnalysis) -> Unit)? = null,
 ): AudioAnalysis {
     val capture = WaveformCapture(startSeconds * 1_000_000L, windowSeconds * 100)
-    val renderers = object : DefaultRenderersFactory(context) {
-        override fun buildAudioSink(
-            context: Context,
-            enableFloatOutput: Boolean,
-            enableAudioOutputPlaybackParams: Boolean,
-        ): AudioSink = WaveformSink(
-            DefaultAudioSink.Builder(context).setEnableAudioOutputPlaybackParameters(false).build(),
-            capture,
-        )
-    }.setEnableDecoderFallback(true)
+    val renderers = pcmCaptureRenderers(context, capture::add)
     val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(500, 5_000, 100, 250).build()
     val player = ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(source)
@@ -80,7 +71,25 @@ internal suspend fun analyzePlaybackWaveform(
 }
 
 @OptIn(UnstableApi::class)
-private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture) : ForwardingAudioSink(sink) {
+internal fun pcmCaptureRenderers(
+    context: Context,
+    capture: (ByteBuffer, Int, Int, Boolean, Long) -> Unit,
+): DefaultRenderersFactory = object : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink = PcmCaptureSink(
+        DefaultAudioSink.Builder(context).setEnableAudioOutputPlaybackParameters(false).build(),
+        capture,
+    )
+}.setEnableDecoderFallback(true)
+
+@OptIn(UnstableApi::class)
+private class PcmCaptureSink(
+    sink: AudioSink,
+    private val capture: (ByteBuffer, Int, Int, Boolean, Long) -> Unit,
+) : ForwardingAudioSink(sink) {
     private var format: Format? = null
     private var streamOffsetUs = 0L
     private var positionUs = AudioSink.CURRENT_POSITION_NOT_SET
@@ -107,7 +116,7 @@ private class WaveformSink(sink: AudioSink, private val capture: WaveformCapture
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         format?.let { pcm ->
             if (pcm.pcmEncoding == C.ENCODING_PCM_16BIT || pcm.pcmEncoding == C.ENCODING_PCM_FLOAT) {
-                capture.add(buffer, pcm.sampleRate, pcm.channelCount,
+                capture(buffer, pcm.sampleRate, pcm.channelCount,
                     pcm.pcmEncoding == C.ENCODING_PCM_FLOAT, presentationTimeUs - streamOffsetUs)
                 positionUs = presentationTimeUs
             }

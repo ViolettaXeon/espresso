@@ -77,7 +77,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val incomingTempo = advanced.bpmB.takeIf { it > 0 } ?: detectedIncomingTempo
     val targetTempo = advanced.targetBpm.takeIf { it > 0 }
     val outgoingSpeed = outgoingSpeedFor(settings, tempo)
-    val incomingSpeed = if (syncTempo) TempoAnalysis.matchingSpeed(targetTempo ?: tempo, incomingTempo) else 1f
+    val incomingSpeed = if (syncTempo) TempoAnalysis.matchingSpeed(targetTempo ?: tempo, incomingTempo) else 1.0
     val requested = settings.durationMs(tempo).coerceAtLeast(500)
     var firstDuration by remember(first.uri) { mutableFloatStateOf(first.duration.toFloat()) }
     var secondDuration by remember(second.uri) { mutableFloatStateOf(second.duration.toFloat()) }
@@ -87,8 +87,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val overlap = settings.playbackOverlapMs(
         requested, (firstDuration * 1000).toLong(), incomingAvailable, outgoingSpeed, incomingSpeed,
     ).takeIf { it >= 500 } ?: requested
-    val outgoingDuration = overlap / 1000f * outgoingSpeed
-    val incomingDuration = overlap / 1000f * incomingSpeed
+    val outgoingDuration = (overlap / 1000.0 * outgoingSpeed).toFloat()
+    val incomingDuration = (overlap / 1000.0 * incomingSpeed).toFloat()
     val outgoingStart = (advanced.startA ?: (firstDuration - outgoing - outgoingDuration)).coerceAtLeast(0f)
     var retryWaveforms by remember { mutableIntStateOf(0) }
     val outgoingWindow = WaveformWindow.around(outgoingStart, outgoingDuration)
@@ -532,16 +532,15 @@ private fun TransitionTimeline(
     val curves = remember(curveSettings, bpm, overlapMs) {
         List(2) { lane ->
             List(201) { step ->
-                val x = step / 200f
-                val (a, b) = curveSettings.gains(x, bpm, overlapMs)
-                val treatment = curveSettings.treatment(x, incoming = lane == 1, bpm = bpm, overlapMs = overlapMs)
+                val x = step / 200.0
+                val incoming = lane == 1
                 listOf(
-                    if (lane == 0) a else b,
-                    treatment.bassGain,
-                    treatment.midGain,
-                    treatment.trebleGain,
-                    .5f + .5f * (treatment.highPass - treatment.lowPass + treatment.noise * 10f),
-                    treatment.wet / .65f,
+                    curveSettings.volumeGain(incoming, x, bpm, overlapMs).toFloat(),
+                    curveSettings.bassGain(incoming, x).toFloat(),
+                    curveSettings.midGain(incoming, x).toFloat(),
+                    curveSettings.trebleGain(incoming, x).toFloat(),
+                    (.5 - .5 * curveSettings.filterAmount(incoming, x)).toFloat(),
+                    if (incoming) 0f else curveSettings.effect.send(x, overlapMs.coerceAtLeast(1) / 1000.0).toFloat(),
                 )
             }
         }
@@ -582,8 +581,8 @@ private fun TransitionTimeline(
             val laneHeight = size.height / 2
             drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
                 Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
-            val loopSeconds = settings.treatment(0f, false, bpm,
-                sourceSpeed = outgoingSpeedFor(settings, bpm)).loopMs / 1000f
+            val loopSeconds = 60f * settings.advanced.loopBeats / settings.mixTempo(bpm) *
+                outgoingSpeedFor(settings, bpm).toFloat()
             val loopWidth = span * (loopSeconds / outgoingDuration).coerceIn(0f, 1f)
             val loopInset = 12.dp.toPx()
             val loopStart = Offset(left, loopInset)

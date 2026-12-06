@@ -413,25 +413,10 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                 val incomingBpm = settings.advanced.bpmB.takeIf { it > 0 } ?: analyzed[second.uri]?.bpm
                 val speed = if (settings.syncTempo) TempoAnalysis.matchingSpeed(
                     settings.advanced.targetBpm.takeIf { it > 0 } ?: outgoingBpm, incomingBpm,
-                ) else 1f
+                ) else 1.0
                 val outgoingSpeed = outgoingSpeedFor(settings, outgoingBpm)
-                try {
-                    MixPreview(context, mixMediaSource).use { preview ->
-                        preview.play(first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
-                    }
-                } catch (error: MixSeekException) {
-                    val source = playbackSource ?: throw error
-                    if (first.videoId == null && second.videoId == null) throw error
-                    withSeekableMixTrack(first, source) { seekableFirst ->
-                        withSeekableMixTrack(second, source) { seekableSecond ->
-                            MixPreview(context, null).use { preview ->
-                                preview.play(seekableFirst, seekableSecond, settings, speed, outgoingBpm, outgoingSpeed) {
-                                    previewProgress = it
-                                }
-                            }
-                        }
-                    }
-                }
+                playMixPreview(context, DesktopMixAudio(context, mixMediaSource, playbackSource),
+                    first, second, settings, speed, outgoingBpm, outgoingSpeed) { previewProgress = it }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -441,21 +426,6 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             } finally {
                 previewProgress = null
             }
-        }
-    }
-
-    private suspend fun withSeekableMixTrack(
-        track: Track,
-        source: DataSource.Factory,
-        block: suspend (Track) -> Unit,
-    ) {
-        val videoId = track.videoId
-        if (videoId == null) {
-            block(track)
-            return
-        }
-        withOnlineMixFile(context, source, videoId) { uri ->
-            block(track.copy(uri = uri.toString(), videoId = null))
         }
     }
 
@@ -541,7 +511,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         queue = entries
         mixingPlaylist = true
         shuffle = false
-        val mix = MixedPlaylist(context, entries, mixMediaSource.takeIf { entries.any { it.videoId != null } })
+        val mix = MixedPlaylist(context, entries, DesktopMixAudio(context, mixMediaSource, playbackSource))
         mixedPlaylist = mix
         mix.playAt(startIndex.coerceIn(entries.indices))
         showMixPlayer(mix)
@@ -568,7 +538,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                         if (config.syncTempo) TempoAnalysis.matchingSpeed(
                             config.advanced.targetBpm.takeIf { it > 0 } ?: config.advanced.bpmA.takeIf { it > 0 } ?: analyzed[entries[from].uri]?.bpm,
                             config.advanced.bpmB.takeIf { it > 0 } ?: analyzed[entries[to].uri]?.bpm,
-                        ) else 1f
+                        ) else 1.0
                     },
                     bpmFor = { index -> analyzed[entries[index].uri]?.bpm },
                     outgoingSpeedFor = { index, config ->
@@ -576,6 +546,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
                     },
                     repeat = { repeat },
                     changed = { showMixPlayer(mix) },
+                    skippedMix = { message = "No se pudo preparar una transición. La playlist seguirá reproduciéndose." },
                     failed = { track, error ->
                         stopPlayback()
                         message = formatMixPlaybackError(track, error)

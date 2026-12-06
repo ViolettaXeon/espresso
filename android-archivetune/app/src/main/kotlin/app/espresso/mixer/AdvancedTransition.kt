@@ -2,6 +2,26 @@ package app.espresso.mixer
 
 import java.io.Serializable
 
+enum class MixCurve(val label: String) {
+    Smooth("Crossfade suave"), Overlap("Superposición"), Cut("Corte central"),
+    FadeInOut("Fundido de entrada y salida"), CutFadeOut("Corte con salida gradual"),
+    CutFadeIn("Corte con entrada gradual"), Custom("Personalizado"), None("Sin transición"),
+    Linear("Crossfade"), FastExit("Fade in, salida rápida"),
+    BarFade("Corte con fade in de 1 compás"), BarOverlap("Corte con superposición de 1 compás")
+}
+
+data class MixSettings(
+    val seconds: Int = 8,
+    val outgoingOffset: Int = 0,
+    val incomingOffset: Int = 0,
+    val curve: MixCurve = MixCurve.Smooth,
+    val syncTempo: Boolean = true,
+    val eq: MixEq = MixEq.None,
+    val filter: MixFilter = MixFilter.None,
+    val effect: MixEffect = MixEffect.None,
+    val advanced: AdvancedTransition = AdvancedTransition(),
+)
+
 data class Envelope(val start: Float, val middle: Float, val end: Float) : Serializable {
     fun at(x: Float): Float =
         if (x < .5f) start + (middle - start) * x * 2f else middle + (end - middle) * (x * 2f - 1f)
@@ -29,24 +49,26 @@ data class AdvancedTransition(
     val bpmB: Int = 0,
 ) : Serializable
 
-internal fun outgoingSpeedFor(settings: MixSettings, bpm: Int?): Float =
+internal fun outgoingSpeedFor(settings: MixSettings, bpm: Int?): Double =
     if (settings.syncTempo && settings.advanced.targetBpm > 0) {
-        TempoAnalysis.matchingSpeed(settings.advanced.targetBpm, bpm)
-    } else 1f
+        desktopTempoRatio(settings.advanced.targetBpm, bpm)
+    } else 1.0
 
 internal fun MixSettings.mixTempo(bpm: Int?): Float =
-    (bpm ?: advanced.targetBpm.takeIf { it > 0 } ?: 120).coerceIn(40, 240) * outgoingSpeedFor(this, bpm)
+    desktopGridTempo(
+        advanced.targetBpm.takeIf { syncTempo && it > 0 } ?: bpm,
+    ) ?: 120f
 
 internal fun MixSettings.durationMs(bpm: Int?): Long {
     if (curve == MixCurve.None) return 0L
     val duration = if (advanced.bars > 0) (advanced.bars * 240_000f / mixTempo(bpm)).toLong() else seconds * 1000L
-    return if (advanced.overlapLimit > 0f) minOf(duration, (advanced.overlapLimit * 1000).toLong()) else duration
+    return if (advanced.bars > 0 && advanced.overlapLimit > 0f) minOf(duration, (advanced.overlapLimit * 1000).toLong()) else duration
 }
 
 internal fun MixSettings.incomingStartMs(): Long =
     advanced.startB?.let { (it * 1000).toLong() } ?: incomingOffset * 1000L
 
-internal fun MixSettings.outgoingEndMs(duration: Long, overlap: Long, speed: Float = 1f): Long =
+internal fun MixSettings.outgoingEndMs(duration: Long, overlap: Long, speed: Double = 1.0): Long =
     advanced.startA?.let { minOf(duration, (it * 1000).toLong() + (overlap * speed).toLong()) }
         ?: (duration - outgoingOffset * 1000L)
 
@@ -54,8 +76,8 @@ internal fun MixSettings.playbackOverlapMs(
     requested: Long,
     outgoingDuration: Long,
     incomingAvailable: Long,
-    outgoingSpeed: Float,
-    incomingSpeed: Float,
+    outgoingSpeed: Double,
+    incomingSpeed: Double,
 ): Long {
     val outgoingAvailable = if (outgoingDuration <= 0L) requested else {
         val sourceStart = advanced.startA?.let { (it * 1000).toLong() }
@@ -66,56 +88,38 @@ internal fun MixSettings.playbackOverlapMs(
     return minOf(requested, outgoingAvailable, (incomingAvailable / incomingSpeed).toLong()).coerceAtLeast(0)
 }
 
-internal fun MixSettings.gains(x: Float, bpm: Int?, overlapMs: Long = durationMs(bpm)): Pair<Float, Float> {
+internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, overlapMs: Long): Double {
     return when (curve) {
-        MixCurve.Custom -> advanced.volume.outgoing.at(x) to advanced.volume.incoming.at(x)
-        MixCurve.BarFade, MixCurve.BarOverlap -> {
-            val oneBar = (240_000f / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1f)
-            val cut = 1f - oneBar
-            val outgoing = if (x < cut || x == 0f) 1f else 0f
-            val incoming = if (curve == MixCurve.BarOverlap) 1f else (x / oneBar).coerceAtMost(1f)
-            outgoing to incoming
+        MixCurve.Smooth -> {
+            val gain = (1 - kotlin.math.cos(Math.PI * x)) * .5
+            if (incoming) gain else 1 - gain
         }
-        else -> curve.gains(x)
+        MixCurve.Overlap -> 1.0
+        MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
+        MixCurve.CutFadeOut -> if (incoming) (if (x >= .5) 1.0 else 0.0) else minOf(1.0, (1 - x) * 2)
+        MixCurve.CutFadeIn -> if (incoming) minOf(1.0, x * 2) else if (x < .995) 1.0 else 0.0
+        MixCurve.Cut, MixCurve.None -> if (incoming == (x >= .5)) 1.0 else 0.0
+        MixCurve.Custom -> (if (incoming) advanced.volume.incoming else advanced.volume.outgoing).at(x.toFloat()).toDouble()
+        MixCurve.Linear -> if (incoming) x else 1 - x
+        MixCurve.FastExit -> if (incoming) minOf(1.0, x * 2) else (1 - (x - .6).coerceAtLeast(0.0) / .4).coerceAtLeast(0.0)
+        MixCurve.BarFade, MixCurve.BarOverlap -> {
+            val oneBar = (240_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1.0)
+            if (!incoming) {
+                if (x < 1 - oneBar || x == 0.0) 1.0 else 0.0
+            } else if (curve == MixCurve.BarOverlap) 1.0 else (x / oneBar).coerceAtMost(1.0)
+        }
     }
 }
 
-internal fun MixSettings.playbackGains(x: Float, bpm: Int?, overlapMs: Long = durationMs(bpm)): Pair<Float, Float> {
-    val (outgoing, incoming) = gains(x, bpm, overlapMs)
-    // Keep the unfiltered deck at its normal level while the other deck is behind its filter.
-    // Transfer the foreground over the middle of the blend instead of summing two lead vocals.
-    if (curve == MixCurve.Overlap && eq == MixEq.BassSwap) {
-        val handoff = ((x - .28f) / .44f).coerceIn(0f, 1f)
-        val incomingGain = handoff * handoff * (3f - 2f * handoff)
-        return (1f - incomingGain) to incomingGain
-    }
-    val headroom = maxOf(1f, outgoing + incoming)
-    return outgoing / headroom to incoming / headroom
+internal fun desktopGridTempo(bpm: Int?): Float? {
+    var tempo = bpm?.takeIf { it > 0 }?.toFloat() ?: return null
+    while (tempo >= 180f) tempo /= 2f
+    return tempo
 }
 
-internal data class MixPreviewTiming(val transitionStartMs: Long) {
-    val previewStartMs: Long get() = (transitionStartMs - 5_000L).coerceAtLeast(0)
-    val leadInMs: Long get() = transitionStartMs - previewStartMs
-
-    fun leadInProgress(positionMs: Long, transitionSourceLengthMs: Long): Float =
-        ((positionMs - transitionStartMs).coerceIn(-leadInMs, 0L)).toFloat() /
-            transitionSourceLengthMs.coerceAtLeast(1)
-}
-
-internal data class MixPreviewAutomation(
-    val settings: MixSettings,
-    val bpm: Int?,
-    val incoming: Boolean,
-    val startMs: Long,
-    val overlapMs: Long,
-    val speed: Float,
-) {
-    fun at(sourcePositionMs: Double): AudioTreatment {
-        val progress = ((sourcePositionMs - startMs) / speed / overlapMs).toFloat()
-        if (progress < 0f || incoming && progress >= 1f) return AudioTreatment()
-        val x = progress.coerceAtMost(1f)
-        val (outgoingGain, incomingGain) = settings.playbackGains(x, bpm, overlapMs)
-        return settings.treatment(x, incoming, bpm, overlapMs, speed,
-            if (incoming) incomingGain else outgoingGain)
-    }
+internal fun desktopTempoRatio(target: Int?, source: Int?): Double {
+    val a = desktopGridTempo(target) ?: return 1.0
+    val b = desktopGridTempo(source) ?: return 1.0
+    val ratio = a.toDouble() / b
+    return ratio / Math.pow(2.0, kotlin.math.round(kotlin.math.log2(ratio)))
 }
