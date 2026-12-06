@@ -113,25 +113,27 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     private var previewJob: Job? = null
     private val analyzed = mutableMapOf<String, AudioAnalysis>()
 
-    private val waveformWindows = object : LinkedHashMap<Pair<String, Int>, AudioAnalysis>(16, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, AudioAnalysis>?): Boolean =
+    private val waveformWindows = object : LinkedHashMap<Triple<String, Int, Int>, AudioAnalysis>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<String, Int, Int>, AudioAnalysis>?): Boolean =
             size > 12
     }
+
+    internal fun analyzedTempo(track: Track): Int? = analyzed[track.uri]?.bpm
 
     suspend fun analyze(track: Track): AudioAnalysis? =
         if (track.videoId == null) analyzeWindow(track, 0) else analyzed[track.uri]
 
-    internal suspend fun analyzeWindow(track: Track, startSeconds: Int): AudioAnalysis? {
-        val key = track.uri to startSeconds
+    internal suspend fun analyzeWindow(track: Track, startSeconds: Int, windowSeconds: Int = 45): AudioAnalysis? {
+        val key = Triple(track.uri, startSeconds, windowSeconds)
         waveformWindows[key]?.let { return it }
         val source = playbackSource
         val result = withContext(Dispatchers.IO) {
             withTimeoutOrNull(20_000) {
                 try {
                     val video = track.videoId
-                    if (video == null) TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds)
+                    if (video == null) TempoAnalysis.read(context, Uri.parse(track.uri), startSeconds, windowSeconds)
                     else source?.let { factory ->
-                        MixAnalysisDataSource(factory, video).use { TempoAnalysis.read(it, startSeconds) }
+                        MixAnalysisDataSource(factory, video).use { TempoAnalysis.read(it, startSeconds, windowSeconds) }
                     }
                 } catch (error: CancellationException) {
                     throw error

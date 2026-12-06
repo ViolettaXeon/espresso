@@ -39,8 +39,24 @@ internal fun MixSettings.incomingStartMs(): Long =
     advanced.startB?.let { (it * 1000).toLong() } ?: incomingOffset * 1000L
 
 internal fun MixSettings.outgoingEndMs(duration: Long, overlap: Long, speed: Float = 1f): Long =
-    advanced.startA?.let { minOf(duration, (it * 1000 + overlap * speed).toLong()) }
+    advanced.startA?.let { minOf(duration, (it * 1000).toLong() + (overlap * speed).toLong()) }
         ?: (duration - outgoingOffset * 1000L)
+
+internal fun MixSettings.playbackOverlapMs(
+    requested: Long,
+    outgoingDuration: Long,
+    incomingAvailable: Long,
+    outgoingSpeed: Float,
+    incomingSpeed: Float,
+): Long {
+    val outgoingAvailable = if (outgoingDuration <= 0L) requested else {
+        val sourceStart = advanced.startA?.let { (it * 1000).toLong() }
+        val available = if (sourceStart != null) outgoingDuration - sourceStart
+            else outgoingDuration - outgoingOffset * 1000L
+        (available / outgoingSpeed).toLong()
+    }
+    return minOf(requested, outgoingAvailable, (incomingAvailable / incomingSpeed).toLong()).coerceAtLeast(0)
+}
 
 internal fun MixSettings.gains(x: Float): Pair<Float, Float> =
     if (curve == MixCurve.Custom) advanced.volume.outgoing.at(x) to advanced.volume.incoming.at(x)

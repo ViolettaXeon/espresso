@@ -57,9 +57,9 @@ class MixPreview(context: Context, source: DataSource.Factory?) : AutoCloseable 
             awaitReady()
 
             val requested = settings.durationMs(bpm).coerceAtLeast(500)
-            val end = settings.outgoingEndMs(outgoing.duration, requested, outgoingSpeed)
             val start = settings.incomingStartMs()
-            val overlap = minOf(requested, (end / outgoingSpeed).toLong(), ((incoming.duration - start) / incomingSpeed).toLong())
+            val overlap = settings.playbackOverlapMs(requested, outgoing.duration, incoming.duration - start, outgoingSpeed, incomingSpeed)
+            val end = settings.outgoingEndMs(outgoing.duration, overlap, outgoingSpeed)
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
             val sourceStart = end - (overlap * outgoingSpeed).toLong()
             outgoing.seekTo(sourceStart)

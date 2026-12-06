@@ -115,9 +115,10 @@ internal class MixedPlaylist(context: Context, val items: List<Track>, source: D
                 if (fadeStart != null && !next.playWhenReady) next.play()
                 val requested = settings.durationMs(settings.advanced.bpmA.takeIf { it > 0 } ?: bpmFor(index))
                 val outgoingSpeed = outgoingSpeedFor(index, settings)
-                val end = settings.outgoingEndMs(active.duration, requested, outgoingSpeed)
-                val available = ((next.duration - next.currentPosition) / next.playbackParameters.speed).toLong()
-                val length = minOf(requested, (end / outgoingSpeed).toLong(), available)
+                val length = settings.playbackOverlapMs(
+                    requested, active.duration, next.duration - next.currentPosition, outgoingSpeed, speed,
+                )
+                val end = settings.outgoingEndMs(active.duration, length, outgoingSpeed)
                 val sourceLength = (length * outgoingSpeed).toLong()
                 val position = active.currentPosition
                 if (fadeStart == null && active.duration > 0 && next.duration > 0 && length >= 500 &&

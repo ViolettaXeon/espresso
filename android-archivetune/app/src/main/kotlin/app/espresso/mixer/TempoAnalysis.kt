@@ -21,20 +21,21 @@ data class AudioAnalysis(
     val treble: List<Float> = emptyList(),
     val startSeconds: Float = 0f,
     val windowSeconds: Float = 0f,
+    val trackSeconds: Float? = null,
 )
 
 object TempoAnalysis {
     private const val envelopeRate = 100
-    private const val maxSeconds = 45
+    private const val tempoWindowSeconds = 45
     private const val waveformSize = 320
 
-    suspend fun read(context: Context, uri: Uri, startSeconds: Int = 0): AudioAnalysis =
-        read(startSeconds) { setDataSource(context, uri, null) }
+    suspend fun read(context: Context, uri: Uri, startSeconds: Int = 0, windowSeconds: Int = 45): AudioAnalysis =
+        read(startSeconds, windowSeconds) { setDataSource(context, uri, null) }
 
-    internal suspend fun read(source: MediaDataSource, startSeconds: Int): AudioAnalysis =
-        read(startSeconds) { setDataSource(source) }
+    internal suspend fun read(source: MediaDataSource, startSeconds: Int, windowSeconds: Int): AudioAnalysis =
+        read(startSeconds, windowSeconds) { setDataSource(source) }
 
-    private suspend fun read(startSeconds: Int, configure: MediaExtractor.() -> Unit): AudioAnalysis {
+    private suspend fun read(startSeconds: Int, windowSeconds: Int, configure: MediaExtractor.() -> Unit): AudioAnalysis {
         val extractor = MediaExtractor()
         try {
             extractor.configure()
@@ -50,12 +51,18 @@ object TempoAnalysis {
             try {
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                val samples = decodeEnvelope(extractor, decoder, format, startUs)
-                return analyze(samples.full).copy(
-                    bass = waveform(samples.bass, samples.full.maxOrNull() ?: 0.0),
-                    treble = waveform(samples.treble, samples.full.maxOrNull() ?: 0.0),
+                val samples = decodeEnvelope(extractor, decoder, format, startUs, windowSeconds)
+                val scale = samples.full.maxOrNull() ?: 0.0
+                val tempo = estimateTempo(samples.full.take(tempoWindowSeconds * envelopeRate))
+                return AudioAnalysis(
+                    bpm = tempo,
+                    waveform = waveform(samples.full, scale),
+                    bass = waveform(samples.bass, scale),
+                    treble = waveform(samples.treble, scale),
                     startSeconds = startSeconds.toFloat(),
                     windowSeconds = samples.full.size.toFloat() / envelopeRate,
+                    trackSeconds = format.takeIf { it.containsKey(MediaFormat.KEY_DURATION) }
+                        ?.getLong(MediaFormat.KEY_DURATION)?.takeIf { it > 0L }?.div(1_000_000f),
                 )
             } finally {
                 decoder.release()
@@ -67,24 +74,33 @@ object TempoAnalysis {
 
     private data class Bands(val full: List<Double>, val bass: List<Double>, val treble: List<Double>)
 
-    private suspend fun decodeEnvelope(extractor: MediaExtractor, decoder: MediaCodec, source: MediaFormat, startUs: Long): Bands {
+    private suspend fun decodeEnvelope(
+        extractor: MediaExtractor,
+        decoder: MediaCodec,
+        source: MediaFormat,
+        startUs: Long,
+        windowSeconds: Int,
+    ): Bands {
         var format = source
         var framesPerWindow = (format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / envelopeRate).coerceAtLeast(1)
         var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var encoding = AudioFormat.ENCODING_PCM_16BIT
-        val peaks = ArrayList<Double>(maxSeconds * envelopeRate)
+        var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var lowPassAlpha = bandCoefficient(180, sampleRate)
+        var highPassAlpha = bandCoefficient(1_800, sampleRate)
+        val peaks = ArrayList<Double>(windowSeconds * envelopeRate)
         var frames = 0
         var power = 0.0
         var lowPower = 0.0
         var highPower = 0.0
         var lowState = 0.0
         var highState = 0.0
-        val bassPeaks = ArrayList<Double>(maxSeconds * envelopeRate)
-        val treblePeaks = ArrayList<Double>(maxSeconds * envelopeRate)
+        val bassPeaks = ArrayList<Double>(windowSeconds * envelopeRate)
+        val treblePeaks = ArrayList<Double>(windowSeconds * envelopeRate)
         var inputEnded = false
         val info = MediaCodec.BufferInfo()
 
-        while (peaks.size < maxSeconds * envelopeRate) {
+        while (peaks.size < windowSeconds * envelopeRate) {
             currentCoroutineContext().ensureActive()
             if (!inputEnded) {
                 val inputIndex = decoder.dequeueInputBuffer(5_000)
@@ -92,7 +108,7 @@ object TempoAnalysis {
                     val buffer = requireNotNull(decoder.getInputBuffer(inputIndex))
                     val count = extractor.readSampleData(buffer, 0)
                     val time = extractor.sampleTime
-                    inputEnded = count < 0 || time >= startUs + maxSeconds * 1_000_000L
+                    inputEnded = count < 0 || time >= startUs + windowSeconds * 1_000_000L
                     if (inputEnded) {
                         decoder.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     } else {
@@ -106,34 +122,62 @@ object TempoAnalysis {
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     format = decoder.outputFormat
                     channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    framesPerWindow = (format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / envelopeRate).coerceAtLeast(1)
+                    sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    framesPerWindow = (sampleRate / envelopeRate).coerceAtLeast(1)
+                    lowPassAlpha = bandCoefficient(180, sampleRate)
+                    highPassAlpha = bandCoefficient(1_800, sampleRate)
                     encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING))
                         format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                     require(encoding == AudioFormat.ENCODING_PCM_16BIT || encoding == AudioFormat.ENCODING_PCM_FLOAT)
                 }
                 else -> if (outputIndex >= 0) {
+                    val outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    if (info.size == 0) {
+                        decoder.releaseOutputBuffer(outputIndex, false)
+                        if (outputEnded) break
+                        continue
+                    }
                     val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
                     val pcm = requireNotNull(decoder.getOutputBuffer(outputIndex)).order(ByteOrder.nativeOrder())
                     pcm.limit(info.offset + info.size)
                     pcm.position(info.offset)
-                    while (pcm.remaining() >= channels * bytesPerSample && peaks.size < maxSeconds * envelopeRate) {
+                    val frameBytes = channels * bytesPerSample
+                    val leadingFrames = ((startUs - info.presentationTimeUs).coerceAtLeast(0L) *
+                        sampleRate / 1_000_000L).coerceAtMost((pcm.remaining() / frameBytes).toLong())
+                    pcm.position(pcm.position() + leadingFrames.toInt() * frameBytes)
+                    while (pcm.remaining() >= frameBytes && peaks.size < windowSeconds * envelopeRate) {
+                        var mono = 0.0
                         repeat(channels) {
                             val sample = if (bytesPerSample == 4) pcm.float.toDouble() else pcm.short / 32768.0
+                            mono += sample
                             power += sample * sample
                         }
+                        mono /= channels
+                        lowState += lowPassAlpha * (mono - lowState)
+                        highState += highPassAlpha * (mono - highState)
+                        val treble = mono - highState
+                        lowPower += lowState * lowState
+                        highPower += treble * treble
                         if (++frames == framesPerWindow) {
                             peaks += sqrt(power / (frames * channels))
+                            bassPeaks += sqrt(lowPower / frames)
+                            treblePeaks += sqrt(highPower / frames)
                             power = 0.0
+                            lowPower = 0.0
+                            highPower = 0.0
                             frames = 0
                         }
                     }
                     decoder.releaseOutputBuffer(outputIndex, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    if (outputEnded) break
                 }
             }
         }
         return Bands(peaks, bassPeaks, treblePeaks)
     }
+
+    private fun bandCoefficient(frequency: Int, sampleRate: Int): Double =
+        1 - kotlin.math.exp(-2 * Math.PI * frequency / sampleRate)
 
     private fun waveform(envelope: List<Double>, scale: Double): List<Float> {
         if (envelope.isEmpty() || scale < .0001) return emptyList()
@@ -145,11 +189,8 @@ object TempoAnalysis {
         }
     }
 
-    private fun analyze(envelope: List<Double>): AudioAnalysis {
-        val maximum = envelope.maxOrNull() ?: 0.0
-        if (maximum < .0001) return AudioAnalysis(null, emptyList())
-        val waveform = waveform(envelope, maximum)
-        if (envelope.size < envelopeRate * 8) return AudioAnalysis(null, waveform)
+    private fun estimateTempo(envelope: List<Double>): Int? {
+        if (envelope.size < envelopeRate * 8 || (envelope.maxOrNull() ?: 0.0) < .0001) return null
         val onsets = DoubleArray(envelope.size) { index ->
             if (index < 4) 0.0 else (envelope[index] - envelope[index - 4]).coerceAtLeast(0.0)
         }
@@ -172,8 +213,7 @@ object TempoAnalysis {
 
         val lags = 33..100
         val best = lags.maxBy { lag -> score(lag) + .35 * score(lag * 2) }
-        val bpm = (60.0 * envelopeRate / best).roundToInt().takeIf { score(best) > .12 }
-        return AudioAnalysis(bpm, waveform)
+        return (60.0 * envelopeRate / best).roundToInt().takeIf { score(best) > .12 }
     }
 
     fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Float {
