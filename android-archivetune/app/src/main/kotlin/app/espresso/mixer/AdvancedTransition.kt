@@ -1,7 +1,10 @@
 package app.espresso.mixer
 
 import java.io.Serializable
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.round
+import kotlin.math.sin
 import kotlin.math.roundToLong
 
 enum class MixCurve(val label: String) {
@@ -142,10 +145,17 @@ private fun suggestDesktopMix(a: MixTrackTiming, b: MixTrackTiming): MixSettings
 internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, overlapMs: Long): Double {
     return when (curve) {
         MixCurve.Smooth -> {
-            val gain = (1 - kotlin.math.cos(Math.PI * x)) * .5
+            val gain = (1 - cos(PI * x)) * .5
             if (incoming) gain else 1 - gain
         }
-        MixCurve.Overlap -> 1.0
+        MixCurve.Overlap -> if (incoming) {
+            // Ease the incoming track under the outgoing track while the effects open.
+            val rise = sin(PI * x * .5)
+            rise * rise * rise
+        } else {
+            val release = (2 * x - 1).coerceAtLeast(0.0)
+            (1 + cos(PI * release)) * .5
+        }
         MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
         MixCurve.CutFadeOut -> if (incoming) (if (x >= .5) 1.0 else 0.0) else minOf(1.0, (1 - x) * 2)
         MixCurve.CutFadeIn -> if (incoming) minOf(1.0, x * 2) else if (x < .995) 1.0 else 0.0
