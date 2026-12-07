@@ -429,6 +429,7 @@ private enum class TransitionPreset(
     Custom("Personalizado", MixCurve.Custom, MixEq.Custom, MixFilter.Custom),
     Fade("Fundido", MixCurve.Smooth, MixEq.BassSwap),
     Crescendo("Crescendo", MixCurve.Overlap, MixEq.BassEnd, MixFilter.Split),
+    FilteredOverlap("Entrada filtrada", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowIncoming, bars = 8),
     Fusion("Fusión", MixCurve.Overlap, MixEq.ThreeBands),
     BassWave("Onda de graves", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowBoth),
     Gradual("Gradual", MixCurve.FadeInOut, MixEq.BassSwap, MixFilter.HighBoth),

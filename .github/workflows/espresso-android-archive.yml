@@ -83,6 +83,6 @@ jobs:
           mv Espresso-midnightly-14-win-x64.zip Espresso-midnightly-30-win-x64.zip
           gh release create midnightly-30 --draft --prerelease --latest=false \
             --target "$GITHUB_SHA" --title 'Espresso Midnightly 30' \
-            --notes 'Espresso Android 0.1.30 refuerza la separación de graves en los intercambios de EQ para evitar que el bombo de la pista entrante se cuele antes del relevo.' \
+            --notes 'Espresso Android 0.1.30 refuerza la separación de graves en los intercambios de EQ para evitar que el bombo de la pista entrante se cuele antes del relevo. El preajuste Entrada filtrada aplica el filtro solo a la pista entrante.' \
             'Espresso-midnightly-30-android.apk#Espresso Android 0.1.30' Espresso-midnightly-30-win-x64.zip
           gh release edit midnightly-30 --draft=false --latest=false
