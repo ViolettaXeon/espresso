@@ -69,7 +69,11 @@ internal object DesktopMixRenderer {
         val output = FloatArray(frames * 2)
         val effect = settings.effect
         val send = if (effect != MixEffect.None && overlap > 0) FloatArray(output.size) else null
-        val shape = DeckShape()
+        val exchangeBass = when (settings.eq) {
+            MixEq.BassSwap, MixEq.BassStart, MixEq.BassEnd, MixEq.ThreeBands -> true
+            else -> false
+        }
+        val shape = DeckShape(exchangeBass)
         var bassA = 1.0
         var bassB = if (overlap > 0) settings.bassGain(true, 0.0) else 1.0
         val random = DesktopRandom(42)
@@ -150,16 +154,20 @@ internal object DesktopMixRenderer {
         return 1 - exp(-2 * Math.PI * frequency / MIX_SAMPLE_RATE)
     }
 
-    private class DeckShape {
+    private class DeckShape(exchangeBass: Boolean) {
+        private val crossover = if (exchangeBass) BassCrossover() else null
         private val low = DoubleArray(4)
         private val mid = DoubleArray(4)
         private val filter1 = DoubleArray(4)
         private val filter2 = DoubleArray(4)
 
         fun process(sample: Double, index: Int, bass: Double, mids: Double, treble: Double, filter: Double, pole: Double): Double {
-            low[index] += .01695 * (sample - low[index])
+            val bassBand = if (crossover != null) sample - crossover.removeBass(sample, index) else {
+                low[index] += .01695 * (sample - low[index])
+                low[index]
+            }
             mid[index] += .2264 * (sample - mid[index])
-            val eq = low[index] * bass + (mid[index] - low[index]) * mids + (sample - mid[index]) * treble
+            val eq = bassBand * bass + (mid[index] - bassBand) * mids + (sample - mid[index]) * treble
             if (filter == 0.0) {
                 filter1[index] = eq
                 filter2[index] = eq
@@ -170,6 +178,36 @@ internal object DesktopMixRenderer {
             filter2[index] += pole * (first - filter2[index])
             val wet = if (filter > 0) filter2[index] else first - filter2[index]
             return eq + (wet - eq) * minOf(1.0, abs(filter) * 12)
+        }
+    }
+
+    // A sixth-order Butterworth high-pass matches the deep kick attenuation measured
+    // before the bass exchange in the mix reference. Its complement keeps unity EQ transparent.
+    private class BassCrossover {
+        private val stages = arrayOf(.5176380902, .7071067812, 1.9318516526).map(::HighPass)
+
+        fun removeBass(input: Double, channel: Int): Double {
+            var sample = input
+            for (stage in stages) sample = stage.process(sample, channel)
+            return sample
+        }
+
+        private class HighPass(q: Double) {
+            private val angle = 2 * Math.PI * 190 / MIX_SAMPLE_RATE
+            private val cosine = kotlin.math.cos(angle)
+            private val a0 = 1 + kotlin.math.sin(angle) / (2 * q)
+            private val b0 = (1 + cosine) / (2 * a0)
+            private val a1 = -2 * cosine / a0
+            private val a2 = 2 / a0 - 1
+            private val z1 = DoubleArray(4)
+            private val z2 = DoubleArray(4)
+
+            fun process(x: Double, channel: Int): Double {
+                val y = b0 * x + z1[channel]
+                z1[channel] = -2 * b0 * x - a1 * y + z2[channel]
+                z2[channel] = b0 * x - a2 * y
+                return y
+            }
         }
     }
 
