@@ -16,6 +16,7 @@ internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
     MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
     MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
     MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
+    MixCurve.RampCut -> (if (fraction < .98f) 1f else (1f - fraction) * 50f) to fraction
 }
 
 @OptIn(UnstableApi::class)

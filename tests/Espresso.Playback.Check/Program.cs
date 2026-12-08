@@ -87,8 +87,13 @@ if (targetMix.Length != 2 || targetMix[0].Count != 5 * Track.SampleRate * 2 || t
 
 var loopEcho = matched.WithPreset(Preset.LoopEcho);
 var loopReverb = matched.WithPreset(Preset.LoopReverb);
+var mashup = matched.WithPreset(Preset.Mashup);
 if (loopEcho is not { Bars: 4, LoopBeats: 4, Effect: EffectMode.EchoHalfEnd } ||
     loopReverb is not { Bars: 2, LoopBeats: 1, Effect: EffectMode.ReverbEnd } ||
+    mashup is not { Bars: 4, Volume: VolumeMode.RampCut, Eq: EqMode.BassCenter, Filter: FilterMode.LowIn } ||
+    Automation.Volume(mashup, true, 0) != 0 || Automation.Volume(mashup, true, .5) != .5 ||
+    Automation.Volume(mashup, true, 1) != 1 || Automation.Volume(mashup, false, .5) != 1 ||
+    Automation.Volume(mashup, false, 1) != 0 ||
     Automation.BassSwitch(EqMode.BassCenter) != .5 ||
     Automation.EffectSend(loopEcho.Effect, 4, 8) != 0 ||
     Automation.EffectSend(loopEcho.Effect, 6, 8) != .5)

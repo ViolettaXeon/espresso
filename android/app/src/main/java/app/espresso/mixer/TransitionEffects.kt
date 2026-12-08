@@ -32,7 +32,7 @@ internal fun MixSettings.treatment(progress: Float, incoming: Boolean, bpm: Int?
     val cutoff = if (incoming) (1 - x) * (1 - x) else x * x
     val bass = if (eq == MixEq.BassSwap) {
         val open = if (incoming) (x * 4 - 1.5f).coerceIn(0f, 1f) else (2.5f - x * 4).coerceIn(0f, 1f)
-        .12f + .88f * open
+        .04f + .96f * open
     } else 1f
     val low = when (filter) {
         MixFilter.LowBoth -> true
@@ -60,8 +60,9 @@ internal class PcmTreatment(private val sampleRate: Int, private val channels: I
     private val delay = FloatArray(tapCapacity * channels)
     private val low = FloatArray(channels)
     private val high = FloatArray(channels)
-    private val bass = FloatArray(channels)
-    private val bassCoefficient = coefficient(165f)
+    private val bass1 = FloatArray(channels)
+    private val bass2 = FloatArray(channels)
+    private val bassCoefficient = coefficient(175f)
     private val smoothing = coefficient(65f)
     private var lowCoefficient = 1f
     private var highCoefficient = 0f
@@ -79,7 +80,7 @@ internal class PcmTreatment(private val sampleRate: Int, private val channels: I
     fun setTreatment(value: AudioTreatment) {
         if (value == target) return
         target = value
-        lowTarget = if (value.lowPass == 0f) 1f else coefficient(20_000f * exp(-4.1f * value.lowPass))
+        lowTarget = if (value.lowPass == 0f) 1f else coefficient(20_000f * exp(-4.89f * value.lowPass))
         highTarget = if (value.highPass == 0f) 0f else coefficient(28f * exp(4.5f * value.highPass))
         echoFrames = frames(value.delayMs)
     }
@@ -94,8 +95,9 @@ internal class PcmTreatment(private val sampleRate: Int, private val channels: I
         low[channel] += lowCoefficient * (sample - low[channel])
         high[channel] += highCoefficient * (low[channel] - high[channel])
         val filtered = low[channel] - if (highCoefficient > .00001f) high[channel] else 0f
-        bass[channel] += bassCoefficient * (filtered - bass[channel])
-        val dry = filtered + (bassGain - 1f) * bass[channel]
+        bass1[channel] += bassCoefficient * (filtered - bass1[channel])
+        bass2[channel] += bassCoefficient * (bass1[channel] - bass2[channel])
+        val dry = filtered + (bassGain - 1f) * bass2[channel]
         val echo = if (target.reverb) {
             tap(reverbFirst, channel) * .46f + tap(reverbSecond, channel) * .32f + tap(reverbThird, channel) * .22f
         } else tap(echoFrames, channel)

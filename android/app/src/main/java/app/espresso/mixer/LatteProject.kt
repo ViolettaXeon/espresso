@@ -97,6 +97,7 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
         incomingOffset = incoming?.roundToInt()?.coerceIn(0, 30) ?: 0,
         curve = when (settings.optInt("Volume")) {
             1 -> MixCurve.Overlap
+            4, 7 -> MixCurve.RampCut
             5 -> MixCurve.Cut
             else -> MixCurve.Smooth
         },

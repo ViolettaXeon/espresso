@@ -1,13 +1,13 @@
 namespace Espresso.Audio;
 
-public enum VolumeMode { Smooth, Overlap, FadeInOut, CutFadeOut, CutFadeIn, CenterCut, Custom }
+public enum VolumeMode { Smooth, Overlap, FadeInOut, CutFadeOut, CutFadeIn, CenterCut, Custom, RampCut }
 public enum EqMode { None, BassCenter, BassEnd, BassStart, ThreeBands, BassFast, BassLong, Custom }
 public enum FilterMode { None, LowOut, LowIn, LowBoth, LowInHighOut, HighOut, HighIn, HighBoth, HighInLowOut, HighMidOut, NoiseOut, Custom }
 public enum EffectMode { None, ReverbMid, ReverbCut, ReverbEnd, EchoHalfCut, EchoHalfEnd, EchoQuarterThreeCut, EchoQuarterThreeEnd, EchoOneCut, EchoOneEnd, DelayHalfCut, DelayQuarterThreeCut }
 public enum Preset
 {
     Auto, Custom, Fade, Crescendo, Fusion, BassWave, Gradual, Cut, Dissolve, Impact, WarmEcho, None,
-    StartBass, OverlapHighPass, ShortLowPass, ShortSplitFilter, LoopEcho, LoopReverb
+    StartBass, OverlapHighPass, ShortLowPass, ShortSplitFilter, LoopEcho, LoopReverb, Mashup
 }
 
 public sealed record Envelope(double Start, double Middle, double End)
@@ -75,6 +75,7 @@ public sealed record Transition
             Preset.ShortSplitFilter => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.LowInHighOut, EffectMode.None),
             Preset.LoopEcho => (VolumeMode.Overlap, EqMode.ThreeBands, FilterMode.HighIn, EffectMode.EchoHalfEnd),
             Preset.LoopReverb => (VolumeMode.Smooth, EqMode.BassCenter, FilterMode.LowInHighOut, EffectMode.ReverbEnd),
+            Preset.Mashup => (VolumeMode.RampCut, EqMode.BassCenter, FilterMode.LowIn, EffectMode.None),
             _ => (VolumeMode.Overlap, EqMode.BassCenter, FilterMode.LowIn, EffectMode.None)
         };
 
@@ -88,6 +89,7 @@ public sealed record Transition
             Preset.ShortLowPass or Preset.ShortSplitFilter => next with { MixSeconds = 5 },
             Preset.LoopEcho => next with { Bars = 4, MixSeconds = null, OverlapLimit = null, LoopBeats = 4 },
             Preset.LoopReverb => next with { Bars = 2, MixSeconds = null, OverlapLimit = null, LoopBeats = 1 },
+            Preset.Mashup => next with { Bars = 4, MixSeconds = null, OverlapLimit = null },
             _ => next
         };
     }
@@ -184,6 +186,7 @@ public static class Automation
             VolumeMode.CutFadeIn => incoming ? Math.Min(1, x * 2) : 1 - Step(x, VolumeCutEnd),
             VolumeMode.CenterCut => incoming ? Step(x, Center) : 1 - Step(x, Center),
             VolumeMode.Custom => (incoming ? state.VolumeCurve.B : state.VolumeCurve.A).At(x),
+            VolumeMode.RampCut => incoming ? x : 1 - Step(x, VolumeCutEnd),
             _ => incoming ? Smooth(x) : 1 - Smooth(x)
         };
     }
@@ -194,7 +197,7 @@ public static class Automation
     {
         VolumeMode.CenterCut => Center,
         VolumeMode.CutFadeOut when incoming => Center,
-        VolumeMode.CutFadeIn when !incoming => VolumeCutEnd,
+        VolumeMode.CutFadeIn or VolumeMode.RampCut when !incoming => VolumeCutEnd,
         _ => null
     };
 

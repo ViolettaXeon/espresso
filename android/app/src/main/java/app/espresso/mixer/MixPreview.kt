@@ -11,7 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
 enum class MixCurve(val label: String) {
-    Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central")
+    Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central"), RampCut("Entrada progresiva")
 }
 
 data class MixSettings(
