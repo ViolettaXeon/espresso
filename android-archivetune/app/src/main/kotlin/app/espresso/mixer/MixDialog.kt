@@ -556,15 +556,17 @@ private fun TransitionTimeline(
     val currentDurations by rememberUpdatedState(durations)
     val onSelect by rememberUpdatedState(selectStart)
     val scheme = MaterialTheme.colorScheme
-    val colors = listOf(MixVolumeColor, MixEqColor, MixEqColor.copy(alpha = .63f),
+    val colors = listOf(MixEqColor, MixEqColor.copy(alpha = .63f),
         MixEqColor.copy(alpha = .38f), MixFilterColor, MixEffectColor)
+    val volumeGuides = remember(settings, bpm, overlapMs) {
+        listOf(settings.volumeGuide(false, bpm, overlapMs), settings.volumeGuide(true, bpm, overlapMs))
+    }
     val curves = remember(settings, bpm, overlapMs) {
         List(2) { lane ->
             List(201) { step ->
                 val x = step / 200.0
                 val incoming = lane == 1
                 listOf(
-                    settings.volumeGain(incoming, x, bpm, overlapMs).toFloat(),
                     settings.bassGain(incoming, x).toFloat(),
                     settings.midGain(incoming, x).toFloat(),
                     settings.trebleGain(incoming, x).toFloat(),
@@ -659,38 +661,40 @@ private fun TransitionTimeline(
                     }
                     colors.forEachIndexed curve@{ index, color ->
                         val category = when (index) {
-                            0 -> 0
-                            in 1..3 -> 1
-                            4 -> 2
+                            in 0..2 -> 1
+                            3 -> 2
                             else -> 3
                         }
                         if (effectPage != null && effectPage != category) return@curve
                         val points = curves[lane]
-                        if (overlapMs <= 0 || index == 1 && settings.eq == MixEq.None ||
-                            index in 2..3 && settings.eq != MixEq.ThreeBands ||
-                            index == 4 && settings.filter == MixFilter.None ||
-                            index == 5 && (lane == 1 || settings.effect == MixEffect.None)
+                        if (overlapMs <= 0 || index == 0 && settings.eq == MixEq.None ||
+                            index in 1..2 && settings.eq != MixEq.ThreeBands ||
+                            index == 3 && settings.filter == MixFilter.None ||
+                            index == 4 && (lane == 1 || settings.effect == MixEffect.None)
                         ) return@curve
                         val path = Path()
                         val floor = center + laneHeight * .40f
-                        val volumeMax = center - laneHeight * .40f
-                        when (index) {
-                            0 -> path.moveTo(left, if (lane == 0) volumeMax else floor)
-                            1 -> path.moveTo(left, if (lane == 0) center else floor)
-                        }
+                        if (index == 0) path.moveTo(left, if (lane == 0) center else floor)
                         points.forEachIndexed { step, values ->
                             val value = values[index]
-                            val y = when (index) {
-                                0 -> floor - value * laneHeight * .80f
-                                4 -> center + value * laneHeight * .40f
-                                else -> floor - value * laneHeight * .40f
-                            }
+                            val y = if (index == 3) center + value * laneHeight * .40f
+                                else floor - value * laneHeight * .40f
                             val x = left + span * step / points.lastIndex
-                            if (step == 0 && index !in 0..1) path.moveTo(x, y) else path.lineTo(x, y)
+                            if (step == 0 && index != 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
-                        if (index == 0) path.lineTo(right, if (lane == 0) floor else volumeMax)
-                        if (index == 5 && settings.effect.isCut) path.lineTo(right, floor)
+                        if (index == 4 && settings.effect.isCut) path.lineTo(right, floor)
                         drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
+                    }
+                    if ((effectPage == null || effectPage == 0) && volumeGuides[lane].isNotEmpty()) {
+                        val floor = center + laneHeight * .385f
+                        val height = laneHeight * .77f
+                        val path = Path()
+                        volumeGuides[lane].forEachIndexed { index, point ->
+                            val x = left + span * point.position
+                            val y = floor - point.level.coerceIn(0f, 1f) * height
+                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(path, MixVolumeColor, style = Stroke(width = 1.8.dp.toPx()))
                     }
                 }
                 if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {

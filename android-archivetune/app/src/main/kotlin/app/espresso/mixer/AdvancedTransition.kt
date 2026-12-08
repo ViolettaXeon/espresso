@@ -162,7 +162,7 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
         MixCurve.Linear -> if (incoming) x else 1 - x
         MixCurve.FastExit -> if (incoming) minOf(1.0, x * 2) else (1 - (x - .6).coerceAtLeast(0.0) / .4).coerceAtLeast(0.0)
         MixCurve.BarFade, MixCurve.BarOverlap -> {
-            val oneBar = (240_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1.0)
+            val oneBar = oneBarFraction(bpm, overlapMs)
             when {
                 !incoming -> if (x < oneBar) 1.0 else 0.0
                 curve == MixCurve.BarOverlap -> 1.0
@@ -170,6 +170,54 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
             }
         }
     }
+}
+
+private fun MixSettings.oneBarFraction(bpm: Int?, overlapMs: Long): Double =
+    (240_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1.0)
+
+internal data class VolumePoint(val position: Float, val level: Float)
+
+// The editor shows the selected fader guide. The renderer also applies the
+// protection that eases in the incoming deck during Superposición.
+internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Long): List<VolumePoint> {
+    if (overlapMs <= 0 || curve == MixCurve.None) return emptyList()
+    val before = if (incoming) 0f else 1f
+    val after = 1f - before
+    val fullAtCenter = VolumePoint(.5f, 1f)
+    val fullAtStart = VolumePoint(0f, 1f)
+    val fullAtEnd = VolumePoint(1f, 1f)
+    val points = when (curve) {
+        MixCurve.Smooth -> List(65) { index ->
+            val t = (if (incoming) index else 64 - index) / 64f
+            // Cubic Bézier with control points (.4, 0) and (.4, 1).
+            val position = 1.2f * t * (1 - t) + t * t * t
+            val level = t * t * (3 - 2 * t)
+            VolumePoint(if (incoming) position else 1 - position, level)
+        }
+        MixCurve.Overlap -> listOf(fullAtStart, fullAtEnd)
+        MixCurve.FadeInOut, MixCurve.FastExit -> listOf(fullAtCenter)
+        MixCurve.CutFadeOut -> if (incoming) listOf(fullAtStart) else listOf(fullAtCenter)
+        MixCurve.CutFadeIn -> if (incoming) listOf(fullAtCenter) else listOf(fullAtEnd)
+        MixCurve.Cut -> if (incoming) {
+            listOf(VolumePoint(.5f - 1f / 30f, 0f), fullAtCenter)
+        } else {
+            listOf(fullAtCenter, VolumePoint(.5f + 1f / 30f, 0f))
+        }
+        MixCurve.BarFade, MixCurve.BarOverlap -> {
+            val bar = oneBarFraction(bpm, overlapMs).toFloat()
+            val handoff = VolumePoint(bar, 1f)
+            when {
+                !incoming -> listOf(handoff, VolumePoint(bar, 0f))
+                curve == MixCurve.BarOverlap -> listOf(fullAtStart)
+                else -> listOf(handoff)
+            }
+        }
+        MixCurve.Custom -> listOf(0f, .5f, 1f).map { x ->
+            VolumePoint(x, volumeGain(incoming, x.toDouble(), bpm, overlapMs).toFloat())
+        }
+        MixCurve.Linear, MixCurve.None -> emptyList()
+    }
+    return listOf(VolumePoint(0f, before)) + points + VolumePoint(1f, after)
 }
 
 private fun MixSettings.overlapIncomingGain(progress: Double): Double {
