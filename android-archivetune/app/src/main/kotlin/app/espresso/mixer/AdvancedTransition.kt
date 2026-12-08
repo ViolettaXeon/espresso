@@ -149,9 +149,7 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
             if (incoming) gain else 1 - gain
         }
         MixCurve.Overlap -> if (incoming) {
-            // Ease the incoming track under the outgoing track while the effects open.
-            val rise = sin(PI * x * .5)
-            rise * rise * rise
+            overlapIncomingGain(x)
         } else {
             val release = (2 * x - 1).coerceAtLeast(0.0)
             (1 + cos(PI * release)) * .5
@@ -173,6 +171,11 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
             }
         }
     }
+}
+
+internal fun overlapIncomingGain(progress: Double): Double {
+    val rise = sin(PI * progress * .5)
+    return rise * rise * rise
 }
 
 internal fun desktopGridTempo(bpm: Int?): Float? {

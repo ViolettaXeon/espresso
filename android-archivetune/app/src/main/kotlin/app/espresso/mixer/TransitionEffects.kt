@@ -52,7 +52,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
         return 1.0 - (if (incoming) advanced.filter.incoming else advanced.filter.outgoing).at(x.toFloat())
 
     if (incoming) {
-        val sweep = (1 - x * 2).coerceAtLeast(0.0)
+        val sweep = if (curve == MixCurve.Overlap) 1.0 - overlapIncomingGain(x) else (1 - x * 2).coerceAtLeast(0.0)
         return when (filter) {
             MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> sweep
             MixFilter.HighIncoming, MixFilter.HighBoth, MixFilter.ReverseSplit -> -sweep

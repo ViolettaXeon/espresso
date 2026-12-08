@@ -42,6 +42,25 @@ class DesktopMixRendererTest {
         assertTrue(rms(output, 1.85, 1.9, 0) < .08 * outgoingLevel)
     }
 
+    @Test
+    fun filteredOverlapKeepsOpeningWhileTheIncomingTrackRisesPastTheCenter() {
+        val incoming = stereoTone(4000)
+        val silence = MixPcm(0, FloatArray(incoming.size))
+        val track = MixPcm(0, incoming)
+        val overlap = MixSettings(curve = MixCurve.Overlap)
+        val dry = DesktopMixRenderer.render(silence, track, overlap, 120, window, audition = false) {}
+        val filtered = DesktopMixRenderer.render(
+            silence, track, overlap.copy(filter = MixFilter.LowIncoming), 120, window, audition = false,
+        ) {}
+
+        val center = rms(filtered, 1.0, 1.05) / rms(dry, 1.0, 1.05)
+        val late = rms(filtered, 1.5, 1.55) / rms(dry, 1.5, 1.55)
+        val end = rms(filtered, 1.94, 1.99) / rms(dry, 1.94, 1.99)
+        assertTrue("The filter opened too soon at the center: ${center}", center < .2)
+        assertTrue("The filter did not open gradually: ${late}", late > .6 && late < .95)
+        assertTrue("The filter still attenuated the end: ${end}", end > .98)
+    }
+
     private val window = DesktopMixWindow(0, 0, 2000, 0, 0, 1.0, 1.0)
 
     private fun stereoTone(frequency: Int, channel: Int? = null): FloatArray =
