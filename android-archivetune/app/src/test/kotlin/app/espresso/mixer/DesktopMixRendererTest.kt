@@ -68,8 +68,28 @@ class DesktopMixRendererTest {
         val fullLevel = .5 * MIX_GAIN / sqrt(2.0)
 
         assertTrue(rms(filtered, .5, .55) < .06 * fullLevel)
-        assertTrue(rms(filtered, .8, .85) > .4 * fullLevel)
+        assertTrue(rms(filtered, .8, .85) in (.25 * fullLevel)..(.55 * fullLevel))
         assertEquals(fullLevel, rms(filtered, 1.05, 1.10), .0001)
+    }
+
+    @Test
+    fun eightBarMixKeepsIncomingPercussionBelowTheOutgoingPhraseUntilTheHandoff() {
+        val take = MixTrackTiming(210_000, 103)
+        val (settings, bpm, actualWindow) = MixSettings(automatic = true).desktopPlan(take, take, audition = true)
+        assertEquals(8, settings.advanced.bars)
+        assertEquals(18_641L, actualWindow.overlap)
+        val duration = actualWindow.overlap / 1000.0
+        val frames = (duration * MIX_SAMPLE_RATE).toInt() + 1
+        val a = FloatArray(frames * 2) { i -> if (i % 2 == 0) toneSample(4000, i / 2) else 0f }
+        val b = FloatArray(frames * 2) { i ->
+            if (i % 2 == 0) toneSample(80, i / 2) else toneSample(4000, i / 2)
+        }
+        val result = DesktopMixRenderer.render(MixPcm(0, a), MixPcm(0, b), settings, bpm,
+            actualWindow.copy(startA = 0, startB = 0, lead = 0, tail = 0), audition = false) {}
+        val fullLevel = .5 * MIX_GAIN / sqrt(2.0)
+        assertTrue(rms(result, duration * .34, duration * .36, 1) < .3 * fullLevel)
+        assertEquals(fullLevel, rms(result, duration * .34, duration * .36, 0), .004)
+        assertEquals(fullLevel, rms(result, duration * .52, duration * .54, 1), .0002)
     }
 
     @Test
@@ -146,8 +166,11 @@ class DesktopMixRendererTest {
     private fun stereoTone(frequency: Int, channel: Int? = null): FloatArray =
         FloatArray(MIX_SAMPLE_RATE * 4) { i ->
             if (channel != null && i % 2 != channel) 0f
-            else (.5 * sin(2 * PI * frequency * (i / 2) / MIX_SAMPLE_RATE)).toFloat()
+            else toneSample(frequency, i / 2)
         }
+
+    private fun toneSample(frequency: Int, frame: Int): Float =
+        (.5 * sin(2 * PI * frequency * frame / MIX_SAMPLE_RATE)).toFloat()
 
     private fun renderTone(frequency: Int, eq: MixEq): FloatArray {
         val samples = stereoTone(frequency)

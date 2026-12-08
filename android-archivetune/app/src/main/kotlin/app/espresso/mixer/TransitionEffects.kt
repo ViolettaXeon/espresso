@@ -54,7 +54,10 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
     if (incoming) {
         val sweep = (1 - x * 2).coerceAtLeast(0.0)
         return when (filter) {
-            MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> sweep
+            // Keep the incoming percussion tucked under the outgoing phrase.
+            // The filter still reaches bypass at the center, with the bass handoff.
+            MixFilter.LowIncoming -> sweep + .85 * sweep * (1 - sweep)
+            MixFilter.LowBoth, MixFilter.Split -> sweep
             MixFilter.HighIncoming, MixFilter.HighBoth, MixFilter.ReverseSplit -> -sweep
             else -> 0.0
         }
