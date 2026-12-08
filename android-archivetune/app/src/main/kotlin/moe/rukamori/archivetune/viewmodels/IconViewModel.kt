@@ -68,6 +68,7 @@ data class AppIconUiModel(
     val id: String,
     val name: String?,
     @StringRes val nameResId: Int?,
+    val subtitle: String?,
     val author: String?,
     val githubAuthorUrl: String?,
     val sourceUrl: String?,
@@ -191,6 +192,7 @@ class IconViewModel
                         id = icon.id,
                         name = icon.name,
                         nameResId = if (icon.isDefault) R.string.app_icon_default else null,
+                        subtitle = icon.subtitle,
                         author = icon.author,
                         githubAuthorUrl = icon.githubAuthorUrl,
                         sourceUrl = icon.sourceUrl,
@@ -260,6 +262,7 @@ class IconViewModel
 
         private fun AppIconUiModel.matches(query: String): Boolean =
             name?.contains(query, ignoreCase = true) == true ||
+                subtitle?.contains(query, ignoreCase = true) == true ||
                 author?.contains(query, ignoreCase = true) == true ||
                 id.contains(query, ignoreCase = true)
 

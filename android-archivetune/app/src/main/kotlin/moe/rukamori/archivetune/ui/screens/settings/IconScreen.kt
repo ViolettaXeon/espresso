@@ -1106,7 +1106,13 @@ private fun IconTile(
     )
     val select = remember(icon.id, onSelect) { { onSelect(icon.id) } }
     val showDetails = remember(icon.id, onShowDetails) { { onShowDetails(icon.id) } }
-    val author = icon.author
+    val name = appIconName(icon)
+    val subtitle =
+        if (icon.isDefault) {
+            name
+        } else {
+            icon.subtitle ?: icon.author ?: stringResource(R.string.app_icon_builtin)
+        }
 
     Column(
         modifier =
@@ -1139,7 +1145,7 @@ private fun IconTile(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = appIconName(icon),
+                text = name,
                 style =
                     if (icon.isSelected) {
                         MaterialTheme.typography.titleSmallEmphasized
@@ -1151,14 +1157,9 @@ private fun IconTile(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text =
-                    if (icon.isDefault || author == null) {
-                        stringResource(R.string.app_icon_builtin)
-                    } else {
-                        author
-                    },
+                text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
+                color = if (icon.isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

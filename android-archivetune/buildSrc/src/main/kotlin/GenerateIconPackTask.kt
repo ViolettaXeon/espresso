@@ -80,6 +80,7 @@ abstract class GenerateIconPackTask : DefaultTask() {
                         ?: throw GradleException("IconPack metadata entry $index must be an object.")
                 val id = entry.requiredString("Id", index)
                 val name = entry.requiredString("Name", index)
+                val subtitle = entry.optionalString("Subtitle")
                 val author = entry.requiredString("Author", index)
                 val source = entry.requiredString("Source", index)
                 val link = entry.optionalString("Link")
@@ -106,6 +107,7 @@ abstract class GenerateIconPackTask : DefaultTask() {
                 val catalogEntry = mapOf(
                     "id" to id,
                     "name" to name,
+                    "subtitle" to subtitle,
                     "author" to author,
                     "link" to link,
                     "githubAuthorUrl" to githubAuthorUrl,

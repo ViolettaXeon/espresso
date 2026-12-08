@@ -27,6 +27,7 @@ import javax.inject.Singleton
 data class AppIcon(
     val id: String,
     val name: String?,
+    val subtitle: String?,
     val author: String?,
     val githubAuthorUrl: String?,
     val sourceUrl: String?,
@@ -44,6 +45,7 @@ private data class GeneratedAppIcon(
     val id: String,
     val name: String,
     val author: String,
+    val subtitle: String = "",
     val githubAuthorUrl: String = "",
     val link: String = "",
     val source: String,
@@ -149,6 +151,7 @@ class AppIconRepository
                     AppIcon(
                         id = DefaultIconId,
                         name = null,
+                        subtitle = null,
                         author = null,
                         githubAuthorUrl = null,
                         sourceUrl = null,
@@ -172,6 +175,7 @@ class AppIconRepository
             return AppIcon(
                 id = generated.id,
                 name = generated.name,
+                subtitle = generated.subtitle.takeIf(String::isNotBlank),
                 author = generated.author,
                 githubAuthorUrl = generated.githubAuthorUrl.takeIf(String::isNotBlank),
                 sourceUrl = generated.link.takeIf(String::isNotBlank),

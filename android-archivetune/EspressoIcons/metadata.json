@@ -1,61 +1,71 @@
 [
   {
     "Id": "espresso_sailor_v_mask",
-    "Name": "Sailor V",
+    "Name": "Sailor V Mask",
+    "Subtitle": "Sailor V",
     "Author": "Espresso",
     "Source": "espresso_sailor_v_mask_material3.png"
   },
   {
     "Id": "espresso_ssj4",
-    "Name": "Dragon Ball",
+    "Name": "SSJ4",
+    "Subtitle": "Dragon Ball",
     "Author": "Espresso",
     "Source": "espresso_ssj4_material3.png"
   },
   {
     "Id": "espresso_bayonetta_luka_umbra",
-    "Name": "Bayonetta",
+    "Name": "Bayonetta & Luka Umbra",
+    "Subtitle": "Bayonetta",
     "Author": "Espresso",
     "Source": "espresso_bayonetta_luka_umbra_material3.png"
   },
   {
     "Id": "espresso_rogue_gambit_plush",
-    "Name": "X-Men",
+    "Name": "Rogue & Gambit Plush",
+    "Subtitle": "X-Men",
     "Author": "Espresso",
     "Source": "espresso_rogue_gambit_plush_material3.png"
   },
   {
     "Id": "espresso_lust_for_life",
-    "Name": "Lana Del Rey",
+    "Name": "Lust For Life",
+    "Subtitle": "Lana Del Rey",
     "Author": "Espresso",
     "Source": "espresso_lust_for_life_material3.png"
   },
   {
     "Id": "espresso_paradise",
-    "Name": "Lana del Rey",
+    "Name": "Paradise",
+    "Subtitle": "Lana del Rey",
     "Author": "Espresso",
     "Source": "espresso_paradise_material3.png"
   },
   {
     "Id": "espresso_gta_vi",
-    "Name": "Rockstar",
+    "Name": "GTA VI",
+    "Subtitle": "Rockstar",
     "Author": "Espresso",
     "Source": "espresso_gta_vi_material3.png"
   },
   {
     "Id": "espresso_wolverine_cyclops_visor",
-    "Name": "X-Men",
+    "Name": "Logan x Scott",
+    "Subtitle": "X-Men",
     "Author": "Espresso",
     "Source": "espresso_wolverine_cyclops_visor_material3.png"
   },
   {
     "Id": "espresso_jean_cyclops",
-    "Name": "X-Men",
+    "Name": "Scott x Jean",
+    "Subtitle": "X-Men",
     "Author": "Espresso",
     "Source": "espresso_jean_cyclops_material3.png"
   },
   {
     "Id": "espresso_wolverine",
-    "Name": "X-Men",
+    "Name": "Wolverine",
+    "Subtitle": "X-Men",
     "Author": "Espresso",
     "Source": "espresso_wolverine_material3.png"
   }
