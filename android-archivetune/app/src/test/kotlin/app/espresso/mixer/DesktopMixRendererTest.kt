@@ -49,12 +49,13 @@ class DesktopMixRendererTest {
         val outgoingLevel = .5 * MIX_GAIN / sqrt(2.0)
         val incoming = listOf(.1, .3, .5, .7, .93).map { rms(output, it, it + .04, 1) }
 
-        assertEquals(outgoingLevel, rms(output, .25, .8, 0), .0001)
+        assertEquals(outgoingLevel, rms(output, .25, .45, 0), .0001)
         assertTrue(incoming.zipWithNext().all { (earlier, later) -> earlier < later })
         assertTrue(incoming[1] < .08 * outgoingLevel)
         assertTrue(incoming[2] < .25 * outgoingLevel)
         assertTrue(incoming.last() > .95 * outgoingLevel)
-        assertTrue(rms(output, 1.85, 1.9, 0) < .08 * outgoingLevel)
+        assertTrue(rms(output, 1.05, 1.15, 0) < .15 * outgoingLevel)
+        assertTrue(rms(output, 1.85, 1.9, 0) < .02 * outgoingLevel)
     }
 
     @Test
@@ -81,15 +82,18 @@ class DesktopMixRendererTest {
         val duration = actualWindow.overlap / 1000.0
         val frames = (duration * MIX_SAMPLE_RATE).toInt() + 1
         val a = FloatArray(frames * 2) { i -> if (i % 2 == 0) toneSample(4000, i / 2) else 0f }
-        val b = FloatArray(frames * 2) { i ->
-            if (i % 2 == 0) toneSample(80, i / 2) else toneSample(4000, i / 2)
-        }
+        val b = FloatArray(frames * 2) { i -> if (i % 2 == 1) toneSample(4000, i / 2) else 0f }
         val result = DesktopMixRenderer.render(MixPcm(0, a), MixPcm(0, b), settings, bpm,
             actualWindow.copy(startA = 0, startB = 0, lead = 0, tail = 0), audition = false) {}
         val fullLevel = .5 * MIX_GAIN / sqrt(2.0)
         assertTrue(rms(result, duration * .34, duration * .36, 1) < .3 * fullLevel)
         assertEquals(fullLevel, rms(result, duration * .34, duration * .36, 0), .004)
         assertEquals(fullLevel, rms(result, duration * .52, duration * .54, 1), .0002)
+        val beforeSwap = rms(result, duration * .46, duration * .468, 0)
+        val afterSwap = rms(result, duration * .502, duration * .51, 0)
+        assertTrue("The outgoing phrase should lead until the last beat", beforeSwap > .95 * fullLevel)
+        assertTrue("The outgoing phrase should stay audible under the new lead", afterSwap in
+            (.10 * fullLevel)..(.15 * fullLevel))
     }
 
     @Test

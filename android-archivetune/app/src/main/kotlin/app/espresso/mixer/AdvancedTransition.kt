@@ -151,8 +151,7 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
         MixCurve.Overlap -> if (incoming) {
             overlapIncomingGain(x)
         } else {
-            val release = (2 * x - 1).coerceAtLeast(0.0)
-            (1 + cos(PI * release)) * .5
+            overlapOutgoingGain(x, bpm, overlapMs)
         }
         MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
         MixCurve.CutFadeOut -> if (incoming) 1.0 else minOf(1.0, (1 - x) * 2)
@@ -178,7 +177,7 @@ private fun MixSettings.oneBarFraction(bpm: Int?, overlapMs: Long): Double =
 internal data class VolumePoint(val position: Float, val level: Float)
 
 // The editor shows the selected fader guide. The renderer also applies the
-// protection that eases in the incoming deck during Superposición.
+// gain shaping that hands off the lead during Superposición.
 internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Long): List<VolumePoint> {
     if (overlapMs <= 0 || curve == MixCurve.None) return emptyList()
     val before = if (incoming) 0f else 1f
@@ -220,14 +219,31 @@ internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Lo
     return listOf(VolumePoint(0f, before)) + points + VolumePoint(1f, after)
 }
 
+private val MixSettings.hasFilteredBassHandoff: Boolean
+    get() = eq == MixEq.BassSwap &&
+        (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth || filter == MixFilter.Split)
+
 private fun MixSettings.overlapIncomingGain(progress: Double): Double {
-    val openByBassExchange = eq == MixEq.ThreeBands ||
-        eq == MixEq.BassSwap && (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth || filter == MixFilter.Split)
+    val openByBassExchange = eq == MixEq.ThreeBands || hasFilteredBassHandoff
     val position = if (openByBassExchange) (2 * progress).coerceAtMost(1.0) else progress
     val rise = sin(PI * position * .5)
     val gain = rise * rise * rise
     // Keep the early entrance subdued, then let the first kick arrive at full level.
     return if (openByBassExchange) gain * gain else gain
+}
+
+private fun MixSettings.overlapOutgoingGain(progress: Double, bpm: Int?, overlapMs: Long): Double {
+    val release = (2 * progress - 1).coerceAtLeast(0.0)
+    val tail = (1 + cos(PI * release)) * .5
+    if (!hasFilteredBassHandoff) return tail
+
+    // Hand over the lead in the beat before the bass swap. Keep a quiet
+    // outgoing layer after the swap so the end of its phrase can fade out.
+    val background = .125
+    if (progress >= .5) return background * tail
+    val beat = (60_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(.25)
+    val handoff = (1 - (.5 - progress) / beat).coerceAtLeast(0.0)
+    return background + (1 - background) * (1 + cos(PI * handoff)) * .5
 }
 
 internal fun desktopGridTempo(bpm: Int?): Float? {
