@@ -69,10 +69,7 @@ internal object DesktopMixRenderer {
         val output = FloatArray(frames * 2)
         val effect = settings.effect
         val send = if (effect != MixEffect.None && overlap > 0) FloatArray(output.size) else null
-        val exchangeBass = when (settings.eq) {
-            MixEq.BassSwap, MixEq.BassStart, MixEq.BassEnd, MixEq.ThreeBands -> true
-            else -> false
-        }
+        val exchangeBass = settings.eq != MixEq.None && settings.eq != MixEq.Custom
         val shape = DeckShape(exchangeBass)
         var bassA = 1.0
         var bassB = if (overlap > 0) settings.bassGain(true, 0.0) else 1.0
@@ -87,8 +84,9 @@ internal object DesktopMixRenderer {
             val loopFrame = if (repeatsA && inMix) elapsed % loop else elapsed
             val remaining = overlap - elapsed
             val posB = if (remaining <= 0) endB - remaining else startB + elapsed * speedB
+            val dryEffectGain = if (inMix) effect.outgoingDryGain(relative, duration) else 1.0
             val volumeA = if (inMix) settings.volumeGain(false, x, bpm, overlapMs) *
-                effect.outgoingDryGain(relative, duration) else if (elapsed < 0) 1.0 else 0.0
+                dryEffectGain else if (elapsed < 0) 1.0 else 0.0
             val volumeB = if (inMix) settings.volumeGain(true, x, bpm, overlapMs) else if (elapsed < 0) 0.0 else 1.0
             val filterA = if (inMix) settings.filterAmount(false, x) else 0.0
             val filterB = if (inMix) settings.filterAmount(true, x) else 0.0
@@ -100,8 +98,7 @@ internal object DesktopMixRenderer {
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
-            val effectSend = if (inMix) effect.send(x, duration) else 0.0
-            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
+            val effectSend = if (inMix) effect.send(x) * (if (effect == MixEffect.ReverbMid) dryEffectGain else 1.0) else 0.0
 
             for (channel in 0..1) {
                 var sampleA = if (inMix) readMix(a, startA, speedA, warpedA, loopFrame, channel)
@@ -123,7 +120,7 @@ internal object DesktopMixRenderer {
 
                 val index = frame * 2 + channel
                 send?.set(index, (dryA * effectSend).toFloat())
-                output[index] = ((dryA * volumeA + dryB * volumeB) * MIX_GAIN * edge).toFloat()
+                output[index] = (dryA * volumeA + dryB * volumeB).toFloat()
             }
         }
 
@@ -141,6 +138,14 @@ internal object DesktopMixRenderer {
                         .3 * .5.pow(tap - 1), tap % 2 == 0, checkActive)
                 }
             }
+        }
+        for (frame in 0 until frames) {
+            if (frame and 2047 == 0) checkActive()
+            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220f).coerceAtMost(1f) else 1f
+            val left = frame * 2
+            val gain = MIX_GAIN * edge
+            output[left] = (output[left] * gain).coerceIn(-1f, 1f)
+            output[left + 1] = (output[left + 1] * gain).coerceIn(-1f, 1f)
         }
         return output
     }
@@ -219,7 +224,7 @@ internal object DesktopMixRenderer {
         for (i in delay until output.size) {
             if (i and 4095 == 0) checkActive()
             val edge = ((output.size - i - 1) / 440.0).coerceAtMost(1.0)
-            output[i] = (output[i] + (send[(i - delay) xor channel] * gain * edge).toFloat()).coerceIn(-1f, 1f)
+            output[i] += (send[(i - delay) xor channel] * gain * edge).toFloat()
         }
     }
 

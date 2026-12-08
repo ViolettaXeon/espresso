@@ -112,7 +112,9 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     var message by mutableStateOf<String?>(null)
         private set
 
-    var previewProgress by mutableStateOf<Float?>(null)
+    var previewing by mutableStateOf(false)
+        private set
+    internal var previewPosition by mutableStateOf<(() -> Float?)?>(null)
         private set
     var previewError by mutableStateOf<String?>(null)
         private set
@@ -418,11 +420,11 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         val previous = previewJob
         previewJob = viewModelScope.launch {
             previous?.cancelAndJoin()
-            previewProgress = Float.NaN
+            previewing = true
             previewError = null
             try {
                 playMixPreview(context, DesktopMixAudio(context, mixMediaSource, playbackSource),
-                    first, second, settings, a, b) { previewProgress = it }
+                    first, second, settings, a, b) { previewPosition = it }
             } catch (error: TimeoutCancellationException) {
                 previewError = "La vista previa tardó demasiado en cargar."
             } catch (error: CancellationException) {
@@ -430,7 +432,7 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             } catch (error: Exception) {
                 previewError = error.message ?: "No se pudo reproducir la transición."
             } finally {
-                previewProgress = null
+                previewing = false
             }
         }
     }

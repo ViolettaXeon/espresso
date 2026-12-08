@@ -5,9 +5,6 @@
 
 package app.espresso.mixer
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -28,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import moe.rukamori.archivetune.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -66,10 +64,10 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var secondTiming by remember(second.uri) { mutableStateOf(library.mixTiming(second)) }
     var firstDuration by remember(first.uri) { mutableFloatStateOf(first.duration.toFloat()) }
     var secondDuration by remember(second.uri) { mutableFloatStateOf(second.duration.toFloat()) }
-    val preview = library.previewProgress
+    val previewing = library.previewing
     var previewInputs by remember { mutableStateOf<Pair<MixTrackTiming, MixTrackTiming>?>(null) }
     val estimate = draft.durationMs(draft.advanced.bpmA.takeIf { it > 0 } ?: firstTiming.bpm).coerceAtLeast(500)
-    val frozenInputs = previewInputs.takeIf { preview != null }
+    val frozenInputs = previewInputs.takeIf { previewing }
     val timingA = frozenInputs?.first ?: firstTiming.copy(
         durationMs = if (firstDuration > 0) (firstDuration * 1000).toLong() else estimate,
     )
@@ -165,7 +163,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 }
             },
         ) { padding ->
-            val available = preview == null
+            val available = !previewing
             if (showAdvanced) {
                 Column(
                     Modifier.fillMaxSize().padding(padding).verticalScroll(advancedScroll).padding(16.dp),
@@ -222,12 +220,21 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                     if (effectPage == null) {
                         TransitionTrack(first, tempo, "Salida", outgoingStart, outgoingDuration, firstDuration)
                     }
+                    val togglePreview = {
+                        if (previewing) {
+                            library.stopMixPreview()
+                        } else {
+                            previewInputs = timingA to timingB
+                            library.previewMix(first, second, settings, timingA, timingB)
+                        }
+                    }
                     Box(Modifier.fillMaxWidth()) {
                         TransitionTimeline(
                             settings = settings,
                             first = firstAnalysis,
                             second = secondAnalysis,
-                            progress = preview,
+                            previewing = previewing,
+                            readPreviewPosition = library.previewPosition,
                             outgoingStart = outgoingStart,
                             incomingStart = incomingStart,
                             outgoingDuration = outgoingDuration,
@@ -245,21 +252,12 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 selected
                             },
                         )
-                        FilledTonalIconButton(
-                            modifier = Modifier.align(Alignment.Center),
-                            onClick = {
-                                if (preview == null) {
-                                    previewInputs = timingA to timingB
-                                    library.previewMix(first, second, settings, timingA, timingB)
-                                } else library.stopMixPreview()
-                            },
-                        ) {
-                            Icon(painterResource(if (preview == null) R.drawable.play else R.drawable.espresso_stop_preview),
-                                contentDescription = if (preview == null) "Escuchar transición" else "Detener vista previa")
-                        }
-                        Box(Modifier.align(Alignment.BottomCenter)) {
-                            DurationSelector(bars, advanced.bars, seconds, available) {
-                                draft = settings.copy(advanced = advanced.copy(bars = it, mixSeconds = null))
+                        if (effectPage == null) {
+                            MixPreviewButton(previewing, togglePreview, Modifier.align(Alignment.Center))
+                            Box(Modifier.align(Alignment.BottomCenter)) {
+                                DurationSelector(bars, advanced.bars, seconds, available) {
+                                    draft = settings.copy(advanced = advanced.copy(bars = it, mixSeconds = null))
+                                }
                             }
                         }
                     }
@@ -268,6 +266,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         TransitionTrack(second, incomingTempo, "Entrada", incomingStart, incomingDuration, secondDuration)
                     }
                     if (page != null) {
+                        MixPreviewButton(previewing, togglePreview, Modifier.align(Alignment.CenterHorizontally))
                         val mainScope = rememberCoroutineScope()
                         val labels = listOf("Volumen", "Ecualizador", "Filtro", "Efectos", "Bucles")
                         val accents = listOf(MixVolumeColor, MixEqColor, MixFilterColor, MixEffectColor, MixLoopColor)
@@ -376,7 +375,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TransitionPreset.entries.forEach { choice ->
                             FilterChip(selected = if (draft.automatic) choice == TransitionPreset.Auto else choice.matches(settings),
-                                enabled = preview == null,
+                                enabled = available,
                                 label = { Text(choice.label) }, onClick = {
                                     draft = choice.apply(settings, (window.startA + window.overlap / 2) / 1000f)
                                     if (choice == TransitionPreset.Custom) showAdvanced = true
@@ -524,11 +523,22 @@ private const val TimelineInset = .15f
 private const val TimelineSpan = 1f - 2 * TimelineInset
 
 @Composable
+private fun MixPreviewButton(previewing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledTonalIconButton(onClick = onClick, modifier = modifier) {
+        Icon(
+            painterResource(if (previewing) R.drawable.espresso_stop_preview else R.drawable.play),
+            contentDescription = if (previewing) "Detener vista previa" else "Escuchar transición",
+        )
+    }
+}
+
+@Composable
 private fun TransitionTimeline(
     settings: MixSettings,
     first: AudioAnalysis?,
     second: AudioAnalysis?,
-    progress: Float?,
+    previewing: Boolean,
+    readPreviewPosition: (() -> Float?)?,
     outgoingStart: Float,
     incomingStart: Float,
     outgoingDuration: Float,
@@ -541,40 +551,30 @@ private fun TransitionTimeline(
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     val windowHeight = with(LocalDensity.current) { windowHeightPx.toDp() }
     val effectTimelineHeight = (windowHeight * .34f).coerceIn(100.dp, 240.dp)
-    val playhead = progress?.takeIf { it.isFinite() }?.let {
-        animateFloatAsState(it, animationSpec = tween(36, easing = LinearEasing), label = "mix playhead")
-    }
     val currentStarts by rememberUpdatedState(listOf(outgoingStart, incomingStart))
     val durations = listOf(outgoingDuration, incomingDuration)
     val currentDurations by rememberUpdatedState(durations)
     val onSelect by rememberUpdatedState(selectStart)
     val scheme = MaterialTheme.colorScheme
-    val curveSettings = settings.copy(
-        outgoingOffset = 0,
-        incomingOffset = 0,
-        advanced = settings.advanced.copy(startA = null, startB = null),
-    )
     val colors = listOf(MixVolumeColor, MixEqColor, MixEqColor.copy(alpha = .63f),
         MixEqColor.copy(alpha = .38f), MixFilterColor, MixEffectColor)
-    val curves = remember(curveSettings, bpm, overlapMs) {
+    val curves = remember(settings, bpm, overlapMs) {
         List(2) { lane ->
             List(201) { step ->
                 val x = step / 200.0
                 val incoming = lane == 1
-                val duration = overlapMs / 1000.0
-                val dry = if (incoming) 1.0 else curveSettings.effect.outgoingDryGain(x * duration, duration)
                 listOf(
-                    (curveSettings.volumeGain(incoming, x, bpm, overlapMs) * dry).toFloat(),
-                    curveSettings.bassGain(incoming, x).toFloat(),
-                    curveSettings.midGain(incoming, x).toFloat(),
-                    curveSettings.trebleGain(incoming, x).toFloat(),
-                    (.5 - .5 * curveSettings.filterAmount(incoming, x)).toFloat(),
-                    if (incoming) 0f else curveSettings.effect.send(x, overlapMs.coerceAtLeast(1) / 1000.0).toFloat(),
+                    settings.volumeGain(incoming, x, bpm, overlapMs).toFloat(),
+                    settings.bassGain(incoming, x).toFloat(),
+                    settings.midGain(incoming, x).toFloat(),
+                    settings.trebleGain(incoming, x).toFloat(),
+                    settings.filterAmount(incoming, x).toFloat(),
+                    if (incoming) 0f else settings.effect.send(x).toFloat(),
                 )
             }
         }
     }
-    val gestures = if (progress == null) {
+    val gestures = if (!previewing) {
         Modifier.pointerInput(Unit) {
             detectTapGestures { point ->
                 val lane = if (point.y < size.height / 2f) 0 else 1
@@ -597,95 +597,132 @@ private fun TransitionTimeline(
             )
         }
     } else Modifier
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer) {
-        Canvas(
-            Modifier.fillMaxWidth().then(
-                if (effectPage == null) Modifier.aspectRatio(1.13f) else Modifier.height(effectTimelineHeight)
-            ).semantics { contentDescription = "Ondas de salida y entrada. Toca o arrastra para elegir el fragmento." }
-                .then(gestures),
-        ) {
-            val left = size.width * TimelineInset
-            val span = size.width * TimelineSpan
-            val right = left + span
-            val laneHeight = size.height / 2
-            drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
-                Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
-            val loopSeconds = 60f * settings.advanced.loopBeats / settings.mixTempo(bpm) *
-                outgoingSpeedFor(settings, bpm).toFloat()
-            val loopWidth = span * (loopSeconds / outgoingDuration).coerceIn(0f, 1f)
-            val loopInset = 12.dp.toPx()
-            val loopStart = Offset(left, loopInset)
-            val loopSize = Size(loopWidth, (laneHeight - 2 * loopInset).coerceAtLeast(0f))
-            val loopCorner = CornerRadius(10.dp.toPx())
-            if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
-                var x = left
-                while (x < right - .5f) {
-                    drawRoundRect(MixLoopColor.copy(alpha = if (x == left) .25f else .11f),
-                        Offset(x, loopInset), Size(minOf(loopWidth, right - x), loopSize.height), loopCorner)
-                    x += loopWidth
-                }
-            }
-            val visibleBeats = (overlapMs * settings.mixTempo(bpm) / 60_000f).coerceAtLeast(1f)
-            for (index in 0..visibleBeats.toInt()) {
-                val x = left + index * span / visibleBeats
-                val alpha = if (index % 4 == 0) .77f else .28f
-                drawLine(scheme.outlineVariant.copy(alpha = alpha), Offset(x, 8.dp.toPx()),
-                    Offset(x, size.height - 8.dp.toPx()))
-            }
-            drawLine(scheme.outlineVariant, Offset(0f, laneHeight), Offset(size.width, laneHeight))
-            listOf(first to outgoingStart, second to incomingStart).forEachIndexed { lane, (analysis, start) ->
-                val center = laneHeight * (lane + .5f)
-                fun drawBand(samples: List<Float>, color: Color, multiplier: Float) {
-                    if (samples.isEmpty() || analysis == null || analysis.windowSeconds <= 0f) return
-                    val stepWidth = size.width / 320
-                    for (sample in 0 until 320) {
-                        val x = stepWidth * sample
-                        val elapsed = (x - left) / span * durations[lane]
-                        val position = start + if (lane == 0 && loopSeconds > 0f && x in left..right) {
-                            elapsed % loopSeconds
-                        } else elapsed
-                        val index = floor((position - analysis.startSeconds) / analysis.windowSeconds * samples.size).toInt()
-                        val amplitude = samples.getOrNull(index) ?: continue
-                        val halfHeight = amplitude * laneHeight * multiplier
-                        drawLine(color.copy(alpha = if (x in left..right) color.alpha else color.alpha * .3f),
-                            Offset(x, center - halfHeight), Offset(x, center + halfHeight), strokeWidth = stepWidth)
+    Box(Modifier.clip(MaterialTheme.shapes.extraLarge)) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.surfaceContainer) {
+            Canvas(
+                Modifier.fillMaxWidth().then(
+                    if (effectPage == null) Modifier.aspectRatio(1.13f) else Modifier.height(effectTimelineHeight)
+                ).semantics { contentDescription = "Ondas de salida y entrada. Toca o arrastra para elegir el fragmento." }
+                    .then(gestures),
+            ) {
+                val left = size.width * TimelineInset
+                val span = size.width * TimelineSpan
+                val right = left + span
+                val laneHeight = size.height / 2
+                drawRoundRect(scheme.surfaceContainerHighest, Offset(left, 6.dp.toPx()),
+                    Size(span, size.height - 12.dp.toPx()), CornerRadius(12.dp.toPx()))
+                val loopSeconds = 60f * settings.advanced.loopBeats / settings.mixTempo(bpm) *
+                    outgoingSpeedFor(settings, bpm).toFloat()
+                val loopWidth = if (outgoingDuration > 0f) span * (loopSeconds / outgoingDuration).coerceIn(0f, 1f) else 0f
+                val loopInset = laneHeight * .11f
+                val loopStart = Offset(left, loopInset)
+                val loopSize = Size(loopWidth, (laneHeight - 2 * loopInset).coerceAtLeast(0f))
+                val loopCorner = CornerRadius(10.dp.toPx())
+                if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
+                    var x = left
+                    while (x < right - .5f) {
+                        drawRoundRect(MixLoopColor.copy(alpha = if (x == left) .25f else .11f),
+                            Offset(x, loopInset), Size(minOf(loopWidth, right - x), loopSize.height), loopCorner)
+                        x += loopWidth
                     }
                 }
-                if (analysis != null) {
-                    drawBand(analysis.waveform, MixVolumeColor.copy(alpha = .57f), .46f)
-                    drawBand(analysis.bass, MixEqColor.copy(alpha = .78f), .40f)
-                    drawBand(analysis.treble, scheme.onSurface.copy(alpha = .54f), .30f)
+                val visibleBeats = (overlapMs * settings.mixTempo(bpm) / 60_000f).coerceAtLeast(1f)
+                for (index in 0..visibleBeats.toInt()) {
+                    val x = left + index * span / visibleBeats
+                    val alpha = if (index % 4 == 0) .77f else .28f
+                    drawLine(scheme.outlineVariant.copy(alpha = alpha), Offset(x, 8.dp.toPx()),
+                        Offset(x, size.height - 8.dp.toPx()))
                 }
-                colors.forEachIndexed curve@{ index, color ->
-                    val category = when (index) {
-                        0 -> 0
-                        in 1..3 -> 1
-                        4 -> 2
-                        else -> 3
+                drawLine(scheme.outlineVariant, Offset(0f, laneHeight), Offset(size.width, laneHeight))
+                listOf(first to outgoingStart, second to incomingStart).forEachIndexed { lane, (analysis, start) ->
+                    val center = laneHeight * (lane + .5f)
+                    fun drawBand(samples: List<Float>, color: Color, multiplier: Float) {
+                        if (samples.isEmpty() || analysis == null || analysis.windowSeconds <= 0f) return
+                        val stepWidth = size.width / 320
+                        for (sample in 0 until 320) {
+                            val x = stepWidth * sample
+                            val elapsed = (x - left) / span * durations[lane]
+                            val position = start + if (lane == 0 && loopSeconds > 0f && x in left..right) {
+                                elapsed % loopSeconds
+                            } else elapsed
+                            val index = floor((position - analysis.startSeconds) / analysis.windowSeconds * samples.size).toInt()
+                            val amplitude = samples.getOrNull(index) ?: continue
+                            val halfHeight = amplitude * laneHeight * multiplier
+                            drawLine(color.copy(alpha = if (x in left..right) color.alpha else color.alpha * .3f),
+                                Offset(x, center - halfHeight), Offset(x, center + halfHeight), strokeWidth = stepWidth)
+                        }
                     }
-                    if (effectPage != null && effectPage != category) return@curve
-                    val points = curves[lane]
-                    if (index in 2..3 && settings.eq != MixEq.ThreeBands) return@curve
-                    if (index != 0 && points.all { it[index] == points.first()[index] }) return@curve
-                    val path = Path()
-                    val floor = laneHeight * (lane + .91f)
-                    if (index == 0 && lane == 1) path.moveTo(left, floor)
-                    points.forEachIndexed { step, values ->
-                        val value = values[index].coerceIn(0f, 1f)
-                        val y = floor - value * laneHeight * (if (index == 0 || index == 4) .82f else .42f)
-                        val x = left + span * step / points.lastIndex
-                        if (step == 0 && (index != 0 || lane != 1)) path.moveTo(x, y) else path.lineTo(x, y)
+                    if (analysis != null) {
+                        drawBand(analysis.waveform, MixVolumeColor.copy(alpha = .57f), .46f)
+                        drawBand(analysis.bass, MixEqColor.copy(alpha = .78f), .40f)
+                        drawBand(analysis.treble, scheme.onSurface.copy(alpha = .54f), .30f)
                     }
-                    drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
+                    colors.forEachIndexed curve@{ index, color ->
+                        val category = when (index) {
+                            0 -> 0
+                            in 1..3 -> 1
+                            4 -> 2
+                            else -> 3
+                        }
+                        if (effectPage != null && effectPage != category) return@curve
+                        val points = curves[lane]
+                        if (overlapMs <= 0 || index == 1 && settings.eq == MixEq.None ||
+                            index in 2..3 && settings.eq != MixEq.ThreeBands ||
+                            index == 4 && settings.filter == MixFilter.None ||
+                            index == 5 && (lane == 1 || settings.effect == MixEffect.None)
+                        ) return@curve
+                        val path = Path()
+                        val floor = center + laneHeight * .40f
+                        val volumeMax = center - laneHeight * .40f
+                        when (index) {
+                            0 -> path.moveTo(left, if (lane == 0) volumeMax else floor)
+                            1 -> path.moveTo(left, if (lane == 0) center else floor)
+                        }
+                        points.forEachIndexed { step, values ->
+                            val value = values[index]
+                            val y = when (index) {
+                                0 -> floor - value * laneHeight * .80f
+                                4 -> center + value * laneHeight * .40f
+                                else -> floor - value * laneHeight * .40f
+                            }
+                            val x = left + span * step / points.lastIndex
+                            if (step == 0 && index !in 0..1) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        if (index == 0) path.lineTo(right, if (lane == 0) floor else volumeMax)
+                        if (index == 5 && settings.effect.isCut) path.lineTo(right, floor)
+                        drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
+                    }
+                }
+                if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
+                    drawRoundRect(MixLoopColor, loopStart, loopSize, loopCorner, style = Stroke(width = 2.dp.toPx()))
                 }
             }
-            if (loopWidth > 0f && (effectPage == null || effectPage == 4)) {
-                drawRoundRect(MixLoopColor, loopStart, loopSize, loopCorner, style = Stroke(width = 2.dp.toPx()))
-            }
-            playhead?.value?.let {
-                val x = (left + span * it).coerceIn(0f, size.width)
-                drawLine(Color.White, Offset(x, 6.dp.toPx()), Offset(x, size.height - 6.dp.toPx()),
-                    strokeWidth = 2.dp.toPx())
+        }
+        if (readPreviewPosition != null) {
+            TransitionPlayhead(readPreviewPosition, Modifier.matchParentSize())
+        }
+    }
+}
+
+@Composable
+private fun TransitionPlayhead(readPosition: () -> Float?, modifier: Modifier) {
+    val position = remember { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(readPosition) {
+        while (true) {
+            withFrameNanos { position.floatValue = readPosition() ?: Float.NaN }
+        }
+    }
+    Canvas(modifier.graphicsLayer()) {
+        val progress = position.floatValue
+        if (progress.isFinite()) {
+            val x = (TimelineInset + TimelineSpan * progress) * size.width
+            if (x in 0f..size.width) {
+                drawLine(
+                    Color.White,
+                    Offset(x, 6.dp.toPx()),
+                    Offset(x, size.height - 6.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
             }
         }
     }

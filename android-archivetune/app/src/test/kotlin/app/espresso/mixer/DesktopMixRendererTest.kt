@@ -52,7 +52,7 @@ class DesktopMixRendererTest {
         ) {}
         val fullLevel = .5 * MIX_GAIN / sqrt(2.0)
 
-        assertTrue(rms(filtered, .5, .55) < .02 * fullLevel)
+        assertTrue(rms(filtered, .5, .55) < .06 * fullLevel)
         assertTrue(rms(filtered, .8, .85) > .4 * fullLevel)
         assertEquals(fullLevel, rms(filtered, 1.05, 1.10), .0001)
     }
@@ -68,6 +68,62 @@ class DesktopMixRendererTest {
         val after = rms(filtered, 1.5, 1.75)
         assertTrue(rms(filtered, .85, .95) < .018 * after)
         assertEquals(after, rms(filtered, 1.05, 1.15), .0001)
+    }
+
+    @Test
+    fun threeBandOverlapAlsoTransfersTheKickAtTheCenter() {
+        val outgoing = stereoTone(80, 0)
+        val incoming = stereoTone(80, 1)
+        val output = DesktopMixRenderer.render(
+            MixPcm(0, outgoing), MixPcm(0, incoming),
+            MixSettings(curve = MixCurve.Overlap, filter = MixFilter.LowIncoming, eq = MixEq.ThreeBands),
+            120, window, audition = false,
+        ) {}
+        val outgoingKick = rms(output, .85, .95, 0)
+        assertTrue(rms(output, .85, .95, 1) < .04 * outgoingKick)
+        assertTrue(rms(output, 1.05, 1.15, 0) < .04 * outgoingKick)
+        assertEquals(outgoingKick, rms(output, 1.05, 1.15, 1), .004)
+    }
+
+    @Test
+    fun filterSweepAndBassCutsFollowTheirIndependentTimings() {
+        val lowBoth = MixSettings(curve = MixCurve.Overlap, filter = MixFilter.LowBoth)
+        assertEquals(.5, lowBoth.filterAmount(true, .25), .0001)
+        assertEquals(0.0, lowBoth.filterAmount(true, .5), .0001)
+        assertEquals(.5, lowBoth.filterAmount(false, .75), .0001)
+
+        val quick = MixSettings(eq = MixEq.BassFast)
+        val long = MixSettings(eq = MixEq.BassLong)
+        assertEquals(1.0, quick.bassGain(false, .25), 0.0)
+        assertEquals(0.0, quick.bassGain(false, .75), 0.0)
+        assertEquals(0.0, long.bassGain(false, .25), 0.0)
+        assertEquals(0.0, long.bassGain(true, .75), 0.0)
+        assertEquals(1.0, long.bassGain(true, .99), 0.0)
+    }
+
+    @Test
+    fun oneBarModesCompleteTheirHandoffAfterTheFirstBar() {
+        val fade = MixSettings(curve = MixCurve.BarFade)
+        val overlap = MixSettings(curve = MixCurve.BarOverlap)
+        assertEquals(.5, fade.volumeGain(true, .125, 120, 8000), 0.0)
+        assertEquals(1.0, fade.volumeGain(true, .25, 120, 8000), 0.0)
+        assertEquals(1.0, overlap.volumeGain(true, 0.0, 120, 8000), 0.0)
+        assertEquals(1.0, overlap.volumeGain(false, .249, 120, 8000), 0.0)
+        assertEquals(0.0, overlap.volumeGain(false, .25, 120, 8000), 0.0)
+    }
+
+    @Test
+    fun cutEchoRampsInBeforeTheCutAndSharesTheDrySignalHeadroom() {
+        val impulseFrame = MIX_SAMPLE_RATE * 5 / 4
+        val echoFrame = impulseFrame + MIX_SAMPLE_RATE / 4
+        val outgoing = FloatArray(MIX_SAMPLE_RATE * 4).apply { this[2 * impulseFrame] = .5f }
+        val output = DesktopMixRenderer.render(
+            MixPcm(0, outgoing), MixPcm(0, FloatArray(outgoing.size)),
+            MixSettings(curve = MixCurve.CutFadeIn, effect = MixEffect.EchoHalfCut),
+            120, window, audition = false,
+        ) {}
+        assertEquals(.5 * MIX_GAIN, output[2 * impulseFrame].toDouble(), .000001)
+        assertEquals(.5 * MIX_GAIN * .25 * .3, output[2 * echoFrame].toDouble(), .000001)
     }
 
     private val window = DesktopMixWindow(0, 0, 2000, 0, 0, 1.0, 1.0)

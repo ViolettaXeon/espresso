@@ -25,19 +25,19 @@ enum class MixEffect(val label: String) {
 }
 
 internal fun MixSettings.bassGain(incoming: Boolean, x: Double): Double {
-    val split = when (eq) {
-        MixEq.BassStart -> 1.0
-        MixEq.BassEnd -> if (x >= .98) 1.0 else 0.0
-        MixEq.BassFast -> ((x - .35) * 5).coerceIn(0.0, 1.0)
-        MixEq.BassLong -> x
-        else -> if (x >= .5) 1.0 else 0.0
+    if (eq == MixEq.None) return 1.0
+    if (eq == MixEq.Custom) {
+        return (if (incoming) advanced.eq.incoming else advanced.eq.outgoing).at(x.toFloat()).toDouble()
     }
-    return when (eq) {
-        MixEq.None -> 1.0
-        MixEq.BassFade -> if (incoming) 1.0 else 1 - x
-        MixEq.Custom -> (if (incoming) advanced.eq.incoming else advanced.eq.outgoing).at(x.toFloat()).toDouble()
-        else -> if (incoming) split else 1 - split
+    if (eq == MixEq.BassFade) return if (incoming) 1.0 else 1 - smoothBand((2 * x).coerceAtMost(1.0))
+    val cutoff = when (eq) {
+        MixEq.BassStart -> 0.0
+        MixEq.BassEnd -> .98
+        MixEq.BassFast -> if (incoming) .98 else .5
+        MixEq.BassLong -> if (incoming) .98 else 0.0
+        else -> .5
     }
+    return if (incoming == (x >= cutoff)) 1.0 else 0.0
 }
 
 internal fun MixSettings.midGain(incoming: Boolean, x: Double): Double =
@@ -52,7 +52,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
         return 1.0 - (if (incoming) advanced.filter.incoming else advanced.filter.outgoing).at(x.toFloat())
 
     if (incoming) {
-        val sweep = if (curve == MixCurve.Overlap) 1.0 - overlapIncomingGain(x) else (1 - x * 2).coerceAtLeast(0.0)
+        val sweep = (1 - x * 2).coerceAtLeast(0.0)
         return when (filter) {
             MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> sweep
             MixFilter.HighIncoming, MixFilter.HighBoth, MixFilter.ReverseSplit -> -sweep
@@ -63,7 +63,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
     return when (filter) {
         MixFilter.LowOutgoing, MixFilter.LowBoth, MixFilter.ReverseSplit -> sweep
         MixFilter.HighOutgoing, MixFilter.HighBoth, MixFilter.Split, MixFilter.NoiseOut -> -sweep
-        MixFilter.HighMidOutgoing -> -(x * 2).coerceAtMost(1.0)
+        MixFilter.HighMidOutgoing -> -.5 * sweep
         else -> 0.0
     }
 }
@@ -89,11 +89,10 @@ internal val MixEffect.echoBeats: Double
 internal val MixEffect.tapCount: Int
     get() = if (this == MixEffect.DelayHalfCut || this == MixEffect.DelayThreeQuartersCut) 1 else 4
 
-internal fun MixEffect.send(x: Double, duration: Double): Double = when {
-    this == MixEffect.None -> 0.0
-    this == MixEffect.ReverbMid -> (1 - 2 * kotlin.math.abs(x - .5)).coerceIn(0.0, 1.0)
-    isCut -> if (x >= (1 - .18 / duration).coerceAtLeast(0.0)) 1.0 else 0.0
-    else -> ((x - .5) * 2).coerceIn(0.0, 1.0)
+internal fun MixEffect.send(x: Double): Double = when (this) {
+    MixEffect.None -> 0.0
+    MixEffect.ReverbMid -> (2 * x).coerceAtMost(1.0)
+    else -> (2 * x - 1).coerceAtLeast(0.0)
 }
 
 private fun smoothBand(x: Double): Double = (1 - kotlin.math.cos(PI * x)) * .5

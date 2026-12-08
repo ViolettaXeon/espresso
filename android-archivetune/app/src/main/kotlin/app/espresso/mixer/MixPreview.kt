@@ -21,7 +21,7 @@ internal suspend fun playMixPreview(
     settings: MixSettings,
     a: MixTrackTiming,
     b: MixTrackTiming,
-    progress: (Float) -> Unit,
+    onPositionReader: ((() -> Float?)?) -> Unit,
 ) {
     val (firstDuration, secondDuration) = audio.durations(first, second)
     val (resolved, bpm, window) = settings.desktopPlan(
@@ -32,18 +32,25 @@ internal suspend fun playMixPreview(
     try {
         audio.render(first, second, resolved, bpm, window, audition = true, file)
         val player = mixPlayer(context)
+        var readingPosition = true
         try {
             player.setMediaSource(audio.wave(file))
             player.prepare()
             player.play()
+            onPositionReader {
+                if (readingPosition && player.playbackState != Player.STATE_IDLE) {
+                    (player.currentPosition - window.lead).toFloat() / window.overlap.coerceAtLeast(1)
+                } else null
+            }
             withTimeout(window.lead + window.overlap + window.tail + 15_000) {
                 while (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
                     player.playerError?.let { throw it }
-                    progress((player.currentPosition - window.lead).toFloat() / window.overlap.coerceAtLeast(1))
-                    delay(10)
+                    delay(40)
                 }
             }
         } finally {
+            readingPosition = false
+            onPositionReader(null)
             player.release()
         }
     } finally {

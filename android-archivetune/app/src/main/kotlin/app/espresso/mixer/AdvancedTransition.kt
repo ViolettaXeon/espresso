@@ -155,7 +155,7 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
             (1 + cos(PI * release)) * .5
         }
         MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
-        MixCurve.CutFadeOut -> if (incoming) (if (x >= .5) 1.0 else 0.0) else minOf(1.0, (1 - x) * 2)
+        MixCurve.CutFadeOut -> if (incoming) 1.0 else minOf(1.0, (1 - x) * 2)
         MixCurve.CutFadeIn -> if (incoming) minOf(1.0, x * 2) else if (x < .995) 1.0 else 0.0
         MixCurve.Cut, MixCurve.None -> if (incoming == (x >= .5)) 1.0 else 0.0
         MixCurve.Custom -> (if (incoming) advanced.volume.incoming else advanced.volume.outgoing).at(x.toFloat()).toDouble()
@@ -163,19 +163,18 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
         MixCurve.FastExit -> if (incoming) minOf(1.0, x * 2) else (1 - (x - .6).coerceAtLeast(0.0) / .4).coerceAtLeast(0.0)
         MixCurve.BarFade, MixCurve.BarOverlap -> {
             val oneBar = (240_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1.0)
-            val entry = 1 - oneBar
             when {
-                !incoming -> if (curve == MixCurve.BarOverlap || x < entry) 1.0 else 0.0
-                curve == MixCurve.BarOverlap -> if (x >= entry) 1.0 else 0.0
-                else -> ((x - entry) / oneBar).coerceIn(0.0, 1.0)
+                !incoming -> if (x < oneBar) 1.0 else 0.0
+                curve == MixCurve.BarOverlap -> 1.0
+                else -> (x / oneBar).coerceAtMost(1.0)
             }
         }
     }
 }
 
-internal fun MixSettings.overlapIncomingGain(progress: Double): Double {
-    val openByBassExchange = eq == MixEq.BassSwap &&
-        (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth)
+private fun MixSettings.overlapIncomingGain(progress: Double): Double {
+    val openByBassExchange = eq == MixEq.ThreeBands ||
+        eq == MixEq.BassSwap && (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth || filter == MixFilter.Split)
     val position = if (openByBassExchange) (2 * progress).coerceAtMost(1.0) else progress
     val rise = sin(PI * position * .5)
     val gain = rise * rise * rise
