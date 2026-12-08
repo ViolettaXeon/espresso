@@ -173,9 +173,14 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
     }
 }
 
-internal fun overlapIncomingGain(progress: Double): Double {
-    val rise = sin(PI * progress * .5)
-    return rise * rise * rise
+internal fun MixSettings.overlapIncomingGain(progress: Double): Double {
+    val openByBassExchange = eq == MixEq.BassSwap &&
+        (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth)
+    val position = if (openByBassExchange) (2 * progress).coerceAtMost(1.0) else progress
+    val rise = sin(PI * position * .5)
+    val gain = rise * rise * rise
+    // Keep the early entrance subdued, then let the first kick arrive at full level.
+    return if (openByBassExchange) gain * gain else gain
 }
 
 internal fun desktopGridTempo(bpm: Int?): Float? {

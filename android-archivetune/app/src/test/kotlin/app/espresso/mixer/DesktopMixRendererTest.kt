@@ -32,33 +32,42 @@ class DesktopMixRendererTest {
             120, window, audition = false,
         ) {}
         val outgoingLevel = .5 * MIX_GAIN / sqrt(2.0)
-        val incoming = listOf(.1, .4, .9, 1.4, 1.85).map { rms(output, it, it + .05, 1) }
+        val incoming = listOf(.1, .3, .5, .7, .93).map { rms(output, it, it + .04, 1) }
 
         assertEquals(outgoingLevel, rms(output, .25, .8, 0), .0001)
         assertTrue(incoming.zipWithNext().all { (earlier, later) -> earlier < later })
         assertTrue(incoming[1] < .08 * outgoingLevel)
-        assertTrue(incoming[2] < .4 * outgoingLevel)
+        assertTrue(incoming[2] < .25 * outgoingLevel)
         assertTrue(incoming.last() > .95 * outgoingLevel)
         assertTrue(rms(output, 1.85, 1.9, 0) < .08 * outgoingLevel)
     }
 
     @Test
-    fun filteredOverlapKeepsOpeningWhileTheIncomingTrackRisesPastTheCenter() {
+    fun filteredOverlapOpensWhileTheIncomingTrackRisesTowardTheBassExchange() {
         val incoming = stereoTone(4000)
-        val silence = MixPcm(0, FloatArray(incoming.size))
-        val track = MixPcm(0, incoming)
-        val overlap = MixSettings(curve = MixCurve.Overlap)
-        val dry = DesktopMixRenderer.render(silence, track, overlap, 120, window, audition = false) {}
         val filtered = DesktopMixRenderer.render(
-            silence, track, overlap.copy(filter = MixFilter.LowIncoming), 120, window, audition = false,
+            MixPcm(0, FloatArray(incoming.size)), MixPcm(0, incoming),
+            MixSettings(curve = MixCurve.Overlap, filter = MixFilter.LowIncoming, eq = MixEq.BassSwap),
+            120, window, audition = false,
         ) {}
+        val fullLevel = .5 * MIX_GAIN / sqrt(2.0)
 
-        val center = rms(filtered, 1.0, 1.05) / rms(dry, 1.0, 1.05)
-        val late = rms(filtered, 1.5, 1.55) / rms(dry, 1.5, 1.55)
-        val end = rms(filtered, 1.94, 1.99) / rms(dry, 1.94, 1.99)
-        assertTrue("The filter opened too soon at the center: ${center}", center < .2)
-        assertTrue("The filter did not open gradually: ${late}", late > .6 && late < .95)
-        assertTrue("The filter still attenuated the end: ${end}", end > .98)
+        assertTrue(rms(filtered, .5, .55) < .02 * fullLevel)
+        assertTrue(rms(filtered, .8, .85) > .4 * fullLevel)
+        assertEquals(fullLevel, rms(filtered, 1.05, 1.10), .0001)
+    }
+
+    @Test
+    fun firstIncomingKickHasReachedItsSteadyLevelAtTheExchange() {
+        val incoming = stereoTone(80)
+        val filtered = DesktopMixRenderer.render(
+            MixPcm(0, FloatArray(incoming.size)), MixPcm(0, incoming),
+            MixSettings(curve = MixCurve.Overlap, filter = MixFilter.LowIncoming, eq = MixEq.BassSwap),
+            120, window, audition = false,
+        ) {}
+        val after = rms(filtered, 1.5, 1.75)
+        assertTrue(rms(filtered, .85, .95) < .018 * after)
+        assertEquals(after, rms(filtered, 1.05, 1.15), .0001)
     }
 
     private val window = DesktopMixWindow(0, 0, 2000, 0, 0, 1.0, 1.0)
