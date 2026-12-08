@@ -792,6 +792,7 @@
     <string name="app_icon_current">Icono actual</string>
     <string name="app_icon_subtitle">Personaliza tu lanzador</string>
     <string name="app_icon_default">Original</string>
+    <string name="app_icon_catalog_order">Orden del catálogo</string>
     <string name="app_icon_description">Elige el icono del lanzador</string>
     <string name="library_top_mixes_ai_not_configured_title">Configurar la IA para crear mezclas</string>
     <string name="library_top_mixes_ai_not_configured_desc">Es necesario integrar la IA para que Espresso pueda crear listas de reproducción personalizadas.</string>

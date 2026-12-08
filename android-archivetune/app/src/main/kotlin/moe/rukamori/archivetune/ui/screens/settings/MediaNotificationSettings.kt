@@ -768,7 +768,7 @@ private fun NotificationPreviewCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            painter = painterResource(R.drawable.small_icon),
+                            painter = painterResource(R.drawable.espresso_update_coffee),
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(16.dp),

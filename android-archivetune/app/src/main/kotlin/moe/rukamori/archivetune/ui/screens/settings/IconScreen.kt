@@ -1548,14 +1548,14 @@ private fun IconScreenMessage(
 private val AppIconSortOrder.labelResId: Int
     @StringRes get() =
         when (this) {
-            AppIconSortOrder.NEW_ADDED -> R.string.recently_added
+            AppIconSortOrder.CATALOG -> R.string.app_icon_catalog_order
             AppIconSortOrder.ALPHABETICAL -> R.string.sort_a_to_z
         }
 
 private val AppIconSortOrder.iconResId: Int
     @DrawableRes get() =
         when (this) {
-            AppIconSortOrder.NEW_ADDED -> R.drawable.new_release
+            AppIconSortOrder.CATALOG -> R.drawable.grid_view
             AppIconSortOrder.ALPHABETICAL -> R.drawable.text_fields
         }
 

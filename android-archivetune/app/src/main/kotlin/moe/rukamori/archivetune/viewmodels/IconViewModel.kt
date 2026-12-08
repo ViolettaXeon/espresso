@@ -59,7 +59,7 @@ data class IconScreenUiModel(
 )
 
 enum class AppIconSortOrder {
-    NEW_ADDED,
+    CATALOG,
     ALPHABETICAL,
 }
 
@@ -108,7 +108,7 @@ class IconViewModel
         private var selectionJob: Job? = null
         private var catalogIcons: List<AppIconUiModel> = emptyList()
         private var searchQuery: String = ""
-        private var sortOrder: AppIconSortOrder = AppIconSortOrder.NEW_ADDED
+        private var sortOrder: AppIconSortOrder = AppIconSortOrder.CATALOG
 
         init {
             load()
@@ -239,9 +239,7 @@ class IconViewModel
                     .toList()
                     .let { icons ->
                         when (sortOrder) {
-                            AppIconSortOrder.NEW_ADDED -> {
-                                icons.asReversed()
-                            }
+                            AppIconSortOrder.CATALOG -> icons
 
                             AppIconSortOrder.ALPHABETICAL -> {
                                 icons.sortedWith(

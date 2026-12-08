@@ -1130,7 +1130,7 @@ class MusicService :
 
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.small_icon)
+            .setSmallIcon(R.drawable.espresso_update_coffee)
             .setContentTitle(getString(R.string.music_player))
             .setContentText(getString(R.string.app_name))
             .setContentIntent(contentIntent)
@@ -1403,7 +1403,7 @@ class MusicService :
         mediaNotificationProvider =
             ArchiveTuneMediaNotificationProvider(
                 context = this,
-                smallIconResId = R.drawable.small_icon,
+                smallIconResId = R.drawable.espresso_update_coffee,
             )
         setMediaNotificationProvider(mediaNotificationProvider)
         addSession(mediaSession)

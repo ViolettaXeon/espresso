@@ -419,6 +419,7 @@
     <string name="appearance">Appearance</string>
     <string name="app_icon_description">Choose the launcher icon</string>
     <string name="app_icon_default">Original</string>
+    <string name="app_icon_catalog_order">Catalog order</string>
     <string name="app_icon_subtitle">Personalize your launcher</string>
     <string name="app_icon_current">Current icon</string>
     <string name="app_icon_available">Available icons</string>
