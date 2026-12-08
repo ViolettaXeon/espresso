@@ -20,7 +20,6 @@ enum class LibraryFilter {
 val DefaultLibraryFilterOrder =
     listOf(
         LibraryFilter.LIBRARY,
-        LibraryFilter.PLAYLISTS,
         LibraryFilter.PODCASTS,
         LibraryFilter.SPOTIFY,
         LibraryFilter.SONGS,

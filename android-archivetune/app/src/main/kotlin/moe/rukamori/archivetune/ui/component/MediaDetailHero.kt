@@ -32,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -565,6 +566,34 @@ public fun MediaDetailAction(
     ) {
         content()
     }
+}
+
+@Composable
+internal fun MediaDetailToggleAction(
+    @StringRes contentDescription: Int,
+    contentColor: Color,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val label = stringResource(contentDescription)
+    FilledTonalIconToggleButton(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            containerColor = contentColor.copy(alpha = .16f),
+            contentColor = contentColor,
+            checkedContainerColor = contentColor,
+            checkedContentColor = if (contentColor.luminance() > .179f) Color.Black else Color.White,
+            disabledContainerColor = contentColor.copy(alpha = .08f),
+            disabledContentColor = contentColor.copy(alpha = .38f),
+        ),
+        modifier = Modifier.size(MediaDetailActionSize).semantics { this.contentDescription = label },
+        content = content,
+    )
 }
 
 @Composable

@@ -9,6 +9,12 @@
 
 package moe.rukamori.archivetune.playback
 
+import app.espresso.mixer.DesktopMixAudio
+import app.espresso.mixer.MixedPlaylist
+import app.espresso.mixer.MixSettings
+import app.espresso.mixer.MixTrackTiming
+import app.espresso.mixer.Track
+
 import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -562,6 +568,9 @@ class MusicService :
             }
             field = value
         }
+    private var nativeMix: MixedPlaylist? = null
+    private var nativeMixJob: Job? = null
+    private val retiredMixes = mutableListOf<MixedPlaylist>()
     private var recommendationQueue: YouTubeQueue? = null
     private var recommendationRequest: Job? = null
     private var recommendationGeneration = 0L
@@ -2354,7 +2363,7 @@ class MusicService :
     }
 
     private fun canSubstituteOfficialAudio(): Boolean =
-        playVideoAsOfficialAudio && !togetherSessionState.value.isConnectedToSession
+        nativeMix == null && playVideoAsOfficialAudio && !togetherSessionState.value.isConnectedToSession
 
     private fun requestOfficialAudioSubstitution() {
         if (!canSubstituteOfficialAudio()) return
@@ -2459,6 +2468,7 @@ class MusicService :
 
     private suspend fun restorePersistentQueue(persistedQueue: PersistQueue) {
         val hydrationGeneration = withContext(Dispatchers.Main.immediate) {
+            if (nativeMix != null) return@withContext null
             cancelRestoredQueueHydration()
             initialQueueJob?.cancel()
             cancelInfiniteQueueBootstrap()
@@ -2467,7 +2477,7 @@ class MusicService :
             resetQueueRecommendations()
             isHydratingRestoredQueue = true
             restoredQueueHydrationGeneration.get()
-        }
+        } ?: return
         try {
             val initialStatus = withContext(Dispatchers.IO) {
                 persistedQueue.toQueue().getInitialStatus().filterPlaybackContent(
@@ -2509,6 +2519,7 @@ class MusicService :
         restoredQueue: Boolean,
     ) {
         withContext(Dispatchers.Main) {
+            if (nativeMix != null) return@withContext
             player.repeatMode = playerState.repeatMode
             player.shuffleModeEnabled = playerState.shuffleModeEnabled
             playerVolume.value = playerState.volume.coerceIn(0f, 1f)
@@ -2905,6 +2916,7 @@ class MusicService :
         ::player.isInitialized && player.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL
 
     private fun resolveCrossfadePlan(): CrossfadePlan? {
+        if (nativeMix != null) return null
         if (!crossfadeEnabled || crossfadeDurationMs <= 0L) return null
         if (sleepTimer.pauseWhenSongEnd) return null
         if (bitPerfectOutput.dacClaimed.value || bitPerfectOutput.status.value.active) return null
@@ -4026,6 +4038,82 @@ class MusicService :
         }
     }
 
+    internal fun playMixedPlaylist(
+        title: String,
+        tracks: List<Track>,
+        items: List<MediaItem>,
+        start: Int,
+        settingsFor: (Int, Int) -> MixSettings,
+        timingFor: suspend (Int) -> MixTrackTiming,
+    ): Boolean {
+        if (!isLocalPlaybackActive() || isTogetherGuestSession() || start !in tracks.indices || items.size != tracks.size) return false
+        val hideExplicit = dataStore.get(HideExplicitKey, false)
+        val hideVideo = dataStore.get(HideVideoKey, false)
+        val allowed = items.indices.filter { index ->
+            val item = items[index]
+            !item.hasBlockedArtist(blockedArtistIds) &&
+                (!hideExplicit || item.metadata?.explicit != true) &&
+                (!hideVideo || item.metadata?.isMusicVideo != true)
+        }
+        if (allowed.isEmpty()) {
+            Toast.makeText(this, R.string.queue_action_failed, Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val selected = allowed.indexOfFirst { it >= start }.takeIf { it >= 0 } ?: allowed.lastIndex
+        cancelIdleStop()
+        ensureForegroundPlaybackService()
+        ensureScopesActive()
+        cancelCrossfade(resetVolume = true)
+        clearQueueContinuation()
+        cancelNativeMix()
+        suppressAutoPlayback = true
+        queueTitle = title
+        val session = MixedPlaylist(
+            this, localPlayer, allowed.map(tracks::get),
+            allowed.map { items[it].withQueueEntry(recommended = false) },
+            DesktopMixAudio(this, createMediaSourceFactory(), createDataSourceFactory()),
+        )
+        nativeMix = session
+        localPlayer.stop()
+        localPlayer.shuffleModeEnabled = false
+        session.prepareQueue(selected)
+        localPlayer.playWhenReady = true
+        nativeMixJob = scope.launch(SilentHandler) {
+            try {
+                session.run(selected, { from, to -> settingsFor(allowed[from], allowed[to]) }, { timingFor(allowed[it]) }) {
+                    Toast.makeText(this@MusicService, R.string.espresso_transition_skipped, Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                if (nativeMix === session && session.matchesQueue() && localPlayer.playbackState == Player.STATE_IDLE) {
+                    localPlayer.prepare()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun cancelNativeMix() {
+        val mix = nativeMix ?: return
+        nativeMix = null
+        nativeMixJob?.cancel()
+        nativeMixJob = null
+        if (mix.hasRenderedFiles()) retiredMixes += mix
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        super.onTimelineChanged(timeline, reason)
+        // Wait for the player to apply grouped source replacements before
+        // deciding which temporary files have actually left the native queue.
+        if (nativeMix == null && retiredMixes.isEmpty()) return
+        scope.launch {
+            nativeMix?.releaseDetachedFiles()
+            retiredMixes.removeAll { mix ->
+                mix.releaseDetachedFiles()
+                !mix.hasRenderedFiles()
+            }
+        }
+    }
+
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
@@ -4111,6 +4199,7 @@ class MusicService :
         }
         cancelRestoredQueueHydration()
         ensureScopesActive()
+        cancelNativeMix()
         cancelCrossfade(resetVolume = true)
         cancelInfiniteQueueBootstrap()
         suppressAutoPlayback = false
@@ -4691,6 +4780,7 @@ class MusicService :
     }
 
     fun stopAndClearPlayback(clearPersistentState: Boolean = false) {
+        cancelNativeMix()
         cancelRestoredQueueHydration()
         initialQueueJob?.cancel()
         queuePageJob?.cancel()
@@ -8920,6 +9010,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        cancelNativeMix()
         binder.release()
         equalizerPlaybackController.detach(this)
         sponsorBlockPlaybackController.detach()
@@ -8979,6 +9070,8 @@ class MusicService :
         }
         nextStreamPreloader.cancel()
         scopeJob.cancel()
+        retiredMixes.forEach { it.releaseDetachedFiles(force = true) }
+        retiredMixes.clear()
     }
 
     override fun onBind(intent: Intent?): android.os.IBinder? {

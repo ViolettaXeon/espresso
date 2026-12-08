@@ -5,9 +5,10 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 internal const val MIX_SAMPLE_RATE = 44_100
-internal const val MIX_GAIN = .47f
+internal const val MIX_GAIN = .78f
 
 private fun Double.roundFrame(): Int = round(this).toInt()
 
@@ -41,7 +42,9 @@ internal fun MixEffect.tailSeconds(beat: Double): Double =
     if (isReverb) 1.22 else tapCount * echoBeats * beat
 
 internal object DesktopMixRenderer {
-    // Port of src/Empalme.Audio/MixRenderer.cs and TimeStretch.cs, at the desktop sample rate.
+    // Port of Windows Midnightly 146 (b9068b2), at the desktop sample rate.
+    private val bassSmooth = 1 - exp(-1 / (.040 * MIX_SAMPLE_RATE))
+    private val volumeSmooth = 1 - exp(-1 / (.012 * MIX_SAMPLE_RATE))
     fun render(
         a: MixPcm,
         b: MixPcm,
@@ -69,10 +72,15 @@ internal object DesktopMixRenderer {
         val output = FloatArray(frames * 2)
         val effect = settings.effect
         val send = if (effect != MixEffect.None && overlap > 0) FloatArray(output.size) else null
-        val exchangeBass = settings.eq != MixEq.None && settings.eq != MixEq.Custom
-        val shape = DeckShape(exchangeBass)
+        val shape = DeckShape()
         var bassA = 1.0
         var bassB = if (overlap > 0) settings.bassGain(true, 0.0) else 1.0
+        var volumeA = if (lead > 0 || overlap == 0) 1.0 else settings.volumeGain(false, 0.0, bpm, overlapMs)
+        var volumeB = when {
+            overlap == 0 -> 1.0
+            lead > 0 -> 0.0
+            else -> settings.volumeGain(true, 0.0, bpm, overlapMs)
+        }
         val random = DesktopRandom(42)
 
         for (frame in 0 until frames) {
@@ -85,20 +93,28 @@ internal object DesktopMixRenderer {
             val remaining = overlap - elapsed
             val posB = if (remaining <= 0) endB - remaining else startB + elapsed * speedB
             val dryEffectGain = if (inMix) effect.outgoingDryGain(relative, duration) else 1.0
-            val volumeA = if (inMix) settings.volumeGain(false, x, bpm, overlapMs) *
+            val targetA = if (inMix) settings.volumeGain(false, x, bpm, overlapMs) *
                 dryEffectGain else if (elapsed < 0) 1.0 else 0.0
-            val volumeB = if (inMix) settings.volumeGain(true, x, bpm, overlapMs) else if (elapsed < 0) 0.0 else 1.0
+            val targetB = if (inMix) settings.volumeGain(true, x, bpm, overlapMs) else if (elapsed < 0) 0.0 else 1.0
+            if (overlap > 0) {
+                volumeA += volumeSmooth * (targetA - volumeA)
+                volumeB += volumeSmooth * (targetB - volumeB)
+            } else {
+                volumeA = targetA
+                volumeB = targetB
+            }
             val filterA = if (inMix) settings.filterAmount(false, x) else 0.0
             val filterB = if (elapsed < overlap) settings.filterAmount(true, x) else 0.0
             val poleA = filterPole(filterA)
             val poleB = filterPole(filterB)
-            bassA += .016 * ((if (inMix) settings.bassGain(false, x) else 1.0) - bassA)
-            bassB += .016 * ((if (elapsed < overlap) settings.bassGain(true, x) else 1.0) - bassB)
+            bassA += bassSmooth * ((if (inMix) settings.bassGain(false, x) else 1.0) - bassA)
+            bassB += bassSmooth * ((if (elapsed < overlap) settings.bassGain(true, x) else 1.0) - bassB)
             val midA = if (inMix) settings.midGain(false, x) else 1.0
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
-            val effectSend = if (inMix) effect.send(x) else 0.0
+            val effectSend = if (inMix) effect.send(x, relative, duration) else 0.0
+            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
 
             for (channel in 0..1) {
                 var sampleA = if (inMix) readMix(a, startA, speedA, warpedA, loopFrame, channel)
@@ -119,11 +135,8 @@ internal object DesktopMixRenderer {
                     dryA += (random.nextDouble() * 2 - 1) * .075 * x * x
 
                 val index = frame * 2 + channel
-                // Feed the delay/reverb from the fader so a fading deck cannot
-                // reappear at full level through its wet signal. Cut effects
-                // still capture the last audible samples and let their tail ring.
-                send?.set(index, (dryA * volumeA * effectSend).toFloat())
-                output[index] = (dryA * volumeA + dryB * volumeB).toFloat()
+                send?.set(index, (dryA * effectSend).toFloat())
+                output[index] = (softLimit((dryA * volumeA + dryB * volumeB) * MIX_GAIN) * edge).toFloat()
             }
         }
 
@@ -142,14 +155,6 @@ internal object DesktopMixRenderer {
                 }
             }
         }
-        for (frame in 0 until frames) {
-            if (frame and 2047 == 0) checkActive()
-            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220f).coerceAtMost(1f) else 1f
-            val left = frame * 2
-            val gain = MIX_GAIN * edge
-            output[left] = (output[left] * gain).coerceIn(-1f, 1f)
-            output[left + 1] = (output[left + 1] * gain).coerceIn(-1f, 1f)
-        }
         return output
     }
 
@@ -158,64 +163,52 @@ internal object DesktopMixRenderer {
 
     private fun filterPole(amount: Double): Double {
         if (amount == 0.0) return 1.0
-        val frequency = if (amount > 0) 18_000 * (240.0 / 18_000).pow(amount) else 25 * 100.0.pow(-amount)
+        val frequency = if (amount > 0) 18_000 * (150.0 / 18_000).pow(amount) else 25 * 100.0.pow(-amount)
         return 1 - exp(-2 * Math.PI * frequency / MIX_SAMPLE_RATE)
     }
 
-    private class DeckShape(exchangeBass: Boolean) {
-        private val crossover = if (exchangeBass) BassCrossover() else null
-        private val low = DoubleArray(4)
-        private val mid = DoubleArray(4)
-        private val filter1 = DoubleArray(4)
-        private val filter2 = DoubleArray(4)
-
-        fun process(sample: Double, index: Int, bass: Double, mids: Double, treble: Double, filter: Double, pole: Double): Double {
-            val bassBand = if (crossover != null) sample - crossover.removeBass(sample, index) else {
-                low[index] += .01695 * (sample - low[index])
-                low[index]
-            }
-            mid[index] += .2264 * (sample - mid[index])
-            val eq = bassBand * bass + (mid[index] - bassBand) * mids + (sample - mid[index]) * treble
-            if (filter == 0.0) {
-                filter1[index] = eq
-                filter2[index] = eq
-                return eq
-            }
-            filter1[index] += pole * (eq - filter1[index])
-            val first = if (filter > 0) filter1[index] else eq - filter1[index]
-            filter2[index] += pole * (first - filter2[index])
-            val wet = if (filter > 0) filter2[index] else first - filter2[index]
-            return eq + (wet - eq) * minOf(1.0, abs(filter) * 12)
-        }
+    private fun softLimit(sample: Double): Double {
+        val threshold = .88
+        val magnitude = abs(sample)
+        if (magnitude <= threshold) return sample
+        val headroom = 1 - threshold
+        return Math.copySign(threshold + headroom * tanh((magnitude - threshold) / headroom), sample)
     }
 
-    // A sixth-order Butterworth high-pass matches the deep kick attenuation measured
-    // before the bass exchange in the mix reference. Its complement keeps unity EQ transparent.
-    private class BassCrossover {
-        private val stages = arrayOf(.5176380902, .7071067812, 1.9318516526).map(::HighPass)
+    private class DeckShape {
+        private val bassPole = 1 - exp(-2 * Math.PI * 175 / MIX_SAMPLE_RATE)
+        private val midPole = 1 - exp(-2 * Math.PI * 1_800 / MIX_SAMPLE_RATE)
+        private val low1 = DoubleArray(4)
+        private val low2 = DoubleArray(4)
+        private val mid = DoubleArray(4)
+        private val lp1 = DoubleArray(4)
+        private val lp2 = DoubleArray(4)
+        private val hp1 = DoubleArray(4)
+        private val hp2 = DoubleArray(4)
 
-        fun removeBass(input: Double, channel: Int): Double {
-            var sample = input
-            for (stage in stages) sample = stage.process(sample, channel)
-            return sample
-        }
-
-        private class HighPass(q: Double) {
-            private val angle = 2 * Math.PI * 190 / MIX_SAMPLE_RATE
-            private val cosine = kotlin.math.cos(angle)
-            private val a0 = 1 + kotlin.math.sin(angle) / (2 * q)
-            private val b0 = (1 + cosine) / (2 * a0)
-            private val a1 = -2 * cosine / a0
-            private val a2 = 2 / a0 - 1
-            private val z1 = DoubleArray(4)
-            private val z2 = DoubleArray(4)
-
-            fun process(x: Double, channel: Int): Double {
-                val y = b0 * x + z1[channel]
-                z1[channel] = -2 * b0 * x - a1 * y + z2[channel]
-                z2[channel] = b0 * x - a2 * y
-                return y
+        fun process(sample: Double, index: Int, bass: Double, mids: Double, treble: Double, filter: Double, pole: Double): Double {
+            low1[index] += bassPole * (sample - low1[index])
+            low2[index] += bassPole * (low1[index] - low2[index])
+            mid[index] += midPole * (sample - mid[index])
+            val eq = low2[index] * bass + (mid[index] - low2[index]) * mids + (sample - mid[index]) * treble
+            if (filter >= 0.0) {
+                hp1[index] = eq
+                hp2[index] = 0.0
+                if (filter == 0.0) {
+                    lp1[index] = eq
+                    lp2[index] = eq
+                    return eq
+                }
+                lp1[index] += pole * (eq - lp1[index])
+                lp2[index] += pole * (lp1[index] - lp2[index])
+                return eq + (lp2[index] - eq) * minOf(1.0, filter * 12)
             }
+            lp1[index] = eq
+            lp2[index] = eq
+            hp1[index] += pole * (eq - hp1[index])
+            val first = eq - hp1[index]
+            hp2[index] += pole * (first - hp2[index])
+            return eq + (first - hp2[index] - eq) * minOf(1.0, -filter * 12)
         }
     }
 
@@ -227,7 +220,7 @@ internal object DesktopMixRenderer {
         for (i in delay until output.size) {
             if (i and 4095 == 0) checkActive()
             val edge = ((output.size - i - 1) / 440.0).coerceAtMost(1.0)
-            output[i] += (send[(i - delay) xor channel] * gain * edge).toFloat()
+            output[i] = (output[i] + (send[(i - delay) xor channel] * gain * edge).toFloat()).coerceIn(-1f, 1f)
         }
     }
 

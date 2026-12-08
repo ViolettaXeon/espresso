@@ -178,6 +178,7 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
             4 -> MixCurve.CutFadeIn
             5 -> MixCurve.Cut
             6 -> MixCurve.Custom
+            7 -> MixCurve.RampCut
             else -> MixCurve.Smooth
         },
         syncTempo = settings.optBoolean("Sync", true),

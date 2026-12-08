@@ -2,4 +2,15 @@
 <resources>
     <string name="espresso_mixer" translatable="false">Mezclador de Espresso</string>
     <string name="espresso_mixer_subtitle" translatable="false">Transiciones y proyectos .latte</string>
+    <string name="espresso_transition_skipped">A transition could not be prepared. The playlist will keep playing.</string>
+    <string name="espresso_mix_toggle">Mix playlist</string>
+    <string name="espresso_manage_playlists">Manage playlists</string>
+    <string name="espresso_manage_playlists_subtitle">Sort playlists and show hidden lists</string>
+    <string name="espresso_open_download_queue">Open download queue</string>
+    <string name="espresso_account_settings">Account and settings</string>
+    <string name="espresso_download_failure_account">This audio requires a valid YouTube Music session</string>
+    <string name="espresso_download_failure_network">Could not connect to the audio server</string>
+    <string name="espresso_download_failure_storage">Could not write to download storage</string>
+    <string name="espresso_download_failure_source">The source did not provide downloadable audio</string>
+    <string name="espresso_download_failure_http">The audio server returned HTTP %1$d</string>
 </resources>

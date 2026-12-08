@@ -1,6 +1,7 @@
 package app.espresso.mixer
 
 import kotlin.math.PI
+import kotlin.math.abs
 
 enum class MixEq(val label: String) {
     None("Sin ecualización"), BassSwap("Graves al centro"), BassStart("Graves al inicio"),
@@ -30,14 +31,14 @@ internal fun MixSettings.bassGain(incoming: Boolean, x: Double): Double {
         return (if (incoming) advanced.eq.incoming else advanced.eq.outgoing).at(x.toFloat()).toDouble()
     }
     if (eq == MixEq.BassFade) return if (incoming) 1.0 else 1 - smoothBand((2 * x).coerceAtMost(1.0))
-    val cutoff = when (eq) {
-        MixEq.BassStart -> 0.0
-        MixEq.BassEnd -> .98
-        MixEq.BassFast -> if (incoming) .98 else .5
-        MixEq.BassLong -> if (incoming) .98 else 0.0
-        else -> .5
+    val split = when (eq) {
+        MixEq.BassStart -> 1.0
+        MixEq.BassEnd -> if (x >= .98) 1.0 else 0.0
+        MixEq.BassFast -> ((x - .35) * 5).coerceIn(0.0, 1.0)
+        MixEq.BassLong -> x
+        else -> if (x >= .5) 1.0 else 0.0
     }
-    return if (incoming == (x >= cutoff)) 1.0 else 0.0
+    return if (incoming) split else 1 - split
 }
 
 internal fun MixSettings.midGain(incoming: Boolean, x: Double): Double =
@@ -54,10 +55,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
     if (incoming) {
         val sweep = (1 - x * 2).coerceAtLeast(0.0)
         return when (filter) {
-            // Keep the incoming percussion tucked under the outgoing phrase.
-            // The filter still reaches bypass at the center, with the bass handoff.
-            MixFilter.LowIncoming -> sweep + .85 * sweep * (1 - sweep)
-            MixFilter.LowBoth, MixFilter.Split -> sweep
+            MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> sweep
             MixFilter.HighIncoming, MixFilter.HighBoth, MixFilter.ReverseSplit -> -sweep
             else -> 0.0
         }
@@ -66,7 +64,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
     return when (filter) {
         MixFilter.LowOutgoing, MixFilter.LowBoth, MixFilter.ReverseSplit -> sweep
         MixFilter.HighOutgoing, MixFilter.HighBoth, MixFilter.Split, MixFilter.NoiseOut -> -sweep
-        MixFilter.HighMidOutgoing -> -.5 * sweep
+        MixFilter.HighMidOutgoing -> -minOf(1.0, x * 2)
         else -> 0.0
     }
 }
@@ -92,9 +90,10 @@ internal val MixEffect.echoBeats: Double
 internal val MixEffect.tapCount: Int
     get() = if (this == MixEffect.DelayHalfCut || this == MixEffect.DelayThreeQuartersCut) 1 else 4
 
-internal fun MixEffect.send(x: Double): Double = when (this) {
-    MixEffect.None -> 0.0
-    MixEffect.ReverbMid -> (2 * x).coerceAtMost(1.0)
+internal fun MixEffect.send(x: Double, elapsed: Double, duration: Double): Double = when {
+    this == MixEffect.None -> 0.0
+    this == MixEffect.ReverbMid -> (1 - 2 * abs(x - .5)).coerceIn(0.0, 1.0)
+    isCut -> if (elapsed >= (duration - .18).coerceAtLeast(0.0)) 1.0 else 0.0
     else -> (2 * x - 1).coerceAtLeast(0.0)
 }
 

@@ -1165,7 +1165,7 @@ fun AppearanceSettings(navController: NavController) {
                     ListPreference(
                         title = { Text(stringResource(R.string.default_lib_chips)) },
                         icon = { Icon(painterResource(R.drawable.tab), null) },
-                        selectedValue = defaultChip,
+                        selectedValue = defaultChip.takeIf { it in DefaultLibraryFilterOrder } ?: LibraryFilter.LIBRARY,
                         values = DefaultLibraryFilterOrder,
                         valueText = {
                             when (it) {

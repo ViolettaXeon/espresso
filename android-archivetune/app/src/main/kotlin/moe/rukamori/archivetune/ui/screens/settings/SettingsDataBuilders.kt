@@ -77,6 +77,14 @@ fun buildSettingsContent(
         accentColor = MaterialTheme.colorScheme.tertiary,
         onClick = { navController.navigate("settings/espresso_mixer") },
     )
+    val managePlaylists = SettingsItem(
+        key = "manage_playlists",
+        icon = painterResource(R.drawable.queue_music),
+        title = stringResource(R.string.espresso_manage_playlists),
+        subtitle = stringResource(R.string.espresso_manage_playlists_subtitle),
+        accentColor = MaterialTheme.colorScheme.secondary,
+        onClick = { navController.navigate("settings/manage_playlists") },
+    )
     val modules =
         SettingsItem(
             key = "modules",
@@ -298,7 +306,7 @@ fun buildSettingsContent(
                 SettingsGroup(
                     key = "player_content",
                     title = stringResource(R.string.settings_section_player_content),
-                    items = listOf(espressoMixer, canvas, content, mediaNotification, behavior),
+                    items = listOf(espressoMixer, managePlaylists, canvas, content, mediaNotification, behavior),
                 ),
             )
             add(

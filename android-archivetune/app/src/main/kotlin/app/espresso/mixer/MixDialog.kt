@@ -65,6 +65,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var firstDuration by remember(first.uri) { mutableFloatStateOf(first.duration.toFloat()) }
     var secondDuration by remember(second.uri) { mutableFloatStateOf(second.duration.toFloat()) }
     val previewing = library.previewing
+    val playback = moe.rukamori.archivetune.LocalPlayerConnection.current
     var previewInputs by remember { mutableStateOf<Pair<MixTrackTiming, MixTrackTiming>?>(null) }
     val estimate = draft.durationMs(draft.advanced.bpmA.takeIf { it > 0 } ?: firstTiming.bpm).coerceAtLeast(500)
     val frozenInputs = previewInputs.takeIf { previewing }
@@ -224,6 +225,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         if (previewing) {
                             library.stopMixPreview()
                         } else {
+                            playback?.player?.pause()
                             previewInputs = timingA to timingB
                             library.previewMix(first, second, settings, timingA, timingB)
                         }
@@ -429,6 +431,7 @@ private enum class TransitionPreset(
     Fade("Fundido", MixCurve.Smooth, MixEq.BassSwap),
     Crescendo("Crescendo", MixCurve.Overlap, MixEq.BassEnd, MixFilter.Split),
     FilteredOverlap("Entrada filtrada", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowIncoming, bars = 8),
+    Mashup("Mashup · entrada progresiva", MixCurve.RampCut, MixEq.BassSwap, MixFilter.LowIncoming, bars = 4),
     Fusion("Fusión", MixCurve.Overlap, MixEq.ThreeBands),
     BassWave("Onda de graves", MixCurve.Overlap, MixEq.BassSwap, MixFilter.LowBoth),
     Gradual("Gradual", MixCurve.FadeInOut, MixEq.BassSwap, MixFilter.HighBoth),
@@ -562,6 +565,7 @@ private fun TransitionTimeline(
         listOf(settings.volumeGuide(false, bpm, overlapMs), settings.volumeGuide(true, bpm, overlapMs))
     }
     val curves = remember(settings, bpm, overlapMs) {
+        val duration = overlapMs / 1000.0
         List(2) { lane ->
             List(201) { step ->
                 val x = step / 200.0
@@ -571,7 +575,7 @@ private fun TransitionTimeline(
                     settings.midGain(incoming, x).toFloat(),
                     settings.trebleGain(incoming, x).toFloat(),
                     settings.filterAmount(incoming, x).toFloat(),
-                    if (incoming) 0f else settings.effect.send(x).toFloat(),
+                    if (incoming) 0f else settings.effect.send(x, x * duration, duration).toFloat(),
                 )
             }
         }

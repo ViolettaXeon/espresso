@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -56,6 +57,8 @@ import moe.rukamori.archivetune.di.PlayerCache
 import moe.rukamori.archivetune.downloads.DownloadedArtworkRepository
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.models.toMediaMetadata
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiException
+import moe.rukamori.archivetune.morideobfuscator.youtubei.YoutubeiFailureKind
 import moe.rukamori.archivetune.playback.stream.AudioStreamRequest
 import moe.rukamori.archivetune.playback.stream.PlaybackHttpClient
 import moe.rukamori.archivetune.playback.stream.ResolveAudioStreamUseCase
@@ -70,12 +73,25 @@ import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.EOFException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class DownloadFailure(val reason: Reason, val httpStatus: Int? = null) {
+    enum class Reason {
+        AUTHENTICATION,
+        NETWORK,
+        STORAGE,
+        SOURCE,
+        HTTP,
+    }
+}
 
 @Singleton
 class DownloadUtil
@@ -144,6 +160,8 @@ class DownloadUtil
         }
 
         val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
+        private val failures = MutableStateFlow<Map<String, DownloadFailure>>(emptyMap())
+        val downloadFailures = failures.asStateFlow()
 
         private val resolvedNetworkDataSourceFactory =
             ResolvingDataSource.Factory(
@@ -232,6 +250,14 @@ class DownloadUtil
                             download: Download,
                             finalException: Exception?,
                         ) {
+                            val reason = finalException?.downloadFailure()
+                            failures.update { current ->
+                                when {
+                                    download.state == Download.STATE_FAILED && reason != null -> current + (download.request.id to reason)
+                                    download.request.id in current -> current - download.request.id
+                                    else -> current
+                                }
+                            }
                             downloads.update { map ->
                                 map.toMutableMap().apply {
                                     set(download.request.id, download.toProgressSnapshot())
@@ -260,6 +286,7 @@ class DownloadUtil
                             download: Download,
                         ) {
                             downloads.update { map -> map - download.request.id }
+                            failures.update { current -> current - download.request.id }
                             cancelDownloadedArtworkJob(download.request.id)
                             playbackCacheReuseIds.remove(download.request.id)
                             persistedMetadata.remove(download.request.id)
@@ -297,7 +324,8 @@ class DownloadUtil
                     }
                 }
             }
-            downloadScope.launch {
+            // Apply progress on the same looper as the manager's terminal state callbacks.
+            downloadScope.launch(Dispatchers.Main) {
                 while (isActive) {
                     delay(DOWNLOAD_PROGRESS_REFRESH_INTERVAL_MS)
                     refreshActiveDownloadSnapshots()
@@ -782,6 +810,33 @@ class DownloadUtil
                 playbackCacheReuseIds += mediaId
                 return true
             }
+        }
+
+        private fun Throwable.downloadFailure(): DownloadFailure? {
+            val causes = generateSequence(this) { it.cause }.take(MAX_LOGGED_CAUSE_DEPTH).toList()
+            val httpStatus = causes.firstNotNullOfOrNull {
+                when (it) {
+                    is HttpDataSource.InvalidResponseCodeException -> it.responseCode
+                    is YoutubeiException -> it.httpStatus
+                    else -> null
+                }
+            }
+            val sourceFailure = causes.filterIsInstance<YoutubeiException>().firstOrNull()?.kind
+            val reason = when {
+                httpStatus != null -> DownloadFailure.Reason.HTTP
+                sourceFailure == YoutubeiFailureKind.LOGIN_REQUIRED ||
+                    causes.any { it is YTPlayerUtils.LoginRequiredForPlaybackException || it is YTPlayerUtils.InvalidPlaybackLoginContextException } ->
+                    DownloadFailure.Reason.AUTHENTICATION
+                sourceFailure in setOf(YoutubeiFailureKind.NETWORK, YoutubeiFailureKind.TIMEOUT) ||
+                    causes.any { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException } ->
+                    DownloadFailure.Reason.NETWORK
+                causes.any { it is Cache.CacheException } -> DownloadFailure.Reason.STORAGE
+                sourceFailure != null ||
+                    causes.any { it is YTPlayerUtils.BadStreamPlayerResponseException || it is YTPlayerUtils.BotDetectionPlaybackException } ->
+                    DownloadFailure.Reason.SOURCE
+                else -> return null
+            }
+            return DownloadFailure(reason, httpStatus)
         }
 
         private fun Throwable?.sanitizedCauseChain(): String =

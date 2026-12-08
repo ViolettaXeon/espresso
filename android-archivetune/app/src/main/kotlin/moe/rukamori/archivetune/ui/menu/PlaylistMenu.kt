@@ -54,7 +54,6 @@ import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.innertube.YouTube
 import moe.rukamori.archivetune.playback.ExoDownloadService
 import moe.rukamori.archivetune.playback.queues.ListQueue
-import moe.rukamori.archivetune.playback.queues.YouTubeQueue
 import moe.rukamori.archivetune.ui.component.AssignTagsDialog
 import moe.rukamori.archivetune.ui.component.DefaultDialog
 import moe.rukamori.archivetune.ui.component.EditPlaylistDialog
@@ -514,26 +513,6 @@ public fun PlaylistMenu(
 
     val quickActions =
         buildList {
-            playlist.playlist.browseId?.let { browseId ->
-                add(
-                    MenuAction(
-                        label = stringResource(R.string.start_radio),
-                        icon = R.drawable.radio,
-                        onClick = {
-                            coroutineScope.launch(Dispatchers.IO) {
-                                YouTube.playlist(browseId).getOrNull()?.playlist?.let { playlistItem ->
-                                    playlistItem.radioEndpoint?.let { radioEndpoint ->
-                                        withContext(Dispatchers.Main) {
-                                            playerConnection.playQueue(YouTubeQueue(radioEndpoint))
-                                        }
-                                    }
-                                }
-                            }
-                            onDismiss()
-                        },
-                    ),
-                )
-            }
             add(
                 MenuAction(
                     label = stringResource(R.string.play_next),

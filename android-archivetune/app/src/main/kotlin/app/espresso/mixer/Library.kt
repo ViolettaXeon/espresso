@@ -18,20 +18,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import moe.rukamori.archivetune.extensions.toMediaItem
+import moe.rukamori.archivetune.models.MediaMetadata
+import moe.rukamori.archivetune.playback.MusicService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -57,13 +54,17 @@ internal fun Track.toMixMediaItem(): MediaItem =
 
 data class Playlist(val id: String, val title: String, val trackIds: List<String>)
 
-class Library(application: Application) : AndroidViewModel(application), Player.Listener {
+class Library(application: Application) : AndroidViewModel(application) {
     private val context = application
     internal var mixMediaSource: androidx.media3.exoplayer.source.MediaSource.Factory? = null
     internal var playbackSource: DataSource.Factory? = null
 
     internal fun rememberLibraryMix(id: String, title: String, entries: List<Track>): Playlist {
         val mix = Playlist(id, title, entries.distinctBy(Track::uri).map(Track::uri))
+        if (playlists.any { it == mix }) {
+            val stored = tracks.associateBy(Track::uri)
+            if (entries.all { stored[it.uri] == it }) return mix
+        }
         tracks = (entries + tracks).distinctBy(Track::uri)
         playlists = playlists.filterNot { it.id == id } + mix
         save()
@@ -78,34 +79,9 @@ class Library(application: Application) : AndroidViewModel(application), Player.
     internal fun setMixEnabled(playlistId: String, enabled: Boolean) {
         preferences.edit().putBoolean("mix-enabled:$playlistId", enabled).apply()
     }
-    private val casualPlayer = ExoPlayer.Builder(context)
-        .build().apply {
-        setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-        setHandleAudioBecomingNoisy(true)
-        addListener(this@Library)
-    }
-
-    var player by mutableStateOf(casualPlayer)
-        private set
-    private var mixedPlaylist: MixedPlaylist? = null
-    private var mixedJob: Job? = null
-    var queue by mutableStateOf<List<Track>>(emptyList())
-        private set
-    var mixingPlaylist by mutableStateOf(false)
-        private set
-
     var tracks by mutableStateOf(readTracks())
         private set
     var playlists by mutableStateOf(readPlaylists())
-        private set
-    var current by mutableStateOf<Track?>(null)
-        private set
-    var playing by mutableStateOf(false)
-        private set
-    var shuffle by mutableStateOf(false)
-        private set
-    var repeat by mutableStateOf(false)
         private set
     var importing by mutableStateOf(false)
         private set
@@ -415,8 +391,6 @@ class Library(application: Application) : AndroidViewModel(application), Player.
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
 
     internal fun previewMix(first: Track, second: Track, settings: MixSettings, a: MixTrackTiming, b: MixTrackTiming) {
-        val mix = mixedPlaylist
-        if (mix == null) player.pause() else if (player.playWhenReady) mix.pauseOrResume()
         val previous = previewJob
         previewJob = viewModelScope.launch {
             previous?.cancelAndJoin()
@@ -487,144 +461,46 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         save()
     }
 
-    fun play(queue: List<Track>, index: Int = 0, shuffled: Boolean = false) {
-        if (index !in queue.indices) return
-        startQueue(queue, index, shuffled)
-    }
-
-    private fun startQueue(queue: List<Track>, index: Int, shuffled: Boolean) {
-        stopMixPreview()
-        stopMixedPlaylist()
-        this.queue = queue
-        player.shuffleModeEnabled = shuffled
-        player.setMediaItems(queue.map { track ->
-            MediaItem.Builder().setUri(track.uri).setMediaId(track.uri)
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).build())
-                .build()
-        }, index, 0)
-        player.prepare()
-        player.play()
-    }
-
-    internal fun playMixed(playlist: Playlist, entries: List<Track>, shared: LatteProject? = null, startIndex: Int = 0) {
+    internal fun playMixed(
+        service: MusicService,
+        playlist: Playlist,
+        entries: List<Track>,
+        shared: LatteProject? = null,
+        startIndex: Int = 0,
+        nativeItems: Map<String, MediaItem> = emptyMap(),
+    ) {
         if (entries.size < 2) return
-        if (entries.any { it.videoId != null } && mixMediaSource == null) {
-            message = "El reproductor aún no está disponible."
-            return
-        }
         stopMixPreview()
-        stopMixedPlaylist()
-        casualPlayer.pause()
-        casualPlayer.removeListener(this)
-        queue = entries
-        mixingPlaylist = true
-        shuffle = false
-        val mix = MixedPlaylist(context, entries, DesktopMixAudio(context, mixMediaSource, playbackSource))
-        mixedPlaylist = mix
-        mix.playAt(startIndex.coerceIn(entries.indices))
-        showMixPlayer(mix)
-        val settings = if (shared == null) entries.zipWithNext().associate { (from, to) ->
-            (from.uri to to.uri) to mixSettings(playlist, from, to)
+        val settings = if (shared == null) {
+            entries.zipWithNext().associate { (from, to) ->
+                (from.uri to to.uri) to mixSettings(playlist, from, to)
+            }
         } else {
             val tracksById = shared.tracks.mapIndexed { index, track -> track.id to entries[index].uri }.toMap()
             shared.mixes.associate { (from, to, config) ->
                 (tracksById.getValue(from) to tracksById.getValue(to)) to config
             }
         }
-        mixedJob = viewModelScope.launch {
-            mix.run(
+        val playable = entries.map { track ->
+            nativeItems[track.uri] ?: MediaMetadata(
+                id = track.videoId ?: track.uri,
+                title = track.title,
+                artists = listOfNotNull(track.artist.takeIf(String::isNotBlank)?.let { MediaMetadata.Artist(null, it) }),
+                duration = track.duration,
+                thumbnailUrl = track.artwork,
+            ).toMediaItem().let { item ->
+                if (track.videoId == null) item.buildUpon().setUri(track.uri).build() else item
+            }
+        }
+        if (!service.playMixedPlaylist(
+                playlist.title, entries, playable, startIndex.coerceIn(entries.indices),
                 settingsFor = { from, to ->
                     settings[entries[from].uri to entries[to].uri] ?: MixSettings(automatic = true)
                 },
                 timingFor = { index -> analyzeMixTiming(entries[index]) },
-                repeat = { repeat },
-                changed = { showMixPlayer(mix) },
-                skippedMix = { message = "No se pudo preparar una transición. La playlist seguirá reproduciéndose." },
-                failed = { track, error ->
-                    stopPlayback()
-                    message = formatMixPlaybackError(track, error)
-                }
-            )
+            )) {
+            message = "La mezcla requiere el reproductor local de Espresso."
         }
-    }
-
-    private fun showMixPlayer(mix: MixedPlaylist) {
-        if (player !== mix.active) {
-            player.removeListener(this)
-            player = mix.active
-            player.addListener(this)
-        }
-        current = mix.items[mix.index]
-        playing = player.isPlaying
-    }
-
-    private fun stopMixedPlaylist() {
-        val mix = mixedPlaylist ?: return
-        mixedJob?.cancel()
-        mixedPlaylist = null
-        mixingPlaylist = false
-        player.removeListener(this)
-        mix.close()
-        player = casualPlayer
-        player.addListener(this)
-        player.repeatMode = if (repeat) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-    }
-
-    fun seekTo(position: Long) {
-        mixedPlaylist?.seek(position) ?: player.seekTo(position)
-    }
-
-    fun skip(next: Boolean) {
-        val mix = mixedPlaylist
-        if (mix == null) {
-            if (next) player.seekToNextMediaItem() else player.seekToPrevious()
-            return
-        }
-        val destination = mix.index + if (next) 1 else -1
-        if (destination in mix.items.indices || repeat) jumpToQueue(destination.mod(mix.items.size))
-        else if (!next) seekTo(0)
-    }
-
-    fun jumpToQueue(index: Int) {
-        if (index !in queue.indices) return
-        stopMixPreview()
-        mixedPlaylist?.let { mix ->
-            mix.playAt(index)
-            showMixPlayer(mix)
-        } ?: player.seekToDefaultPosition(index)
-    }
-
-    fun togglePlay() {
-        stopMixPreview()
-        mixedPlaylist?.let { it.pauseOrResume(); return }
-        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-        if (player.playWhenReady) player.pause() else player.play()
-    }
-
-    fun toggleShuffle() { if (!mixingPlaylist) player.shuffleModeEnabled = !shuffle }
-    fun toggleRepeat() {
-        if (mixingPlaylist) repeat = !repeat
-        else player.repeatMode = if (repeat) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
-    }
-
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
-        playing = isPlaying
-    }
-    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffle = shuffleModeEnabled }
-    override fun onRepeatModeChanged(repeatMode: Int) { repeat = repeatMode != Player.REPEAT_MODE_OFF }
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (mixingPlaylist) return
-        current = queue.firstOrNull { it.uri == mediaItem?.mediaId }
-    }
-    override fun onPlayerError(error: PlaybackException) {
-        message = "No se pudo reproducir el archivo. Comprueba que siga disponible."
-    }
-
-    fun stopPlayback() {
-        stopMixPreview()
-        stopMixedPlaylist()
-        casualPlayer.stop()
-        playing = false
     }
 
     fun clearMessage() { message = null }
@@ -653,8 +529,4 @@ class Library(application: Application) : AndroidViewModel(application), Player.
         }).toString()).apply()
     }
 
-    override fun onCleared() {
-        stopMixedPlaylist()
-        casualPlayer.release()
-    }
 }

@@ -49,6 +49,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +102,7 @@ import moe.rukamori.archivetune.playback.queues.ListQueue
 import moe.rukamori.archivetune.playback.queues.LocalAlbumRadio
 import moe.rukamori.archivetune.spotify.SpotifyLibraryViewModel
 import moe.rukamori.archivetune.ui.component.ExpressivePullToRefreshBox
+import moe.rukamori.archivetune.ui.component.CreatePlaylistDialog
 import moe.rukamori.archivetune.ui.component.ItemThumbnail
 import moe.rukamori.archivetune.ui.utils.navigateToAlbum
 import moe.rukamori.archivetune.ui.utils.navigateToArtist
@@ -121,6 +125,8 @@ fun LibraryMixScreen(
     spotifyLibraryViewModel: SpotifyLibraryViewModel = hiltViewModel(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
+    var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
+    if (showCreatePlaylist) CreatePlaylistDialog(onDismiss = { showCreatePlaylist = false })
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val showMessage: (String) -> Unit =
@@ -234,46 +240,48 @@ fun LibraryMixScreen(
                 }
 
                 val playlistCount = visiblePlaylists.size + visibleSpotifyPlaylists.size
-                if (playlistCount > 0 || filterContent != null) {
-                    item(key = "your_playlists", contentType = "playlist_heading") {
-                        LibraryMixSection(
-                            title = stringResource(R.string.your_playlists),
-                            subtitle = pluralStringResource(R.plurals.n_playlist, playlistCount, playlistCount),
-                            onSeeAll = { onTabSelected(LibraryFilter.PLAYLISTS) },
-                        ) { filterContent?.invoke() }
-                    }
-                    items(
-                        count = (playlistCount + 2) / 3,
-                        key = { row -> "library_playlist_row_$row" },
-                        contentType = { "playlist_grid_row" },
-                    ) { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = LibraryContentHorizontalPadding),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            repeat(3) { column ->
-                                val index = row * 3 + column
-                                Box(Modifier.weight(1f)) {
-                                    val playlist = visiblePlaylists.getOrNull(index)
-                                    if (playlist != null) {
-                                        val songCount = playlist.displaySongCount()
-                                        LibraryMixArtworkCard(
-                                            title = playlist.playlist.name,
-                                            subtitle = pluralStringResource(R.plurals.n_song, songCount, songCount),
-                                            artworkUrls = playlist.thumbnails,
-                                            fallbackIconRes = R.drawable.queue_music,
-                                            onClick = { openPlaylist(navController, playlist) },
-                                            onPlay = { playPlaylist(playlist) },
+                item(key = "your_playlists", contentType = "playlist_heading") {
+                    LibraryMixSection(
+                        title = stringResource(R.string.your_playlists),
+                        subtitle = pluralStringResource(R.plurals.n_playlist, playlistCount, playlistCount),
+                        trailingContent = {
+                            IconButton(onClick = { showCreatePlaylist = true }) {
+                                Icon(painterResource(R.drawable.add), stringResource(R.string.create_playlist))
+                            }
+                        },
+                    ) { filterContent?.invoke() }
+                }
+                items(
+                    count = (playlistCount + 2) / 3,
+                    key = { row -> "library_playlist_row_$row" },
+                    contentType = { "playlist_grid_row" },
+                ) { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = LibraryContentHorizontalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        repeat(3) { column ->
+                            val index = row * 3 + column
+                            Box(Modifier.weight(1f)) {
+                                val playlist = visiblePlaylists.getOrNull(index)
+                                if (playlist != null) {
+                                    val songCount = playlist.displaySongCount()
+                                    LibraryMixArtworkCard(
+                                        title = playlist.playlist.name,
+                                        subtitle = pluralStringResource(R.plurals.n_song, songCount, songCount),
+                                        artworkUrls = playlist.thumbnails,
+                                        fallbackIconRes = R.drawable.queue_music,
+                                        onClick = { openPlaylist(navController, playlist) },
+                                        onPlay = { playPlaylist(playlist) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    visibleSpotifyPlaylists.getOrNull(index - visiblePlaylists.size)?.let { spotify ->
+                                        SpotifyPlaylistTile(
+                                            playlist = spotify,
+                                            onClick = { navController.navigate("spotify_playlist/${spotify.id}") },
                                             modifier = Modifier.fillMaxWidth(),
                                         )
-                                    } else {
-                                        visibleSpotifyPlaylists.getOrNull(index - visiblePlaylists.size)?.let { spotify ->
-                                            SpotifyPlaylistTile(
-                                                playlist = spotify,
-                                                onClick = { navController.navigate("spotify_playlist/${spotify.id}") },
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -376,6 +384,7 @@ private fun LibraryMixSection(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onSeeAll: (() -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -387,6 +396,7 @@ private fun LibraryMixSection(
             subtitle = subtitle,
             actionLabel = onSeeAll?.let { stringResource(R.string.see_all) },
             onAction = onSeeAll,
+            trailingContent = trailingContent,
         )
         content()
     }

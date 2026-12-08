@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_animation_tuning">Animation tuning</string>
+    <string name="lyrics_animation_bounce">Line bounce</string>
+    <string name="lyrics_animation_bounce_desc">Animate the bounce of lines in synced lyrics (LRC)</string>
+    <string name="lyrics_animation_bounce_amplitude">Bounce amplitude</string>
+    <string name="lyrics_animation_bounce_amplitude_desc">Adjust how much a word bounces when sung (%1$d%%)</string>
+    <string name="lyrics_animation_glow">Glow intensity</string>
+    <string name="lyrics_animation_glow_desc">Adjust the brightness of the sung word (%1$d%%)</string>
+    <string name="lyrics_animation_fill">Fill transition smoothness</string>
+    <string name="lyrics_animation_fill_desc">Adjust the gradient width of the liquid fill (%1$d dp)</string>
+</resources>

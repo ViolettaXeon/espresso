@@ -38,12 +38,12 @@ internal class DesktopMixAudio(
     private val local = DefaultMediaSourceFactory(context)
     private fun source(track: Track) = if (track.videoId == null) local else checkNotNull(online)
 
-    fun mediaSource(track: Track, start: Long, end: Long?): MediaSource {
-        if (start == 0L && end == null) return source(track).createMediaSource(track.toMixMediaItem())
+    fun mediaSource(track: Track, start: Long, end: Long?, item: MediaItem = track.toMixMediaItem()): MediaSource {
+        if (start == 0L && end == null) return source(track).createMediaSource(item)
         val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).apply {
             end?.let { setEndPositionMs(it) }
         }.build()
-        return source(track).createMediaSource(track.toMixMediaItem().buildUpon()
+        return source(track).createMediaSource(item.buildUpon()
             .setClippingConfiguration(clipping).build())
     }
 

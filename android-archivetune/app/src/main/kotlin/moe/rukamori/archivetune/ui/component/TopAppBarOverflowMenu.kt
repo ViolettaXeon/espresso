@@ -80,13 +80,6 @@ fun TopAppBarOverflowMenu(
         )
         OverflowMenuDivider()
         OverflowAction(
-            label = stringResource(R.string.history),
-            iconRes = R.drawable.history,
-            contentColor = contentColor,
-            onClick = remember(onSelect) { { onSelect(MainMenuDestination.History) } },
-        )
-        OverflowMenuDivider()
-        OverflowAction(
             label = stringResource(R.string.settings),
             iconRes = R.drawable.settings,
             contentColor = contentColor,

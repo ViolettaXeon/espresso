@@ -4,7 +4,6 @@ import java.io.Serializable
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.round
-import kotlin.math.sin
 import kotlin.math.roundToLong
 
 enum class MixCurve(val label: String) {
@@ -12,7 +11,8 @@ enum class MixCurve(val label: String) {
     FadeInOut("Fundido de entrada y salida"), CutFadeOut("Corte con salida gradual"),
     CutFadeIn("Corte con entrada gradual"), Custom("Personalizado"), None("Sin transición"),
     Linear("Crossfade"), FastExit("Fade in, salida rápida"),
-    BarFade("Corte con fade in de 1 compás"), BarOverlap("Corte con superposición de 1 compás")
+    BarFade("Corte con entrada gradual de 1 compás"), BarOverlap("Corte con superposición de 1 compás"),
+    RampCut("Entrada progresiva")
 }
 
 data class MixSettings(
@@ -148,17 +148,14 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
             val gain = (1 - cos(PI * x)) * .5
             if (incoming) gain else 1 - gain
         }
-        MixCurve.Overlap -> if (incoming) {
-            overlapIncomingGain(x)
-        } else {
-            overlapOutgoingGain(x, bpm, overlapMs)
-        }
+        MixCurve.Overlap -> 1.0
         MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
-        MixCurve.CutFadeOut -> if (incoming) 1.0 else minOf(1.0, (1 - x) * 2)
+        MixCurve.CutFadeOut -> if (incoming) (if (x >= .5) 1.0 else 0.0) else minOf(1.0, (1 - x) * 2)
         MixCurve.CutFadeIn -> if (incoming) minOf(1.0, x * 2) else if (x < .995) 1.0 else 0.0
         MixCurve.Cut, MixCurve.None -> if (incoming == (x >= .5)) 1.0 else 0.0
         MixCurve.Custom -> (if (incoming) advanced.volume.incoming else advanced.volume.outgoing).at(x.toFloat()).toDouble()
         MixCurve.Linear -> if (incoming) x else 1 - x
+        MixCurve.RampCut -> if (incoming) x else if (x < .995) 1.0 else 0.0
         MixCurve.FastExit -> if (incoming) minOf(1.0, x * 2) else (1 - (x - .6).coerceAtLeast(0.0) / .4).coerceAtLeast(0.0)
         MixCurve.BarFade, MixCurve.BarOverlap -> {
             val oneBar = oneBarFraction(bpm, overlapMs)
@@ -176,8 +173,7 @@ private fun MixSettings.oneBarFraction(bpm: Int?, overlapMs: Long): Double =
 
 internal data class VolumePoint(val position: Float, val level: Float)
 
-// The editor shows the selected fader guide. The renderer also applies the
-// gain shaping that hands off the lead during Superposición.
+// The editor shows the selected fader guide before the renderer's anti-click smoothing.
 internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Long): List<VolumePoint> {
     if (overlapMs <= 0 || curve == MixCurve.None) return emptyList()
     val before = if (incoming) 0f else 1f
@@ -195,7 +191,7 @@ internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Lo
         }
         MixCurve.Overlap -> listOf(fullAtStart, fullAtEnd)
         MixCurve.FadeInOut, MixCurve.FastExit -> listOf(fullAtCenter)
-        MixCurve.CutFadeOut -> if (incoming) listOf(fullAtStart) else listOf(fullAtCenter)
+        MixCurve.CutFadeOut -> if (incoming) listOf(VolumePoint(.5f, 0f), fullAtCenter) else listOf(fullAtCenter)
         MixCurve.CutFadeIn -> if (incoming) listOf(fullAtCenter) else listOf(fullAtEnd)
         MixCurve.Cut -> if (incoming) {
             listOf(VolumePoint(.5f - 1f / 30f, 0f), fullAtCenter)
@@ -214,36 +210,10 @@ internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Lo
         MixCurve.Custom -> listOf(0f, .5f, 1f).map { x ->
             VolumePoint(x, volumeGain(incoming, x.toDouble(), bpm, overlapMs).toFloat())
         }
+        MixCurve.RampCut -> if (incoming) emptyList() else listOf(VolumePoint(.995f, 1f), VolumePoint(.995f, 0f))
         MixCurve.Linear, MixCurve.None -> emptyList()
     }
     return listOf(VolumePoint(0f, before)) + points + VolumePoint(1f, after)
-}
-
-private val MixSettings.hasFilteredBassHandoff: Boolean
-    get() = eq == MixEq.BassSwap &&
-        (filter == MixFilter.LowIncoming || filter == MixFilter.LowBoth || filter == MixFilter.Split)
-
-private fun MixSettings.overlapIncomingGain(progress: Double): Double {
-    val openByBassExchange = eq == MixEq.ThreeBands || hasFilteredBassHandoff
-    val position = if (openByBassExchange) (2 * progress).coerceAtMost(1.0) else progress
-    val rise = sin(PI * position * .5)
-    val gain = rise * rise * rise
-    // Keep the early entrance subdued, then let the first kick arrive at full level.
-    return if (openByBassExchange) gain * gain else gain
-}
-
-private fun MixSettings.overlapOutgoingGain(progress: Double, bpm: Int?, overlapMs: Long): Double {
-    val release = (2 * progress - 1).coerceAtLeast(0.0)
-    val tail = (1 + cos(PI * release)) * .5
-    if (!hasFilteredBassHandoff) return tail
-
-    // Hand over the lead in the beat before the bass swap. Keep a quiet
-    // outgoing layer after the swap so the end of its phrase can fade out.
-    val background = .125
-    if (progress >= .5) return background * tail
-    val beat = (60_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(.25)
-    val handoff = (1 - (.5 - progress) / beat).coerceAtLeast(0.0)
-    return background + (1 - background) * (1 + cos(PI * handoff)) * .5
 }
 
 internal fun desktopGridTempo(bpm: Int?): Float? {

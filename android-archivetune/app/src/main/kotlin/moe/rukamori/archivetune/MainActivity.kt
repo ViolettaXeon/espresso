@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -69,11 +70,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -81,14 +82,12 @@ import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
@@ -97,13 +96,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -289,7 +285,10 @@ import moe.rukamori.archivetune.ui.component.LocalBottomSheetPageState
 import moe.rukamori.archivetune.ui.component.LocalMenuState
 import moe.rukamori.archivetune.ui.component.NetworkStatusBanner
 import moe.rukamori.archivetune.ui.component.StarDialog
+import moe.rukamori.archivetune.ui.component.FloatingMediaActions
+import moe.rukamori.archivetune.ui.component.FloatingMediaActionsMaxWidth
 import moe.rukamori.archivetune.ui.component.TopAppBarOverflowMenu
+import moe.rukamori.archivetune.ui.screens.downloads.DOWNLOAD_QUEUE_REQUEST
 import moe.rukamori.archivetune.ui.component.TopSearch
 import moe.rukamori.archivetune.ui.component.TvNavigationRail
 import moe.rukamori.archivetune.ui.component.WhatsNewDialog
@@ -1984,48 +1983,7 @@ class MainActivity : ComponentActivity() {
                                                     title = {
                                                         TopAppBarBrand()
                                                     },
-                                                    actions = {
-                                                        val hasUpdateAvailable =
-                                                            BuildConfig.UPDATER_AVAILABLE &&
-                                                                Updater.isUpdateAvailable(latestVersionName ?: BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
-                                                        TooltipBox(
-                                                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                                                            tooltip = { PlainTooltip { Text(stringResource(R.string.more_options)) } },
-                                                            state = rememberTooltipState(),
-                                                        ) {
-                                                            Box {
-                                                                TranslucentTopAppBarIconButton(
-                                                                    onClick = {
-                                                                        mainMenuViewModel.toggle()
-                                                                    },
-                                                                ) {
-                                                                    BadgedBox(badge = {
-                                                                        if (hasUpdateAvailable) {
-                                                                            Badge()
-                                                                        }
-                                                                    }) {
-                                                                        Icon(
-                                                                            painter = painterResource(R.drawable.more_horiz),
-                                                                            contentDescription =
-                                                                                stringResource(R.string.more_options),
-                                                                        )
-                                                                    }
-                                                                }
-                                                                TopAppBarOverflowMenu(
-                                                                    expanded = topAppBarOverflowExpanded,
-                                                                    profileState = menuProfileState,
-                                                                    accountImageUrl = menuAccountImageUrl,
-                                                                    hazeState = menuHazeState,
-                                                                    pureBlack = pureBlack,
-                                                                    hasUpdateAvailable = hasUpdateAvailable,
-                                                                    onDismissRequest = mainMenuViewModel::dismiss,
-                                                                    onSelect = { destination ->
-                                                                        mainMenuViewModel.select(destination)
-                                                                    },
-                                                                )
-                                                            }
-                                                        }
-                                                    },
+                                                    actions = { Spacer(Modifier.width(FloatingMediaActionsMaxWidth)) },
                                                     scrollBehavior =
                                                         if (shouldUseFloatingTopBar) {
                                                             null
@@ -2661,6 +2619,67 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
+                        val playerExpanded = playerBottomSheetState.isExpandedOrExpanding
+                        val actionsAtTop = (shouldShowTopBar && !active) || playerExpanded
+                        val hasUpdateAvailable =
+                            BuildConfig.UPDATER_AVAILABLE &&
+                                Updater.isUpdateAvailable(latestVersionName ?: BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
+                        FloatingMediaActions(
+                            accountImageUrl = menuAccountImageUrl,
+                            hasUpdateAvailable = hasUpdateAvailable,
+                            disableAnimations = disableAnimations,
+                            onHistory = {
+                                if (active) onActiveChange(false)
+                                mainMenuViewModel.dismiss()
+                                if (playerExpanded) playerBottomSheetState.collapseSoft()
+                                navController.navigate("history") { launchSingleTop = true }
+                            },
+                            onDownloads = {
+                                if (active) onActiveChange(false)
+                                mainMenuViewModel.dismiss()
+                                if (playerExpanded) playerBottomSheetState.collapseSoft()
+                                val current = navController.currentBackStackEntry
+                                if (current?.destination?.route == "auto_playlist/{playlist}?tab={tab}" &&
+                                    current.arguments?.getString("playlist") == "downloaded"
+                                ) {
+                                    current.savedStateHandle[DOWNLOAD_QUEUE_REQUEST] = true
+                                } else {
+                                    navController.navigate("auto_playlist/downloaded?tab=progress")
+                                }
+                            },
+                            onAccount = mainMenuViewModel::toggle,
+                            accountMenu = {
+                                TopAppBarOverflowMenu(
+                                    expanded = topAppBarOverflowExpanded,
+                                    profileState = menuProfileState,
+                                    accountImageUrl = menuAccountImageUrl,
+                                    hazeState = menuHazeState,
+                                    pureBlack = pureBlack,
+                                    hasUpdateAvailable = hasUpdateAvailable,
+                                    onDismissRequest = mainMenuViewModel::dismiss,
+                                    onSelect = { destination ->
+                                        if (active) onActiveChange(false)
+                                        if (playerExpanded) playerBottomSheetState.collapseSoft()
+                                        mainMenuViewModel.select(destination)
+                                    },
+                                )
+                            },
+                            modifier =
+                                Modifier
+                                    .align(if (actionsAtTop) Alignment.TopEnd else Alignment.BottomEnd)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top))
+                                    .then(
+                                        if (actionsAtTop) {
+                                            Modifier.padding(top = if (playerExpanded) AppBarHeight + 6.dp else 6.dp)
+                                        } else {
+                                            Modifier
+                                                .windowInsetsPadding(playerAwareWindowInsets.only(WindowInsetsSides.Bottom))
+                                                .imePadding()
+                                                .padding(bottom = 10.dp)
+                                        },
+                                    ).padding(end = 8.dp),
+                        )
 
                         BottomSheetMenu(
                             state = LocalMenuState.current,
@@ -3306,7 +3325,6 @@ private fun HomeOverflowFab(
     }
 }
 
-private const val TopAppBarIconButtonContainerAlpha = 0.48f
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -3331,24 +3349,5 @@ private fun TopAppBarBrand() {
         painter = painterResource(R.drawable.espresso_wordmark),
         contentDescription = stringResource(R.string.app_name),
         modifier = Modifier.height(56.dp).semantics { heading() },
-    )
-}
-
-@Composable
-private fun TranslucentTopAppBarIconButton(
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        colors =
-            IconButtonDefaults.iconButtonColors(
-                containerColor =
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                        alpha = TopAppBarIconButtonContainerAlpha,
-                    ),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        content = content,
     )
 }

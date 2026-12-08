@@ -1,12 +1,11 @@
 package app.espresso.mixer
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeGuideTest {
     @Test
-    fun overlapDisplaysTwoFlatGuidesAndKeepsTheEarlyAudioSubdued() {
+    fun overlapDisplaysTwoFlatGuidesAndKeepsBothGainsAtUnity() {
         val overlap = MixSettings(curve = MixCurve.Overlap)
         assertEquals(
             listOf(VolumePoint(0f, 0f), VolumePoint(0f, 1f), VolumePoint(1f, 1f), VolumePoint(1f, 1f)),
@@ -16,7 +15,7 @@ class VolumeGuideTest {
             listOf(VolumePoint(0f, 1f), VolumePoint(0f, 1f), VolumePoint(1f, 1f), VolumePoint(1f, 0f)),
             overlap.volumeGuide(false, 120, 4000),
         )
-        assertTrue(overlap.volumeGain(true, .25, 120, 4000) < .10)
+        assertEquals(1.0, overlap.volumeGain(true, .25, 120, 4000), 0.0)
     }
 
     @Test

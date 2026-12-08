@@ -417,6 +417,11 @@ fun NavGraphBuilder.navigationBuilder(
     composable("settings/espresso_mixer") {
         MixStudio { navController.popBackStack() }
     }
+    composable("settings/manage_playlists") {
+        moe.rukamori.archivetune.ui.screens.library.LibraryPlaylistsScreen(
+            navController = navController, filterContent = null, selectedTagIds = emptySet(),
+        )
+    }
     composable(
         route = "shared_mix/{mixLink}",
         arguments = listOf(navArgument("mixLink") { type = NavType.StringType }),

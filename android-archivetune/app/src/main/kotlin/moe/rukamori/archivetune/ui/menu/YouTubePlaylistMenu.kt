@@ -455,18 +455,6 @@ fun YouTubePlaylistMenu(
                     ),
                 )
             }
-            playlist.radioEndpoint?.let { radioEndpoint ->
-                add(
-                    MenuAction(
-                        label = stringResource(R.string.start_radio),
-                        icon = R.drawable.radio,
-                        onClick = {
-                            playerConnection.playQueue(YouTubeQueue(radioEndpoint))
-                            onDismiss()
-                        },
-                    ),
-                )
-            }
         }
 
     val quickActions =

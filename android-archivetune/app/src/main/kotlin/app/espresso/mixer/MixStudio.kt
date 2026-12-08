@@ -19,15 +19,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 
 @Composable
 internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
-    val library: Library = viewModel()
+    val library = mixLibrary()
     val connection = LocalPlayerConnection.current
-    val upstream = connection?.player
     val database = LocalDatabase.current
     val context = LocalContext.current
     val source = remember(connection) { connection?.service?.createDataSourceFactory() }
@@ -36,7 +34,7 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
         library.playbackSource = source
         library.mixMediaSource = mediaSource
     }
-    DisposableEffect(library) { onDispose { library.stopPlayback() } }
+    DisposableEffect(library) { onDispose { library.stopMixPreview() } }
     var linkToOpen by rememberSaveable(sharedLink) { mutableStateOf(sharedLink) }
     var enteringLink by rememberSaveable { mutableStateOf(false) }
     var linkDraft by rememberSaveable { mutableStateOf("") }
@@ -48,19 +46,16 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
             contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 TextButton(onClick = {
-                    library.stopPlayback()
+                    library.stopMixPreview()
                     if (sharedLink != null) back() else linkToOpen = null
                 }) { Text("Volver") }
                 Text(project?.title ?: "Enlace de mezcla inválido", style = MaterialTheme.typography.headlineMedium)
                 if (project != null) {
                     Button(onClick = {
-                        upstream?.pause()
-                        library.playMixed(Playlist("shared", project.title, entries.map(Track::uri)), entries, project)
-                    }, enabled = source != null && !library.mixingPlaylist) { Text("Reproducir mezcla") }
-                    TextButton(onClick = library::togglePlay, enabled = library.mixingPlaylist) {
-                        Text(if (library.playing) "Pausar" else "Continuar")
-                    }
-                    TextButton(onClick = library::stopPlayback, enabled = library.mixingPlaylist) { Text("Detener") }
+                        connection?.service?.let { service ->
+                            library.playMixed(service, Playlist("shared", project.title, entries.map(Track::uri)), entries, project)
+                        }
+                    }, enabled = connection != null && entries.size >= 2) { Text("Reproducir mezcla") }
                     library.message?.let { Text(it) }
                 }
             }
@@ -108,15 +103,11 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
         if (playlist != null) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { upstream?.pause(); library.playMixed(playlist, items) },
-                        enabled = items.size >= 2 && !library.playing && (source != null || items.none { it.videoId != null }), modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)) { Text("Reproducir mezcla") }
+                    Button(onClick = { connection?.service?.let { library.playMixed(it, playlist, items) } },
+                        enabled = connection != null && items.size >= 2, modifier = Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)) { Text("Reproducir mezcla") }
                     TextButton(onClick = { editing = true }) { Text("Editar lista") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = library::togglePlay, enabled = library.mixingPlaylist) {
-                        Text(if (library.playing) "Pausar" else "Continuar")
-                    }
-                    TextButton(onClick = library::stopPlayback, enabled = library.mixingPlaylist) { Text("Detener") }
                     TextButton(onClick = { exportProject.launch("Espresso.latte") }, enabled = items.isNotEmpty()) { Text("Guardar .latte") }
                 }
                 if (items.size >= 2 && items.all { it.videoId != null }) {
@@ -128,7 +119,6 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
                         }.onFailure { shareError = it.message ?: "No se pudo compartir la mezcla." }
                     }) { Text("Compartir enlace") }
                 }
-                library.current?.takeIf { library.mixingPlaylist }?.let { Text(it.title) }
             }
             itemsIndexed(items, key = { _, track -> track.uri }) { index, track ->
                 ListItem(headlineContent = { Text(track.title) }, supportingContent = { Text(track.artist) },
@@ -137,7 +127,6 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     trailingContent = {
                         if (index < items.lastIndex) TextButton(onClick = {
-                            upstream?.pause()
                             transition = index
                         }) { Text("Transición") }
                     })
@@ -154,7 +143,7 @@ internal fun MixStudio(sharedLink: String? = null, back: () -> Unit) {
         title = { Text("Abrir enlace de mezcla") },
         text = { OutlinedTextField(linkDraft, { linkDraft = it }, label = { Text("Enlace") }) },
         confirmButton = { TextButton(onClick = {
-            library.stopPlayback()
+            library.stopMixPreview()
             linkToOpen = linkDraft.trim().take(24_100)
             linkDraft = ""
             enteringLink = false

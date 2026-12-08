@@ -140,9 +140,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import moe.rukamori.archivetune.LocalDownloadUtil
 import moe.rukamori.archivetune.LocalPlayerAwareWindowInsets
 import moe.rukamori.archivetune.LocalPlayerConnection
 import moe.rukamori.archivetune.R
@@ -153,6 +156,7 @@ import moe.rukamori.archivetune.downloads.DownloadSectionUiModel
 import moe.rukamori.archivetune.downloads.DownloadStorageSummary
 import moe.rukamori.archivetune.extensions.toMediaItem
 import moe.rukamori.archivetune.playback.queues.ListQueue
+import moe.rukamori.archivetune.playback.DownloadFailure
 import moe.rukamori.archivetune.ui.utils.backToMain
 import moe.rukamori.archivetune.ui.utils.formatFileSize
 import moe.rukamori.archivetune.utils.makeTimeString
@@ -165,6 +169,8 @@ import moe.rukamori.archivetune.viewmodels.DownloadLibraryTab
 import moe.rukamori.archivetune.viewmodels.DownloadLibraryViewModel
 import moe.rukamori.archivetune.viewmodels.DownloadRemovalConfirmation
 
+internal const val DOWNLOAD_QUEUE_REQUEST = "openDownloadQueue"
+
 @Composable
 fun DownloadLibraryScreen(
     navController: NavController,
@@ -174,6 +180,18 @@ fun DownloadLibraryScreen(
     val playerConnection = LocalPlayerConnection.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val entry = navController.currentBackStackEntryAsState().value
+    val queueRequest = remember(entry) { entry?.savedStateHandle?.getStateFlow(DOWNLOAD_QUEUE_REQUEST, false) }
+    val openQueue = queueRequest?.collectAsStateWithLifecycle()?.value == true
+
+    LaunchedEffect(entry, openQueue) {
+        if (openQueue) {
+            viewModel.clearFilters()
+            viewModel.selectTab(DownloadLibraryTab.PROGRESS)
+            entry?.savedStateHandle?.set(DOWNLOAD_QUEUE_REQUEST, false)
+        }
+    }
 
     LaunchedEffect(viewModel, playerConnection) {
         viewModel.events.collect { event ->
@@ -511,6 +529,10 @@ private fun DownloadDefaultTopBar(
 ) {
     val subtitle =
         when {
+            queue != null && queue.failedSongIds.isNotEmpty() && queue.failedSongIds.size == queue.activeCount -> {
+                pluralStringResource(R.plurals.n_downloads_failed, queue.activeCount, queue.activeCount)
+            }
+
             queue != null && queue.activeCount > 0 -> {
                 pluralStringResource(R.plurals.n_downloads_active, queue.activeCount, queue.activeCount)
             }
@@ -1176,16 +1198,18 @@ private fun DownloadQueueOverview(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text =
-                            if (queue.paused) {
-                                stringResource(R.string.download_paused_state)
-                            } else {
-                                stringResource(R.string.download_speed, formatFileSize(queue.speedBytesPerSecond))
-                            },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (queue.failedSongIds.size < queue.activeCount) {
+                        Text(
+                            text =
+                                if (queue.paused) {
+                                    stringResource(R.string.download_paused_state)
+                                } else {
+                                    stringResource(R.string.download_speed, formatFileSize(queue.speedBytesPerSecond))
+                                },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (queue.failedSongIds.isNotEmpty()) {
                         Text(
                             text = pluralStringResource(R.plurals.n_downloads_failed, queue.failedSongIds.size, queue.failedSongIds.size),
@@ -1199,17 +1223,33 @@ private fun DownloadQueueOverview(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val allFailed = queue.failedSongIds.size == queue.activeCount
+                val primaryAction = when {
+                    allFailed -> R.string.retry_failed_downloads
+                    queue.paused -> R.string.resume_all_downloads
+                    else -> R.string.pause_all_downloads
+                }
                 FilledTonalButton(
-                    onClick = if (queue.paused) onResumeAll else onPauseAll,
+                    onClick = when {
+                        allFailed -> onRetryFailed
+                        queue.paused -> onResumeAll
+                        else -> onPauseAll
+                    },
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Icon(
-                        painter = painterResource(if (queue.paused) R.drawable.play else R.drawable.pause),
+                        painter = painterResource(
+                            when {
+                                allFailed -> R.drawable.replay
+                                queue.paused -> R.drawable.play
+                                else -> R.drawable.pause
+                            },
+                        ),
                         contentDescription = null,
                         modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(if (queue.paused) R.string.resume_all_downloads else R.string.pause_all_downloads))
+                    Text(stringResource(primaryAction))
                 }
                 if (queue.failedSongIds.isNotEmpty() && !queue.paused) {
                     OutlinedButton(
@@ -1254,10 +1294,11 @@ private fun DownloadSectionHeader(
     val separator = stringResource(R.string.download_meta_separator)
     val summary =
         if (inProgress) {
-            if (section.paused) {
-                stringResource(R.string.download_paused_progress, section.percent)
-            } else {
-                stringResource(R.string.download_progress_summary, section.percent, formatFileSize(section.speedBytesPerSecond))
+            when {
+                section.paused && section.entries.all(DownloadEntryUiModel::failed) ->
+                    stringResource(R.string.download_failed_state)
+                section.paused -> stringResource(R.string.download_paused_progress, section.percent)
+                else -> stringResource(R.string.download_progress_summary, section.percent, formatFileSize(section.speedBytesPerSecond))
             }
         } else {
             listOf(section.countText(), formatFileSize(section.entries.sumOf(DownloadEntryUiModel::sizeBytes))).joinToString(separator)
@@ -1597,6 +1638,19 @@ private fun DownloadChildRow(
 }
 
 @Composable
+private fun downloadFailureDescription(failure: DownloadFailure?): String =
+    when (failure?.reason) {
+        DownloadFailure.Reason.AUTHENTICATION -> stringResource(R.string.espresso_download_failure_account)
+        DownloadFailure.Reason.NETWORK -> stringResource(R.string.espresso_download_failure_network)
+        DownloadFailure.Reason.STORAGE -> stringResource(R.string.espresso_download_failure_storage)
+        DownloadFailure.Reason.SOURCE -> stringResource(R.string.espresso_download_failure_source)
+        DownloadFailure.Reason.HTTP ->
+            failure.httpStatus?.let { stringResource(R.string.espresso_download_failure_http, it) }
+                ?: stringResource(R.string.download_failed_state)
+        null -> stringResource(R.string.download_failed_state)
+    }
+
+@Composable
 private fun ProgressEntryRow(
     entry: DownloadEntryUiModel,
     index: Int,
@@ -1606,9 +1660,16 @@ private fun ProgressEntryRow(
     actions: DownloadLibraryActions,
     modifier: Modifier = Modifier,
 ) {
+    val downloadUtil = LocalDownloadUtil.current
+    val failureFlow = remember(downloadUtil, entry.songIds) {
+        downloadUtil.downloadFailures.map { failures ->
+            entry.songIds.mapNotNull(failures::get).distinct().singleOrNull()
+        }.distinctUntilChanged()
+    }
+    val failure = if (entry.failed) failureFlow.collectAsStateWithLifecycle(initialValue = null).value else null
     val status =
         when {
-            entry.failed -> stringResource(R.string.download_failed_state)
+            entry.failed -> downloadFailureDescription(failure)
             entry.paused -> stringResource(R.string.download_paused_progress, entry.percent)
             entry.percent == 0 && entry.speedBytesPerSecond == 0L -> stringResource(R.string.download_waiting_state)
             else -> stringResource(R.string.download_progress_summary, entry.percent, formatFileSize(entry.speedBytesPerSecond))
@@ -1652,7 +1713,7 @@ private fun ProgressEntryRow(
                     text = status,
                     style = MaterialTheme.typography.labelMedium,
                     color = if (entry.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 LinearWavyProgressIndicator(

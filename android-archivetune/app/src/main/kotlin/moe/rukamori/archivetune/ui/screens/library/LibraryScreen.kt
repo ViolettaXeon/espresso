@@ -142,7 +142,8 @@ fun LibraryScreen(
 
     val pagerState =
         rememberPagerState(
-            initialPage = libraryFilters.indexOf(defaultFilter).takeIf { it >= 0 } ?: 0,
+            initialPage = libraryFilters.indexOf(defaultFilter).takeIf { it >= 0 }
+                ?: libraryFilters.indexOf(LibraryFilter.LIBRARY).coerceAtLeast(0),
         ) { libraryFilters.size }
 
     val currentFilter = libraryFilters.getOrElse(pagerState.currentPage) { LibraryFilter.LIBRARY }
@@ -244,20 +245,12 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     when (libraryFilters.getOrElse(page) { LibraryFilter.LIBRARY }) {
-                        LibraryFilter.LIBRARY -> {
+                        LibraryFilter.LIBRARY, LibraryFilter.PLAYLISTS -> {
                             LibraryMixScreen(
                                 navController = navController,
                                 filterContent = tagFilterContent,
                                 selectedTagIds = activeSelectedTagIds,
                                 onTabSelected = selectFilter,
-                            )
-                        }
-
-                        LibraryFilter.PLAYLISTS -> {
-                            LibraryPlaylistsScreen(
-                                navController = navController,
-                                filterContent = tagFilterContent,
-                                selectedTagIds = activeSelectedTagIds,
                             )
                         }
 
