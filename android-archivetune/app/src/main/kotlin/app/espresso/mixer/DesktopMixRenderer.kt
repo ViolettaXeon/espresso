@@ -89,16 +89,16 @@ internal object DesktopMixRenderer {
                 dryEffectGain else if (elapsed < 0) 1.0 else 0.0
             val volumeB = if (inMix) settings.volumeGain(true, x, bpm, overlapMs) else if (elapsed < 0) 0.0 else 1.0
             val filterA = if (inMix) settings.filterAmount(false, x) else 0.0
-            val filterB = if (inMix) settings.filterAmount(true, x) else 0.0
+            val filterB = if (elapsed < overlap) settings.filterAmount(true, x) else 0.0
             val poleA = filterPole(filterA)
             val poleB = filterPole(filterB)
             bassA += .016 * ((if (inMix) settings.bassGain(false, x) else 1.0) - bassA)
-            bassB += .016 * ((if (inMix) settings.bassGain(true, x) else 1.0) - bassB)
+            bassB += .016 * ((if (elapsed < overlap) settings.bassGain(true, x) else 1.0) - bassB)
             val midA = if (inMix) settings.midGain(false, x) else 1.0
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
-            val effectSend = if (inMix) effect.send(x) * (if (effect == MixEffect.ReverbMid) dryEffectGain else 1.0) else 0.0
+            val effectSend = if (inMix) effect.send(x) else 0.0
 
             for (channel in 0..1) {
                 var sampleA = if (inMix) readMix(a, startA, speedA, warpedA, loopFrame, channel)
@@ -119,7 +119,10 @@ internal object DesktopMixRenderer {
                     dryA += (random.nextDouble() * 2 - 1) * .075 * x * x
 
                 val index = frame * 2 + channel
-                send?.set(index, (dryA * effectSend).toFloat())
+                // Feed the delay/reverb from the fader so a fading deck cannot
+                // reappear at full level through its wet signal. Cut effects
+                // still capture the last audible samples and let their tail ring.
+                send?.set(index, (dryA * volumeA * effectSend).toFloat())
                 output[index] = (dryA * volumeA + dryB * volumeB).toFloat()
             }
         }

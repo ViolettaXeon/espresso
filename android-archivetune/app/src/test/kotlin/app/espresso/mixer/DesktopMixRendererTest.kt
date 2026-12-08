@@ -9,6 +9,21 @@ import org.junit.Test
 
 class DesktopMixRendererTest {
     @Test
+    fun mutedOutgoingDeckCannotLeakThroughEchoOrReverb() {
+        val samples = stereoTone(1000)
+        for (effect in listOf(MixEffect.Echo, MixEffect.Reverb, MixEffect.ReverbMid)) {
+            val output = DesktopMixRenderer.render(
+                MixPcm(0, samples), MixPcm(0, FloatArray(samples.size)),
+                MixSettings(curve = MixCurve.Custom, effect = effect,
+                    advanced = AdvancedTransition(volume = MixEnvelopes(
+                        Envelope(0f, 0f, 0f), Envelope(0f, 0f, 0f)))),
+                120, window, audition = false,
+            ) {}
+            assertTrue("Muted deck leaked through $effect", output.all { it == 0f })
+        }
+    }
+
+    @Test
     fun bassExchangeSuppressesTheIncomingKickUntilTheCenter() {
         val before = rms(renderTone(80, MixEq.BassSwap), .3, .45)
         val after = rms(renderTone(80, MixEq.BassSwap), 1.5, 1.75)
