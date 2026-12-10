@@ -69,6 +69,7 @@ internal object DesktopMixRenderer {
         val warpedA = stretch(a, startA, speedA, if (repeatsA) loop + seam else overlap, checkActive)
         val warpedB = stretch(b, startB, speedB, overlap, checkActive)
         val returnFrames = minOf(MIX_SAMPLE_RATE / 100, overlap / 4)
+        val outgoingFadeFrames = minOf(MIX_SAMPLE_RATE / 200, overlap).coerceAtLeast(1)
         val endB = startB + overlap * speedB
         val output = FloatArray(frames * 2)
         val effect = settings.effect
@@ -117,12 +118,14 @@ internal object DesktopMixRenderer {
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
             val effectSend = if (inMix) effect.send(x, relative, duration) else 0.0
+            // End the dry deck inside the selected window. The wet send can ring out.
+            val outgoingEdge = ((remaining - 1).toDouble() / outgoingFadeFrames).coerceIn(0.0, 1.0)
             val blend = handoffBlend(elapsed, lead, overlap, returnLength, audition)
             val mixLevel = 1.0 - (1.0 - MIX_GAIN) * blend
 
             for (channel in 0..1) {
                 var sampleA = if (inMix) readMix(a, startA, speedA, warpedA, loopFrame, channel)
-                    else a.read(startA + elapsed, channel)
+                    else if (elapsed < 0) a.read(startA + elapsed, channel) else 0.0
                 if (repeatsA && inMix && elapsed >= loop && loopFrame < seam) {
                     val previous = readMix(a, startA, speedA, warpedA, loopFrame + loop, channel)
                     sampleA = previous + (sampleA - previous) * loopFrame / seam
@@ -140,7 +143,7 @@ internal object DesktopMixRenderer {
 
                 val index = frame * 2 + channel
                 send?.set(index, (dryA * effectSend).toFloat())
-                output[index] = ((dryA * volumeA + dryB * volumeB) * mixLevel).toFloat()
+                output[index] = ((dryA * volumeA * outgoingEdge + dryB * volumeB) * mixLevel).toFloat()
             }
         }
 

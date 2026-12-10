@@ -21,6 +21,20 @@ class DesktopMixRendererTest {
     }
 
     @Test
+    fun overlapEndsTheDryDeckAtTheSelectedBoundary() {
+        val outgoing = MixPcm(0, FloatArray(MIX_SAMPLE_RATE * 4) { .5f })
+        val incoming = MixPcm(0, FloatArray(MIX_SAMPLE_RATE * 4))
+        val window = DesktopMixWindow(100, 0, 1000, 100, 100, 1.0, 1.0)
+        val output = DesktopMixRenderer.render(
+            outgoing, incoming, MixSettings(curve = MixCurve.Overlap), 103, window, audition = false,
+        ) {}
+        val boundary = MIX_SAMPLE_RATE * 11 / 10 * 2
+        assertEquals(.5f * MIX_GAIN, output[boundary - 500], .00001f)
+        assertEquals(0f, output[boundary - 2], .00001f)
+        assertEquals(0f, output[boundary], .00001f)
+    }
+
+    @Test
     fun eightBarAutomationMatchesTheWindows146Render() {
         val take = MixTrackTiming(210_000, 103)
         val (settings, bpm, window) = MixSettings(automatic = true).desktopPlan(take, take, audition = true)
