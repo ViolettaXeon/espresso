@@ -9,6 +9,7 @@ import kotlin.math.tanh
 
 internal const val MIX_SAMPLE_RATE = 44_100
 internal const val MIX_GAIN = .78f
+internal const val MIX_HANDOFF_MS = 100L
 
 private fun Double.roundFrame(): Int = round(this).toInt()
 
@@ -73,6 +74,8 @@ internal object DesktopMixRenderer {
         val effect = settings.effect
         val send = if (effect != MixEffect.None && overlap > 0) FloatArray(output.size) else null
         val shape = DeckShape()
+        val handoffFrames = (MIX_HANDOFF_MS * MIX_SAMPLE_RATE / 1000).toInt()
+        val returnLength = minOf(handoffFrames, frames - lead - overlap)
         var bassA = 1.0
         var bassB = if (overlap > 0) settings.bassGain(true, 0.0) else 1.0
         var volumeA = if (lead > 0 || overlap == 0) 1.0 else settings.volumeGain(false, 0.0, bpm, overlapMs)
@@ -114,7 +117,8 @@ internal object DesktopMixRenderer {
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
             val effectSend = if (inMix) effect.send(x, relative, duration) else 0.0
-            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
+            val blend = handoffBlend(elapsed, lead, overlap, returnLength, audition)
+            val mixLevel = 1.0 - (1.0 - MIX_GAIN) * blend
 
             for (channel in 0..1) {
                 var sampleA = if (inMix) readMix(a, startA, speedA, warpedA, loopFrame, channel)
@@ -136,7 +140,7 @@ internal object DesktopMixRenderer {
 
                 val index = frame * 2 + channel
                 send?.set(index, (dryA * effectSend).toFloat())
-                output[index] = (softLimit((dryA * volumeA + dryB * volumeB) * MIX_GAIN) * edge).toFloat()
+                output[index] = ((dryA * volumeA + dryB * volumeB) * mixLevel).toFloat()
             }
         }
 
@@ -155,8 +159,28 @@ internal object DesktopMixRenderer {
                 }
             }
         }
+        for (index in output.indices) {
+            if (index and 4095 == 0) checkActive()
+            val frame = index / 2
+            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
+            val sample = output[index].toDouble()
+            val blend = handoffBlend(frame - lead, lead, overlap, returnLength, audition)
+            val native = sample.coerceIn(-1.0, 1.0)
+            val limited = native + (softLimit(sample) - native) * blend
+            output[index] = (limited * edge).toFloat()
+        }
         return output
     }
+
+    // The Windows render has constant headroom. Android splices this clip into
+    // native playback, so restore unity gradually at both splice points.
+    private fun handoffBlend(elapsed: Int, lead: Int, overlap: Int, tail: Int, audition: Boolean): Double =
+        when {
+            audition || elapsed in 0 until overlap -> 1.0
+            elapsed < 0 -> (elapsed + lead).toDouble() / lead.coerceAtLeast(1)
+            tail <= 1 -> 0.0
+            else -> (1.0 - (elapsed - overlap).toDouble() / (tail - 1)).coerceIn(0.0, 1.0)
+        }
 
     private fun readMix(track: MixPcm, start: Double, speed: Double, warped: FloatArray?, frame: Int, channel: Int) =
         warped?.get(frame * 2 + channel)?.toDouble() ?: track.read(start + frame * speed, channel)
@@ -220,7 +244,7 @@ internal object DesktopMixRenderer {
         for (i in delay until output.size) {
             if (i and 4095 == 0) checkActive()
             val edge = ((output.size - i - 1) / 440.0).coerceAtMost(1.0)
-            output[i] = (output[i] + (send[(i - delay) xor channel] * gain * edge).toFloat()).coerceIn(-1f, 1f)
+            output[i] += (send[(i - delay) xor channel] * gain * edge).toFloat()
         }
     }
 

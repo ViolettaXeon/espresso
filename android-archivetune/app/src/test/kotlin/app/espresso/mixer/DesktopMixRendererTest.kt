@@ -9,6 +9,18 @@ import org.junit.Test
 
 class DesktopMixRendererTest {
     @Test
+    fun playlistRenderReturnsToNativeLevelAtBothSplices() {
+        val track = MixPcm(0, FloatArray(MIX_SAMPLE_RATE * 4) { .5f })
+        val window = DesktopMixWindow(100, 0, 1000, 100, 100, 1.0, 1.0)
+        val output = DesktopMixRenderer.render(
+            track, track, MixSettings(curve = MixCurve.Linear), 120, window, audition = false,
+        ) {}
+        assertEquals(.5f, output.first(), .00001f)
+        assertEquals(.5f * MIX_GAIN, output[MIX_SAMPLE_RATE], .00001f)
+        assertEquals(.5f, output.last(), .00001f)
+    }
+
+    @Test
     fun eightBarAutomationMatchesTheWindows146Render() {
         val take = MixTrackTiming(210_000, 103)
         val (settings, bpm, window) = MixSettings(automatic = true).desktopPlan(take, take, audition = true)

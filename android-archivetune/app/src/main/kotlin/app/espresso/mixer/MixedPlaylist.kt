@@ -113,9 +113,10 @@ internal class MixedPlaylist(
         val (window, file) = rendered
         if (file == null) return source(index, cursor, window.startA.takeIf { it > cursor })
         val wrapper = ConcatenatingMediaSource2.Builder().setMediaItem(mediaItems[index])
-        val dryDuration = window.startA - cursor
-        if (dryDuration > 0) wrapper.add(source(index, cursor, window.startA), dryDuration)
-        wrapper.add(audio.wave(file), window.overlap + window.tail)
+        val leadStart = window.startA - window.lead
+        val dryDuration = leadStart - cursor
+        if (dryDuration > 0) wrapper.add(source(index, cursor, leadStart), dryDuration)
+        wrapper.add(audio.wave(file), window.lead + window.overlap + window.tail)
         return wrapper.build()
     }
 

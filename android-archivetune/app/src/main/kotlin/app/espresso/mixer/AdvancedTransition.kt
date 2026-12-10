@@ -256,7 +256,10 @@ internal fun MixSettings.desktopWindow(
     val startA = fittedStartA.coerceIn(cursor, durationA - sourceLength)
     val effectTail = if (overlap > 0) (effect.tailSeconds(60.0 / mixTempo(bpmA)) * 1000).roundToLong() else 0L
     val available = (durationB - startB - (overlap * speedB).roundToLong()).coerceAtLeast(0)
-    val tail = if (audition) maxOf(minOf(2_000, available), effectTail) else minOf(available, effectTail)
-    return DesktopMixWindow(startA, startB, overlap, if (audition) minOf(5_000, startA) else 0L,
+    val tail = if (audition) maxOf(minOf(2_000, available), effectTail)
+        else if (overlap > 0) minOf(available, maxOf(effectTail, MIX_HANDOFF_MS)) else 0L
+    val lead = if (audition) minOf(5_000, startA)
+        else if (overlap > 0) minOf(MIX_HANDOFF_MS, startA - cursor) else 0L
+    return DesktopMixWindow(startA, startB, overlap, lead,
         tail, speedA, speedB)
 }
