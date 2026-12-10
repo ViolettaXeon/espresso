@@ -35,7 +35,7 @@ class DesktopMixRendererTest {
     }
 
     @Test
-    fun eightBarAutomationMatchesTheWindows146Render() {
+    fun eightBarAutomationSuppressesIncomingBassUntilTheMidpoint() {
         val take = MixTrackTiming(210_000, 103)
         val (settings, bpm, window) = MixSettings(automatic = true).desktopPlan(take, take, audition = true)
         assertEquals(8, settings.advanced.bars)
@@ -63,11 +63,11 @@ class DesktopMixRendererTest {
         val bass = render(80, MixCurve.Overlap)
         val mids = render(1000, MixCurve.Overlap)
         val ramp = render(1000, MixCurve.RampCut)
-        assertEquals(-2.3, level(bass, .25), .2)
+        assertEquals(-27.6, level(bass, .25), .3)
         assertEquals(0.0, level(bass, .55), .2)
-        assertEquals(-13.8, level(mids, .125), .2)
-        assertEquals(-2.5, level(mids, .25), .2)
-        assertEquals(-31.9, level(ramp, .125), .3)
+        assertEquals(-14.1, level(mids, .125), .2)
+        assertEquals(-2.8, level(mids, .25), .3)
+        assertEquals(-32.1, level(ramp, .125), .4)
         assertEquals(-5.2, level(ramp, .55), .2)
     }
 

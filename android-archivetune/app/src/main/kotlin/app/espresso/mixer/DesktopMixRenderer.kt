@@ -74,7 +74,7 @@ internal object DesktopMixRenderer {
         val output = FloatArray(frames * 2)
         val effect = settings.effect
         val send = if (effect != MixEffect.None && overlap > 0) FloatArray(output.size) else null
-        val shape = DeckShape()
+        val shape = DeckShape(settings.eq)
         val handoffFrames = (MIX_HANDOFF_MS * MIX_SAMPLE_RATE / 1000).toInt()
         val returnLength = minOf(handoffFrames, frames - lead - overlap)
         var bassA = 1.0
@@ -202,7 +202,32 @@ internal object DesktopMixRenderer {
         return Math.copySign(threshold + headroom * tanh((magnitude - threshold) / headroom), sample)
     }
 
-    private class DeckShape {
+    private class BassHighPass {
+        private val omega = 2 * Math.PI * 175 / MIX_SAMPLE_RATE
+        private val cosine = kotlin.math.cos(omega)
+        private val scale = 1 / (1 + kotlin.math.sin(omega) / kotlin.math.sqrt(2.0))
+        private val b0 = (1 + cosine) * .5 * scale
+        private val a1 = -2 * cosine * scale
+        private val a2 = 2 * scale - 1
+        private val firstState = DoubleArray(2)
+        private val secondState = DoubleArray(2)
+
+        // Two Butterworth sections give a fourth-order high-pass at the crossover.
+        fun process(sample: Double): Double = section(section(sample, firstState), secondState)
+
+        private fun section(sample: Double, state: DoubleArray): Double {
+            val output = b0 * sample + state[0]
+            state[0] = -2 * b0 * sample - a1 * output + state[1]
+            state[1] = b0 * sample - a2 * output
+            return output
+        }
+    }
+
+    private class DeckShape(eq: MixEq) {
+        private val bassCut = when (eq) {
+            MixEq.BassStart, MixEq.BassSwap, MixEq.BassEnd -> Array(4) { BassHighPass() }
+            else -> null
+        }
         private val bassPole = 1 - exp(-2 * Math.PI * 175 / MIX_SAMPLE_RATE)
         private val midPole = 1 - exp(-2 * Math.PI * 1_800 / MIX_SAMPLE_RATE)
         private val low1 = DoubleArray(4)
@@ -214,10 +239,15 @@ internal object DesktopMixRenderer {
         private val hp2 = DoubleArray(4)
 
         fun process(sample: Double, index: Int, bass: Double, mids: Double, treble: Double, filter: Double, pole: Double): Double {
-            low1[index] += bassPole * (sample - low1[index])
-            low2[index] += bassPole * (low1[index] - low2[index])
-            mid[index] += midPole * (sample - mid[index])
-            val eq = low2[index] * bass + (mid[index] - low2[index]) * mids + (sample - mid[index]) * treble
+            val eq = if (bassCut != null) {
+                val high = bassCut[index].process(sample)
+                high + (sample - high) * bass
+            } else {
+                low1[index] += bassPole * (sample - low1[index])
+                low2[index] += bassPole * (low1[index] - low2[index])
+                mid[index] += midPole * (sample - mid[index])
+                low2[index] * bass + (mid[index] - low2[index]) * mids + (sample - mid[index]) * treble
+            }
             if (filter >= 0.0) {
                 hp1[index] = eq
                 hp2[index] = 0.0
