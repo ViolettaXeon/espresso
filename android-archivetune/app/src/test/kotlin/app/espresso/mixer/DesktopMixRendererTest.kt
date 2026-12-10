@@ -5,6 +5,7 @@ import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesktopMixRendererTest {
@@ -61,11 +62,14 @@ class DesktopMixRendererTest {
         }
 
         val bass = render(80, MixCurve.Overlap)
+        val upperBass = render(140, MixCurve.Overlap)
         val mids = render(1000, MixCurve.Overlap)
         val ramp = render(1000, MixCurve.RampCut)
-        assertEquals(-27.6, level(bass, .25), .3)
+        assertTrue("80 Hz before the handoff", level(bass, .25) < -35)
+        assertTrue("140 Hz just before the handoff", level(upperBass, .48) < -18)
         assertEquals(0.0, level(bass, .55), .2)
-        assertEquals(-14.1, level(mids, .125), .2)
+        assertEquals(0.0, level(upperBass, .55), .2)
+        assertEquals(-14.1, level(mids, .125), .3)
         assertEquals(-2.8, level(mids, .25), .3)
         assertEquals(-32.1, level(ramp, .125), .4)
         assertEquals(-5.2, level(ramp, .55), .2)

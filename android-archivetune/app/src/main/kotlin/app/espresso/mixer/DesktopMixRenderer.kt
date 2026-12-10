@@ -203,7 +203,8 @@ internal object DesktopMixRenderer {
     }
 
     private class BassHighPass {
-        private val omega = 2 * Math.PI * 175 / MIX_SAMPLE_RATE
+        // A 230 Hz crossover also suppresses upper bass during a deck swap.
+        private val omega = 2 * Math.PI * 230 / MIX_SAMPLE_RATE
         private val cosine = kotlin.math.cos(omega)
         private val scale = 1 / (1 + kotlin.math.sin(omega) / kotlin.math.sqrt(2.0))
         private val b0 = (1 + cosine) * .5 * scale

@@ -1,8 +1,6 @@
 package app.espresso.mixer
 
 import java.io.Serializable
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.round
 import kotlin.math.roundToLong
 
@@ -144,10 +142,7 @@ private fun suggestDesktopMix(a: MixTrackTiming, b: MixTrackTiming): MixSettings
 
 internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, overlapMs: Long): Double {
     return when (curve) {
-        MixCurve.Smooth -> {
-            val gain = (1 - cos(PI * x)) * .5
-            if (incoming) gain else 1 - gain
-        }
+        MixCurve.Smooth -> smoothFaderGain(if (incoming) x else 1 - x)
         MixCurve.Overlap -> 1.0
         MixCurve.FadeInOut -> minOf(1.0, if (incoming) x * 2 else (1 - x) * 2)
         MixCurve.CutFadeOut -> if (incoming) (if (x >= .5) 1.0 else 0.0) else minOf(1.0, (1 - x) * 2)
@@ -168,6 +163,34 @@ internal fun MixSettings.volumeGain(incoming: Boolean, x: Double, bpm: Int?, ove
     }
 }
 
+private const val SMOOTH_FADER_STEPS = 256
+
+// Invert the editor's Bézier once. Rendering then only needs two adjacent samples.
+private val smoothFader = DoubleArray(SMOOTH_FADER_STEPS + 1) { index ->
+    when (index) {
+        0 -> 0.0
+        SMOOTH_FADER_STEPS -> 1.0
+        else -> {
+            val x = index.toDouble() / SMOOTH_FADER_STEPS
+            var low = 0.0
+            var high = 1.0
+            repeat(18) {
+                val t = (low + high) * .5
+                val position = 1.2 * t * (1 - t) + t * t * t
+                if (position < x) low = t else high = t
+            }
+            val t = (low + high) * .5
+            t * t * (3 - 2 * t)
+        }
+    }
+}
+
+private fun smoothFaderGain(position: Double): Double {
+    val sample = position.coerceIn(0.0, 1.0) * SMOOTH_FADER_STEPS
+    val left = sample.toInt().coerceAtMost(SMOOTH_FADER_STEPS - 1)
+    return smoothFader[left] + (smoothFader[left + 1] - smoothFader[left]) * (sample - left)
+}
+
 private fun MixSettings.oneBarFraction(bpm: Int?, overlapMs: Long): Double =
     (240_000.0 / mixTempo(bpm) / overlapMs.coerceAtLeast(1)).coerceAtMost(1.0)
 
@@ -183,11 +206,8 @@ internal fun MixSettings.volumeGuide(incoming: Boolean, bpm: Int?, overlapMs: Lo
     val fullAtEnd = VolumePoint(1f, 1f)
     val points = when (curve) {
         MixCurve.Smooth -> List(65) { index ->
-            val t = (if (incoming) index else 64 - index) / 64f
-            // Cubic Bézier with control points (.4, 0) and (.4, 1).
-            val position = 1.2f * t * (1 - t) + t * t * t
-            val level = t * t * (3 - 2 * t)
-            VolumePoint(if (incoming) position else 1 - position, level)
+            val position = index / 64f
+            VolumePoint(position, volumeGain(incoming, position.toDouble(), bpm, overlapMs).toFloat())
         }
         MixCurve.Overlap -> listOf(fullAtStart, fullAtEnd)
         MixCurve.FadeInOut, MixCurve.FastExit -> listOf(fullAtCenter)

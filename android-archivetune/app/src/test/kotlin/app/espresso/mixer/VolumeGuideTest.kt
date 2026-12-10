@@ -29,6 +29,7 @@ class VolumeGuideTest {
             val fraction = (.5f - start.position) / (end.position - start.position)
             val center = start.level + (end.level - start.level) * fraction
             assertEquals(.643f, center, .005f)
+            assertEquals(center.toDouble(), smooth.volumeGain(incoming, .5, 120, 4000), .0001)
         }
     }
 
