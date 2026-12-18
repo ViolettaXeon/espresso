@@ -19,6 +19,9 @@ import kotlin.math.roundToInt
 fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library, close: () -> Unit) {
     val initial = remember(playlist.id, first.uri, second.uri) { library.mixSettings(playlist, first, second) }
     var seconds by rememberSaveable { mutableIntStateOf(initial.seconds) }
+    var bars by rememberSaveable { mutableIntStateOf(initial.bars) }
+    var extraMs by rememberSaveable { mutableIntStateOf(initial.extraMs) }
+    var loop by rememberSaveable { mutableIntStateOf(initial.loopBeats) }
     var outgoing by rememberSaveable { mutableIntStateOf(initial.outgoingOffset) }
     var incoming by rememberSaveable { mutableIntStateOf(initial.incomingOffset) }
     var curve by rememberSaveable { mutableStateOf(initial.curve) }
@@ -40,7 +43,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         analyzing = false
     }
-    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect)
+    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, bars, loop, extraMs)
     val leave = {
         library.stopMixPreview()
         close()
@@ -73,9 +76,18 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 EffectSelector("Ecualización", MixEq.entries, eq, MixEq::label, preview == null) { eq = it }
                 EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, preview == null) { filter = it }
                 EffectSelector("Efecto", MixEffect.entries, effect, MixEffect::label, preview == null) { effect = it }
-                Text("Duración · $seconds s")
-                Slider(seconds.toFloat(), { seconds = it.roundToInt() }, valueRange = 1f..30f, steps = 28,
-                    enabled = preview == null)
+                EffectSelector("Bucle", listOf(0, 1, 2, 4), loop,
+                    { when (it) { 0 -> "Ninguno"; 1 -> "1 pulso"; else -> "$it pulsos" } }, preview == null) { loop = it }
+                EffectSelector("Duración", listOf(0, 1, 2, 4, 8, 16), bars,
+                    { when (it) { 0 -> "Segundos"; 1 -> "1 compás"; else -> "$it compases" } }, preview == null) { bars = it }
+                Text("${settings.durationMs(firstAnalysis?.bpm) / 1000.0} s")
+                if (bars == 0) {
+                    Slider(seconds + extraMs / 1000f, {
+                        val tenths = (it * 10).roundToInt()
+                        seconds = tenths / 10
+                        extraMs = tenths % 10 * 100
+                    }, valueRange = 1f..30f, enabled = preview == null)
+                } else if (firstAnalysis?.bpm == null) Text("Se usan 120 BPM hasta detectar el tempo.")
                 Text("Salida de la primera pista · $outgoing s antes del final")
                 Slider(outgoing.toFloat(), { outgoing = it.roundToInt() }, valueRange = 0f..30f, steps = 29,
                     enabled = preview == null)

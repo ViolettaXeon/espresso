@@ -1,115 +1,187 @@
 package app.espresso.mixer
 
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.min
+import kotlin.math.*
 
 enum class MixEq(val label: String) {
-    None("Sin ecualización"), BassSwap("Intercambio de graves")
+    None("Sin ecualización"), BassSwap("Intercambio de graves central"),
+    BassStart("Intercambio de graves inicial"), ThreeBands("Desvanecimiento de 3 bandas")
 }
 
 enum class MixFilter(val label: String) {
     None("Sin filtro"), LowIncoming("Paso bajo en entrada"), LowOutgoing("Paso bajo en salida"),
     LowBoth("Paso bajo en ambas pistas"), HighOutgoing("Paso alto en salida"),
-    HighIncoming("Paso alto en entrada"), Split("Paso alto en salida y bajo en entrada")
+    HighIncoming("Paso alto en entrada"), Split("Paso alto en salida y bajo en entrada"),
+    HighBoth("Paso alto en ambas pistas")
 }
 
 enum class MixEffect(val label: String) {
-    None("Sin efecto"), Echo("Eco en salida"), Reverb("Reverberación en salida")
+    None("Sin efecto"), Echo("Eco de ½ en salida"), Reverb("Reverberación en salida"),
+    EchoThreeQuarters("Eco de ¾ en salida")
 }
 
 internal data class AudioTreatment(
-    val lowPass: Float = 0f,
-    val highPass: Float = 0f,
-    val bassGain: Float = 1f,
-    val wet: Float = 0f,
-    val delayMs: Float = 250f,
-    val reverb: Boolean = false
+    val gain: Float = 1f, val bass: Float = 1f, val mid: Float = 1f, val high: Float = 1f,
+    val sweep: Float = 0f, val send: Float = 0f
 )
 
-internal fun MixSettings.treatment(progress: Float, incoming: Boolean, bpm: Int?): AudioTreatment {
+internal fun MixSettings.treatment(progress: Float, incoming: Boolean): AudioTreatment {
     val x = progress.coerceIn(0f, 1f)
-    val cutoff = if (incoming) (1 - x) * (1 - x) else x * x
-    val bass = if (eq == MixEq.BassSwap) {
-        val open = if (incoming) (x * 4 - 1.5f).coerceIn(0f, 1f) else (2.5f - x * 4).coerceIn(0f, 1f)
-        .04f + .96f * open
-    } else 1f
-    val low = when (filter) {
-        MixFilter.LowBoth -> true
-        MixFilter.LowIncoming, MixFilter.Split -> incoming
-        MixFilter.LowOutgoing -> !incoming
-        else -> false
-    }
-    val high = when (filter) {
-        MixFilter.HighIncoming -> incoming
-        MixFilter.HighOutgoing, MixFilter.Split -> !incoming
-        else -> false
-    }
+    val phase = if (incoming) x else 1f - x
+    val sweep = (1 - 2 * phase).coerceAtLeast(0f)
+    val low = filter == MixFilter.LowBoth || if (incoming)
+        filter == MixFilter.LowIncoming || filter == MixFilter.Split else filter == MixFilter.LowOutgoing
+    val high = filter == MixFilter.HighBoth || if (incoming)
+        filter == MixFilter.HighIncoming else filter == MixFilter.HighOutgoing || filter == MixFilter.Split
+    val three = eq == MixEq.ThreeBands
     return AudioTreatment(
-        lowPass = if (low) cutoff else 0f,
-        highPass = if (high) cutoff else 0f,
-        bassGain = bass,
-        wet = if (incoming || effect == MixEffect.None) 0f else .42f * x,
-        delayMs = 30_000f / (bpm ?: 120).coerceIn(60, 180),
-        reverb = effect == MixEffect.Reverb
+        gain = curve.gain(x, incoming),
+        bass = when {
+            eq == MixEq.None -> 1f
+            (eq == MixEq.BassStart || x >= .5f) == incoming -> 1f
+            else -> 0f
+        },
+        mid = if (three) MixCurve.Smooth.gain(phase, true) else 1f,
+        high = if (three) MixCurve.Smooth.gain(min(1f, phase * 1.5f), true) else 1f,
+        sweep = if (low) sweep else if (high) -sweep else 0f,
+        send = if (incoming || effect == MixEffect.None) 0f else max(0f, 2 * x - 1)
     )
 }
 
-internal class PcmTreatment(private val sampleRate: Int, private val channels: Int) {
-    private val tapCapacity = (sampleRate * 6 / 10).coerceAtLeast(1)
-    private val delay = FloatArray(tapCapacity * channels)
-    private val low = FloatArray(channels)
-    private val high = FloatArray(channels)
-    private val bass1 = FloatArray(channels)
-    private val bass2 = FloatArray(channels)
-    private val bassCoefficient = coefficient(175f)
-    private val smoothing = coefficient(65f)
-    private var lowCoefficient = 1f
-    private var highCoefficient = 0f
-    private var lowTarget = 1f
-    private var highTarget = 0f
-    private var bassGain = 1f
-    private var wet = 0f
-    private var target = AudioTreatment()
-    private var write = 0
-    private var echoFrames = frames(250f)
-    private val reverbFirst = frames(31f)
-    private val reverbSecond = frames(47f)
-    private val reverbThird = frames(71f)
+// Timing is in decoded source frames. Media3 applies playback speed downstream.
+internal data class MixWindow(val settings: MixSettings, val incoming: Boolean, val bpm: Int?,
+    val startMs: Long, val durationMs: Long, val speed: Float = 1f)
 
-    fun setTreatment(value: AudioTreatment) {
-        if (value == target) return
-        target = value
-        lowTarget = if (value.lowPass == 0f) 1f else coefficient(20_000f * exp(-4.89f * value.lowPass))
-        highTarget = if (value.highPass == 0f) 0f else coefficient(28f * exp(4.5f * value.highPass))
-        echoFrames = frames(value.delayMs)
-    }
+internal class BeatLoop(rate: Int, private val channels: Int, periodMs: Double, private val origin: Long = 0) {
+    private val period = periodMs * rate / 1000
+    private val seam = min((rate * .006).toInt(), (period / 8).toInt())
+    private val audio = FloatArray((ceil(period).toInt() + 1) * channels)
+    private var cycle = 0L
+    private var start = 0L
+    private var end = period.roundToLong()
+    private var weight = 0f
 
-    fun process(sample: Float, channel: Int): Float {
-        if (channel == 0) {
-            lowCoefficient += (lowTarget - lowCoefficient) * smoothing
-            highCoefficient += (highTarget - highCoefficient) * smoothing
-            bassGain += (target.bassGain - bassGain) * smoothing
-            wet += (target.wet - wet) * smoothing
+    fun sample(position: Long, channel: Int, input: Float): Float {
+        val frame = position - origin
+        if (frame >= end) {
+            start = end
+            cycle++
+            end = ((cycle + 1) * period).roundToLong()
         }
-        low[channel] += lowCoefficient * (sample - low[channel])
-        high[channel] += highCoefficient * (low[channel] - high[channel])
-        val filtered = low[channel] - if (highCoefficient > .00001f) high[channel] else 0f
-        bass1[channel] += bassCoefficient * (filtered - bass1[channel])
-        bass2[channel] += bassCoefficient * (bass1[channel] - bass2[channel])
-        val dry = filtered + (bassGain - 1f) * bass2[channel]
-        val echo = if (target.reverb) {
-            tap(reverbFirst, channel) * .46f + tap(reverbSecond, channel) * .32f + tap(reverbThird, channel) * .22f
-        } else tap(echoFrames, channel)
-        delay[write * channels + channel] = (dry + echo * .37f * wet).coerceIn(-1f, 1f)
-        if (channel == channels - 1) write = (write + 1) % tapCapacity
-        return (dry + echo * wet).coerceIn(-1f, 1f)
+        val index = (frame - start).toInt() * channels + channel
+        if (cycle == 0L) audio[index] = input
+        // Fade before the boundary, never over the first attack of the next beat.
+        if (channel == 0) weight = if (end - frame > seam) 1f else
+            (.5 - .5 * cos(PI * (end - frame - 1) / seam)).toFloat()
+        return audio[index] * weight
+    }
+}
+
+internal class PcmTreatment(private val rate: Int, private val channels: Int) {
+    private val low = FloatArray(channels)
+    private val low2 = FloatArray(channels)
+    private val middle = FloatArray(channels)
+    private val first = FloatArray(channels)
+    private val second = FloatArray(channels)
+    private val bassPole = coefficient(175.0)
+    private val midPole = coefficient(1800.0)
+    private val smooth = coefficient(20.0)
+    private var gain = 1f
+    private var bass = 1f
+    private var target = AudioTreatment()
+    private var pole = 1f
+    private var loop: BeatLoop? = null
+    private var configured: MixWindow? = null
+    private var plan: MixWindow? = null
+    private var elapsed = 0L
+    private var refresh = false
+    private var length = 0L
+    private var edge = 1f
+    private var fx: Reflections? = null
+    private var finished = false
+    private var tail: Reflections? = null
+
+    fun receiveTail(value: Reflections?) { tail = value }
+    fun detach(): Reflections? = fx.also { fx = null }
+
+    fun configure(window: MixWindow?, sourceFrame: Long) {
+        if (window == configured) return
+        configured = window
+        finished = false
+        edge = 1f
+        pole = 1f
+        plan = window
+        loop = null
+        fx = null
+        target = AudioTreatment()
+        if (window == null) return
+        elapsed = sourceFrame - window.startMs * rate / 1000
+        refresh = true
+        length = (window.durationMs * window.speed.toDouble() * rate / 1000).roundToLong().coerceAtLeast(1)
+        val settings = window.settings
+        if (window.incoming) {
+            gain = 0f
+            bass = 0f
+        } else {
+            val beat = beatMs(window.bpm)
+            if (settings.loopBeats > 0 && settings.loopBeats * beat < window.durationMs)
+                loop = BeatLoop(rate, channels, settings.loopBeats * beat, max(0L, elapsed))
+            if (settings.effect != MixEffect.None)
+                fx = Reflections(rate, channels, settings.effect, beat)
+        }
     }
 
-    private fun tap(offset: Int, channel: Int): Float =
-        delay[((write - offset + tapCapacity) % tapCapacity) * channels + channel]
+    private fun update() {
+        val window = plan ?: return
+        if (elapsed < 0) return
+        if (elapsed >= length) {
+            target = if (window.incoming) AudioTreatment() else AudioTreatment(gain = 0f)
+            plan = null
+            loop = null
+            if (!window.incoming) { gain = 0f; finished = true }
+            return
+        }
+        if (refresh || elapsed % 64 == 0L) {
+            refresh = false
+            target = window.settings.treatment(elapsed.toFloat() / length, window.incoming)
+            val amount = target.sweep.toDouble()
+            pole = coefficient(if (amount >= 0) 18000 * (150.0 / 18000).pow(amount) else 25 * 100.0.pow(-amount))
+        }
+        if (!window.incoming) edge = min(1f, (length - elapsed - 1) / (.004f * rate))
+    }
 
-    private fun frames(ms: Float): Int = (sampleRate * ms / 1000).toInt().coerceIn(1, (tapCapacity - 1).coerceAtLeast(1))
+    fun process(input: Float, channel: Int): Float {
+        if (channel == 0) {
+            update()
+            if (plan == null) edge = 1f
+            gain += smooth * (target.gain - gain)
+            bass += smooth * (target.bass - bass)
+        }
+        if ((elapsed < -rate / 20 || configured == null && gain == 1f && bass == 1f) && tail == null) {
+            if (channel == channels - 1) elapsed++
+            return input
+        }
+        val sample = if (elapsed >= 0) loop?.sample(elapsed, channel, input) ?: input else input
+        low[channel] += bassPole * (sample - low[channel])
+        val upper = sample - low[channel]
+        low2[channel] += bassPole * (upper - low2[channel])
+        val body = upper - low2[channel]
+        middle[channel] += midPole * (body - middle[channel])
+        val eq = (sample - body) * bass + middle[channel] * target.mid + (body - middle[channel]) * target.high
+        val highPass = target.sweep < 0
+        first[channel] += pole * (eq - first[channel])
+        val stage = if (highPass) eq - first[channel] else first[channel]
+        second[channel] += pole * (stage - second[channel])
+        val filtered = if (highPass) stage - second[channel] else second[channel]
+        val dry = eq + (filtered - eq) * min(1f, abs(target.sweep) * 12)
+        val wet = if (finished || elapsed < 0) 0f else fx?.process(upper * target.send, channel) ?: 0f
+        val residual = tail?.drain(rate, channels, channel) ?: 0f
+        if (channel == channels - 1) {
+            elapsed++
+            if (tail?.done == true) tail = null
+        }
+        val sum = dry * gain * edge + wet + residual
+        return if (abs(sum) <= .88f) sum else sign(sum) * (.88f + .12f * tanh((abs(sum) - .88f) / .12f))
+    }
 
-    private fun coefficient(hz: Float) = 1f - exp((-2 * PI * min(hz, sampleRate * .48f) / sampleRate).toFloat())
+    private fun coefficient(hz: Double) = (1 - exp(-2 * PI * hz / rate)).toFloat()
 }

@@ -13,7 +13,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-data class AudioAnalysis(val bpm: Int?, val waveform: List<Float>)
+data class AudioAnalysis(val bpm: Int?, val waveform: List<Float>, val phaseMs: Long = 0) {
+    fun snap(ms: Long, limit: Long = Long.MAX_VALUE): Long {
+        if (bpm == null || limit < phaseMs) return ms
+        val period = beatMs(bpm)
+        val beats = kotlin.math.round((ms - phaseMs) / period)
+            .coerceIn(0.0, kotlin.math.floor((limit - phaseMs) / period))
+        return phaseMs + kotlin.math.round(beats * period).toLong()
+    }
+}
 
 object TempoAnalysis {
     private const val envelopeRate = 100
@@ -137,7 +145,17 @@ object TempoAnalysis {
         val lags = 33..100
         val best = lags.maxBy { lag -> score(lag) + .35 * score(lag * 2) }
         val bpm = (60.0 * envelopeRate / best).roundToInt().takeIf { score(best) > .12 }
-        return AudioAnalysis(bpm, waveform)
+        // Vote for the beat phase with attacks from the first bars. Long tracks
+        // can drift against integer BPM, so avoid weighting the entire file.
+        if (bpm == null) return AudioAnalysis(null, waveform)
+        val period = (beatMs(bpm) / 10).roundToInt()
+        val votes = DoubleArray(period)
+        for (i in 0 until minOf(onsets.size, 16 * period)) {
+            val strength = onsets[i].coerceAtLeast(0.0)
+            for (d in -2..2) votes[(i + d + period) % period] += strength * (3 - abs(d))
+        }
+        val phase = votes.indices.maxBy { votes[it] }
+        return AudioAnalysis(bpm, waveform, phase * 10L)
     }
 
     fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Float {

@@ -8,6 +8,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.nio.ByteBuffer
@@ -16,7 +17,18 @@ import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 internal class TransitionAudioProcessor : BaseAudioProcessor() {
-    @Volatile var treatment = AudioTreatment()
+    @Volatile var window: MixWindow? = null
+    var presentationUs = 0L
+    private val pendingTail = java.util.concurrent.atomic.AtomicReference<Reflections?>()
+
+    fun continueEffectsFrom(previous: TransitionAudioProcessor) {
+        pendingTail.set(synchronized(previous) { previous.engine?.detach() })
+    }
+
+    fun clearMix() {
+        window = null
+        pendingTail.set(null)
+    }
     private var engine: PcmTreatment? = null
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -25,16 +37,17 @@ internal class TransitionAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+    @Synchronized override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         engine = if (inputAudioFormat == AudioProcessor.AudioFormat.NOT_SET) null
         else PcmTreatment(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
     }
 
-    override fun onReset() { engine = null }
+    @Synchronized override fun onReset() { engine = null }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
+    @Synchronized override fun queueInput(inputBuffer: ByteBuffer) {
         val processor = checkNotNull(engine)
-        processor.setTreatment(treatment)
+        processor.configure(window, presentationUs * inputAudioFormat.sampleRate / 1_000_000)
+        pendingTail.getAndSet(null)?.let(processor::receiveTail)
         val output = replaceOutputBuffer(inputBuffer.remaining()).order(ByteOrder.nativeOrder())
         inputBuffer.order(ByteOrder.nativeOrder())
         val channels = inputAudioFormat.channelCount
@@ -56,12 +69,19 @@ internal class TransitionAudioProcessor : BaseAudioProcessor() {
 internal fun transitionPlayer(context: Context, processor: TransitionAudioProcessor): ExoPlayer {
     val renderers = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
-            enableAudioOutputPlaybackParams: Boolean): AudioSink =
-            DefaultAudioSink.Builder(context)
+            enableAudioOutputPlaybackParams: Boolean): AudioSink {
+            val sink = DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(false)
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioProcessors(arrayOf(processor))
                 .build()
+            return object : ForwardingAudioSink(sink) {
+                override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+                    processor.presentationUs = presentationTimeUs
+                    return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+                }
+            }
+        }
     }
     return ExoPlayer.Builder(context, renderers).build()
 }

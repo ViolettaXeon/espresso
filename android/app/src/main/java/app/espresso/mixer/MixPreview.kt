@@ -10,21 +10,6 @@ import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
-enum class MixCurve(val label: String) {
-    Smooth("Fundido"), Overlap("Superposición"), Cut("Corte central"), RampCut("Entrada progresiva")
-}
-
-data class MixSettings(
-    val seconds: Int = 8,
-    val outgoingOffset: Int = 0,
-    val incomingOffset: Int = 0,
-    val curve: MixCurve = MixCurve.Smooth,
-    val syncTempo: Boolean = true,
-    val eq: MixEq = MixEq.None,
-    val filter: MixFilter = MixFilter.None,
-    val effect: MixEffect = MixEffect.None
-)
-
 @OptIn(UnstableApi::class)
 class MixPreview(context: Context) : AutoCloseable {
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
@@ -40,10 +25,9 @@ class MixPreview(context: Context) : AutoCloseable {
         setHandleAudioBecomingNoisy(true)
     }
 
-    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, bpm: Int?, progress: (Float) -> Unit) {
+    suspend fun play(first: Track, second: Track, settings: MixSettings, incomingSpeed: Float, firstAnalysis: AudioAnalysis?,
+        secondAnalysis: AudioAnalysis?, progress: (Float) -> Unit) {
         try {
-            outgoingProcessor.treatment = settings.treatment(0f, incoming = false, bpm)
-            incomingProcessor.treatment = settings.treatment(0f, incoming = true, bpm)
             outgoing.volume = 0f
             incoming.volume = 0f
             outgoing.setMediaItem(MediaItem.fromUri(first.uri))
@@ -52,23 +36,21 @@ class MixPreview(context: Context) : AutoCloseable {
             incoming.prepare()
             awaitReady()
 
-            val end = outgoing.duration - settings.outgoingOffset * 1000L
-            val start = settings.incomingOffset * 1000L
-            val overlap = minOf(settings.seconds * 1000L, end, ((incoming.duration - start) / incomingSpeed).toLong())
+            val bpm = firstAnalysis?.bpm
+            val start = settings.incomingMs(secondAnalysis)
+            val overlap = minOf(settings.durationMs(bpm), outgoing.duration - settings.outgoingOffset * 1000L, ((incoming.duration - start) / incomingSpeed).toLong())
+            val end = settings.endMs(outgoing.duration, overlap, firstAnalysis)
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
+            outgoingProcessor.window = MixWindow(settings, false, bpm, end - overlap, overlap)
+            incomingProcessor.window = MixWindow(settings, true, bpm, start, overlap, incomingSpeed)
             outgoing.seekTo(end - overlap)
             incoming.seekTo(start)
             incoming.setPlaybackSpeed(incomingSpeed)
             awaitReady()
             var elapsed = 0L
-            outgoing.volume = 1f
+            outgoing.volume = MIX_GAIN
+            incoming.volume = MIX_GAIN
             outgoing.play()
-            withTimeout(10_000) {
-                while (!outgoing.isPlaying) {
-                    outgoing.playerError?.let { throw it }
-                    delay(20)
-                }
-            }
             incoming.play()
 
             withTimeout(overlap + 15_000) {
@@ -78,15 +60,21 @@ class MixPreview(context: Context) : AutoCloseable {
                     if (outgoing.playbackState == Player.STATE_ENDED || incoming.playbackState == Player.STATE_ENDED) break
                     elapsed = (outgoing.currentPosition - (end - overlap)).coerceIn(0, overlap)
                     val fraction = elapsed.toFloat() / overlap
-                    val (a, b) = settings.curve.gains(fraction)
-                    outgoingProcessor.treatment = settings.treatment(fraction, incoming = false, bpm)
-                    incomingProcessor.treatment = settings.treatment(fraction, incoming = true, bpm)
-                    outgoing.volume = a
-                    incoming.volume = b
                     progress(fraction)
-                    delay(20)
+                    delay(15)
                 }
             }
+            incomingProcessor.continueEffectsFrom(outgoingProcessor)
+            outgoing.pause()
+            incoming.setPlaybackSpeed(1f)
+            progress(1f)
+            val tail = when (settings.effect) {
+                MixEffect.None -> 0L
+                MixEffect.Reverb -> 1220L
+                MixEffect.Echo -> (2 * beatMs(bpm)).toLong()
+                MixEffect.EchoThreeQuarters -> (3 * beatMs(bpm)).toLong()
+            }
+            if (tail > 0) delay(minOf(tail + 250L, (incoming.duration - incoming.currentPosition).coerceAtLeast(0)))
         } finally {
             outgoing.stop()
             incoming.stop()

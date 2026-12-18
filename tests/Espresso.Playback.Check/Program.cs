@@ -197,6 +197,49 @@ if (bassWave.Bass <= bassWave.Mid || midWave.Mid <= Math.Max(midWave.Bass, midWa
 
 Console.WriteLine("Análisis de BPM y bandas de frecuencia verificado.");
 
+CheckReferenceMixes();
+
+static void CheckReferenceMixes()
+{
+    const int hz = Track.SampleRate;
+    var bass = new Track("Graves", MakeSignal(50, 20), 120, 0, []);
+    var empty = bass with { Stereo = new float[bass.Stereo.Length] };
+    var manual = new Transition { Preset = Preset.Custom, Bars = 8, Volume = VolumeMode.Overlap,
+        Eq = EqMode.BassCenter, Filter = FilterMode.LowIn };
+    var rendered = MixRenderer.Render(bass, empty, manual);
+    if (rendered.Samples.Take(2 * hz).Max() < .07f ||
+        rendered.Samples.Skip(18 * hz).Take(hz).Max() > .009f)
+        throw new InvalidOperationException("El cambio central debe retirar el subgrave de A.");
+
+    var impulses = empty with { Stereo = new float[empty.Stereo.Length] };
+    impulses.Stereo[2 * hz] = .7f;
+    var suggested = manual.Suggest(bass, impulses);
+    if (suggested.StartB != 1)
+        throw new InvalidOperationException("La sugerencia debe detectar la entrada tras el silencio.");
+
+    var hit = 4 * hz - 800;
+    impulses.Stereo[2 * hit] = .6f;
+    var tail = MixRenderer.Render(impulses, empty, manual with { Bars = 2, Volume = VolumeMode.Smooth,
+        Eq = EqMode.ThreeBands, Filter = FilterMode.LowInHighOut, Effect = EffectMode.EchoQuarterThreeEnd });
+    if (tail.Samples[2 * (hit + (int)Math.Round(.375 * hz))] < .12f)
+        throw new InvalidOperationException("El eco de ¾ debe conservar la voz al cerrar las bandas.");
+
+    var loop = impulses with { Bpm = 127, Stereo = new float[impulses.Stereo.Length] };
+    loop.Stereo[0] = .8f;
+    var repeat = MixRenderer.Render(loop, empty, new Transition
+        { LoopBeats = 1, Sync = false, MixSeconds = 6, Eq = EqMode.None, Filter = FilterMode.None });
+    for (var beat = 1; beat <= 12; beat++)
+        if (repeat.Samples[2 * (int)Math.Round(beat * 60.0 * hz / 127)] < .55f)
+            throw new InvalidOperationException("El bucle debe conservar el ataque sin acumular desfase.");
+
+    var cutMix = MixRenderer.Render(bass, empty, new Transition
+        { MixSeconds = 1.005, Eq = EqMode.None, Filter = FilterMode.None });
+    var end = (int)Math.Round(cutMix.Overlap * hz) * 2;
+    if (Math.Abs(cutMix.Samples[end - 2]) > .0001 || cutMix.Samples[end] != 0)
+        throw new InvalidOperationException("El corte no debe dejar pasar audio de A.");
+    Console.WriteLine("Graves, ataques, eco, bucles y cortes verificados.");
+}
+
 static void CheckPitch(Preview mix, int expected)
 {
     var rising = 0;

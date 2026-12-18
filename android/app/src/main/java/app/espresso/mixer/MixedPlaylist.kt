@@ -9,15 +9,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.sin
-
-internal fun MixCurve.gains(fraction: Float): Pair<Float, Float> = when (this) {
-    MixCurve.Smooth -> cos(fraction * Math.PI / 2).toFloat() to sin(fraction * Math.PI / 2).toFloat()
-    MixCurve.Overlap -> minOf(1f, 2f - fraction * 2) to minOf(1f, fraction * 2)
-    MixCurve.Cut -> if (fraction < .5f) 1f to 0f else 0f to 1f
-    MixCurve.RampCut -> (if (fraction < .98f) 1f else (1f - fraction) * 50f) to fraction
-}
 
 @OptIn(UnstableApi::class)
 internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoCloseable {
@@ -68,7 +59,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
     suspend fun run(
         settingsFor: (Int, Int) -> MixSettings,
         speedFor: (Int, Int, MixSettings) -> Float,
-        bpmFor: (Int) -> Int?,
+        analysisFor: (Int) -> AudioAnalysis?,
         repeat: () -> Boolean,
         changed: () -> Unit,
         failed: () -> Unit
@@ -86,13 +77,17 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 delay(100)
                 continue
             }
+            val analysis = analysisFor(index)
+            val bpm = analysis?.bpm
+            val settings = settingsFor(index, upcoming)
+            val cue = settings.incomingMs(analysisFor(upcoming))
             if (preparedIndex != upcoming) {
                 resetUpcoming()
                 preparedIndex = upcoming
-                val settings = settingsFor(index, upcoming)
                 next.volume = 0f
-                processor(next).treatment = settings.treatment(0f, incoming = true, bpmFor(index))
-                next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), settings.incomingOffset * 1000L)
+                processor(next).window = MixWindow(settings, true, bpm, cue,
+                    settings.durationMs(bpm), speedFor(index, upcoming, settings))
+                next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), cue)
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
             }
@@ -104,27 +99,33 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                     changed()
                 }
             } else if (active.isPlaying && next.playbackState == Player.STATE_READY && next.playerError == null) {
-                val settings = settingsFor(index, upcoming)
                 val speed = speedFor(index, upcoming, settings)
                 if (fadeStart == null && next.playbackParameters.speed != speed) next.setPlaybackSpeed(speed)
                 if (fadeStart != null && !next.playWhenReady) next.play()
-                val end = active.duration - settings.outgoingOffset * 1000L
+                if (fadeStart == null && processor(next).window?.startMs != cue) {
+                    processor(next).window = MixWindow(settings, true, bpm, cue, settings.durationMs(bpm), speed)
+                    next.seekTo(cue)
+                    delay(10)
+                    continue
+                }
+                val limit = active.duration - settings.outgoingOffset * 1000L
                 val available = ((next.duration - next.currentPosition) / next.playbackParameters.speed).toLong()
-                val length = minOf(settings.seconds * 1000L, end, available)
+                val length = minOf(settings.durationMs(bpm), limit, available)
+                val end = if (length >= 500) settings.endMs(active.duration, length, analysis) else limit
+                if (fadeStart == null && length >= 500) {
+                    processor(active).window = MixWindow(settings, false, bpm, end - length, length)
+                    processor(next).window = MixWindow(settings, true, bpm, cue, length, speed)
+                }
                 val position = active.currentPosition
                 if (fadeStart == null && active.duration > 0 && next.duration > 0 && length >= 500 &&
                     position >= end - length && position < end) {
-                    fadeStart = position
-                    fadeDuration = (end - position).coerceAtLeast(1)
+                    fadeStart = end - length
+                    fadeDuration = length
+                    next.volume = MIX_GAIN
                     next.play()
                 }
                 fadeStart?.let { start ->
                     val fraction = ((position - start).toFloat() / fadeDuration).coerceIn(0f, 1f)
-                    val (outgoing, incoming) = settings.curve.gains(fraction)
-                    processor(active).treatment = settings.treatment(fraction, incoming = false, bpmFor(index))
-                    processor(next).treatment = settings.treatment(fraction, incoming = true, bpmFor(index))
-                    active.volume = outgoing
-                    next.volume = incoming
                     if (fraction >= 1f) handOff(upcoming, changed)
                 }
             } else if (fadeStart != null && (next.playerError != null ||
@@ -133,7 +134,8 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
             } else if (fadeStart != null && !active.isPlaying && next.isPlaying) {
                 next.pause()
             }
-            delay(25)
+            val untilMix = processor(active).window?.startMs?.minus(active.currentPosition)
+            delay(if (fadeStart != null || untilMix != null && untilMix in 0..200) 10 else 50)
         }
     }
 
@@ -144,11 +146,13 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
         preparedIndex = -1
         fadeStart = null
         // Keep the incoming decoder and output open across the hand-off.
+        processor(active).continueEffectsFrom(processor(outgoing))
         outgoing.stop()
-        processor(active).treatment = AudioTreatment()
+        processor(outgoing).clearMix()
+        processor(active).window = null
         outgoing.setAudioAttributes(audio, false)
         active.setAudioAttributes(audio, true)
-        active.volume = 1f
+        active.volume = MIX_GAIN
         active.setPlaybackSpeed(1f)
         active.play()
         changed()
@@ -160,9 +164,9 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
         next.setPlaybackSpeed(1f)
         preparedIndex = -1
         fadeStart = null
-        processor(active).treatment = AudioTreatment()
-        processor(next).treatment = AudioTreatment()
-        active.volume = 1f
+        processor(active).clearMix()
+        processor(next).clearMix()
+        active.volume = MIX_GAIN
         active.setPlaybackSpeed(1f)
     }
 

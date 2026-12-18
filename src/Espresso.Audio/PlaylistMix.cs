@@ -19,8 +19,8 @@ public static class PlaylistMix
         {
             Bars = bars, Sync = sync, OverlapLimit = relativeLength,
             Volume = useOverlap ? VolumeMode.Overlap : VolumeMode.Smooth,
-            Eq = !sync ? EqMode.None : useOverlap && !nearlySame ? EqMode.BassStart : EqMode.BassCenter,
-            Filter = useOverlap && nearlySame ? FilterMode.LowIn : FilterMode.None
+            Eq = useOverlap && !nearlySame ? EqMode.BassStart : EqMode.BassCenter,
+            Filter = useOverlap ? (nearlySame ? FilterMode.LowIn : FilterMode.None) : FilterMode.LowBoth
         }.Suggest(a, b);
     }
 

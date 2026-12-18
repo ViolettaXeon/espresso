@@ -19,6 +19,9 @@ internal const val maxProjectBytes = 2 * 1024 * 1024
 
 internal fun MixSettings.toJson() = JSONObject()
     .put("seconds", seconds)
+    .put("extraMs", extraMs)
+    .put("bars", bars)
+    .put("loopBeats", loopBeats)
     .put("outgoingOffset", outgoingOffset)
     .put("incomingOffset", incomingOffset)
     .put("curve", curve.name)
@@ -35,7 +38,10 @@ internal fun JSONObject.mixSettings() = MixSettings(
     optBoolean("syncTempo", true),
     MixEq.entries.find { it.name == optString("eq") } ?: MixEq.None,
     MixFilter.entries.find { it.name == optString("filter") } ?: MixFilter.None,
-    MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None
+    MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None,
+    optInt("bars").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0,
+    optInt("loopBeats").takeIf { it in listOf(1, 2, 4) } ?: 0,
+    optInt("extraMs").coerceIn(0, 999)
 )
 
 internal fun LatteProject.encode() = JSONObject()
@@ -93,7 +99,10 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
     val seconds = settings.optDouble("MixSeconds").takeIf(Double::isFinite)
     val incoming = settings.optDouble("StartB", 0.0).takeIf(Double::isFinite)
     return MixSettings(
-        seconds = seconds?.roundToInt()?.coerceIn(1, 30) ?: 8,
+        seconds = seconds?.toInt()?.coerceIn(1, 30) ?: 8,
+        extraMs = if (seconds != null && seconds >= 1 && seconds < 30) ((seconds % 1) * 1000).roundToInt().coerceAtMost(999) else 0,
+        bars = if (seconds == null) settings.optInt("Bars").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0 else 0,
+        loopBeats = settings.optInt("LoopBeats").takeIf { it in listOf(1, 2, 4) } ?: 0,
         incomingOffset = incoming?.roundToInt()?.coerceIn(0, 30) ?: 0,
         curve = when (settings.optInt("Volume")) {
             1 -> MixCurve.Overlap
@@ -102,19 +111,26 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
             else -> MixCurve.Smooth
         },
         syncTempo = settings.optBoolean("Sync", true),
-        eq = if (settings.optInt("Eq") in 1..6) MixEq.BassSwap else MixEq.None,
+        eq = when (settings.optInt("Eq")) {
+            3 -> MixEq.BassStart
+            4 -> MixEq.ThreeBands
+            1, 2, 5, 6 -> MixEq.BassSwap
+            else -> MixEq.None
+        },
         filter = when (settings.optInt("Filter")) {
             1 -> MixFilter.LowOutgoing
             2 -> MixFilter.LowIncoming
             3 -> MixFilter.LowBoth
             4, 8 -> MixFilter.Split
-            5, 7, 9 -> MixFilter.HighOutgoing
+            7 -> MixFilter.HighBoth
+            5, 9 -> MixFilter.HighOutgoing
             6 -> MixFilter.HighIncoming
             else -> MixFilter.None
         },
         effect = when (settings.optInt("Effect")) {
             in 1..3 -> MixEffect.Reverb
-            in 4..11 -> MixEffect.Echo
+            6, 7, 11 -> MixEffect.EchoThreeQuarters
+            4, 5, 8, 9, 10 -> MixEffect.Echo
             else -> MixEffect.None
         }
     )

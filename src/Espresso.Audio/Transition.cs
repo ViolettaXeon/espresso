@@ -94,6 +94,18 @@ public sealed record Transition
         };
     }
 
+    public Transition Align(Track a, Track b)
+    {
+        if (!CanSync || a.Bpm is null || b.Bpm is null)
+            return Fit(a, b);
+        var duration = Duration(a, b);
+        return this with
+        {
+            StartA = SnapToGrid(a.Timing, StartA, a.Seconds - duration * RateA(a)),
+            StartB = SnapToGrid(b.Timing, StartB, b.Seconds - duration * Rate(a, b))
+        };
+    }
+
     public bool IsValid => Enum.IsDefined(Preset) && Enum.IsDefined(Volume) && Enum.IsDefined(Eq)
         && Enum.IsDefined(Filter) && Enum.IsDefined(Effect)
         && LoopBeats is 0 or 1 or 2 or 4 or 8 or 16 && Bars is 1 or 2 or 4 or 8 or 16
@@ -158,7 +170,50 @@ public sealed record Transition
         return this with { StartA = Math.Clamp(StartA, 0, maxA), StartB = Math.Clamp(StartB, 0, maxB) };
     }
 
-    public Transition Suggest(Track a, Track b) => Suggest(a.Timing, b.Timing);
+    public Transition Suggest(Track a, Track b)
+    {
+        var plan = Suggest(a.Timing, b.Timing);
+        if (!CanSync || a.Bpm is null || b.Bpm is null)
+            return plan;
+
+        var duration = Duration(a, b);
+        return plan with
+        {
+            StartA = FindAccent(a, plan.StartA, a.Seconds - duration * RateA(a), -1),
+            StartB = FindAccent(b, plan.StartB, b.Seconds - duration * Rate(a, b), 1)
+        };
+    }
+
+    // Search up to two bars near each cue. Prefer an audible attack over silence
+    // and keep the original beat when the evidence is weak.
+    private static double FindAccent(Track track, double cue, double limit, int direction)
+    {
+        var beat = GridBeat(track.Bpm);
+        var best = cue;
+        var bestScore = 0.0;
+        for (var n = 0; n <= 8; n++)
+        {
+            var time = cue + direction * n * beat;
+            if (time < 0 || time > limit) break;
+            var frame = (int)Math.Round(time * Track.SampleRate);
+            var window = Track.SampleRate / 10;
+            var attack = Energy(frame, frame + window);
+            var prior = Energy(frame - window, frame);
+            var score = (attack + Math.Max(0, attack - prior)) / (1 + .15 * n);
+            if (score <= bestScore) continue;
+            bestScore = score;
+            best = time;
+        }
+        return best;
+
+        double Energy(int start, int end)
+        {
+            double sum = 0;
+            for (var i = Math.Max(0, start) * 2; i < Math.Min(track.Frames, end) * 2; i++)
+                sum += track.Stereo[i] * track.Stereo[i];
+            return sum;
+        }
+    }
 
     public Transition Suggest(TrackTiming a, TrackTiming b)
     {

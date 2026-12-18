@@ -183,10 +183,15 @@ public sealed partial class MainWindow : Window
         var next = settings.WithPreset(preset);
         if (trackA is not null && trackB is not null)
         {
-            if (preset == Preset.Auto && activeMix is not null)
+            if (preset == Preset.Auto)
+            {
                 next = PlaylistMix.Suggest(trackA.Timing, trackB.Timing);
-            else if (preset == Preset.Auto || settings.Preset == Preset.None)
+                if (activeMix is null) next = next.Suggest(trackA, trackB);
+            }
+            else if (settings.Preset == Preset.None)
                 next = next.Suggest(trackA, trackB);
+            else if (next.Sync && preset != Preset.None && preset != Preset.Custom)
+                next = next.Align(trackA, trackB);
             else if (preset == Preset.None)
                 next = next with { StartA = Math.Min(trackA.Seconds, settings.StartA + settings.Duration(trackA, trackB) / 2) };
         }
@@ -324,15 +329,8 @@ public sealed partial class MainWindow : Window
         if (refreshing)
             return;
         var next = settings with { Sync = Sync.IsOn };
-        if (next.Sync && trackA?.Bpm is not null && trackB?.Bpm is not null)
-        {
-            var duration = next.Duration(trackA, trackB);
-            next = next with
-            {
-                StartA = Transition.SnapToGrid(trackA.Timing, next.StartA, trackA.Seconds - duration * next.RateA(trackA)),
-                StartB = Transition.SnapToGrid(trackB.Timing, next.StartB, trackB.Seconds - duration * next.Rate(trackA, trackB))
-            };
-        }
+        if (next.Sync && trackA is not null && trackB is not null)
+            next = next.Align(trackA, trackB);
         Apply(next);
     }
 
@@ -368,7 +366,11 @@ public sealed partial class MainWindow : Window
             else
                 trackA = track;
             if (trackA is not null && trackB is not null)
+            {
+                if (settings.Preset == Preset.Auto)
+                    settings = PlaylistMix.Suggest(trackA.Timing, trackB.Timing);
                 settings = settings.Suggest(trackA, trackB);
+            }
             undo.Clear();
             redo.Clear();
             Status.Text = trackA is not null && trackB is not null
