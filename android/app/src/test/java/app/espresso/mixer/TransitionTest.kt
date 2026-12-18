@@ -6,7 +6,8 @@ import org.junit.Test
 class TransitionTest {
     @Test fun settingsRoundTrip() {
         val mix = MixSettings(seconds = 5, extraMs = 200, loopBeats = 1, eq = MixEq.ThreeBands,
-            filter = MixFilter.HighBoth, effect = MixEffect.EchoThreeQuarters, syncTempo = false)
+            filter = MixFilter.HighBoth, effect = MixEffect.EchoThreeQuarters, syncTempo = false,
+            echoRepeats = 7, echoFeedback = 63, effectLevel = 41, reverbSeconds = 2.1, matchLevels = false)
         check(mix.toJson().mixSettings() == mix)
         check(org.json.JSONObject("{}").mixSettings() == MixSettings())
         val analysis = AudioAnalysis(120, emptyList(), 120)
@@ -25,8 +26,32 @@ class TransitionTest {
         }
         b.receiveTail(a.detach())
         var peak = 0f
-        repeat(60000) { peak = max(peak, abs(b.process(0f, 0))) }
+        repeat(80000) { peak = max(peak, abs(b.process(0f, 0))) }
         check(peak > .001f && b.process(0f, 0) == 0f)
+    }
+
+    @Test fun smoothMixKeepsPowerAndOneBass() {
+        for (hz in listOf(50, 1000, 6500)) {
+            val mix = MixSettings(eq = MixEq.ThreeBands)
+            val decks = List(2) { i -> PcmTreatment(44100, 1).apply {
+                configure(MixWindow(mix, i == 1, 120, 0, 4000), 0)
+            } }
+            val energy = DoubleArray(2)
+            repeat(44100 * 4) { frame ->
+                val input = .2f * sin(2 * PI * hz * frame / 44100).toFloat()
+                val power = decks.sumOf { it.process(input, 0).toDouble().pow(2) }
+                if (frame in 6615 until 10143) energy[0] += power
+                if (frame in 86436 until 89964) energy[1] += power
+            }
+            check(abs(10 * log10(energy[1] / energy[0])) < .5)
+        }
+    }
+
+    @Test fun echoControlsChangeTaps() {
+        val mix = MixSettings(effect = MixEffect.Echo, effectLevel = 40, echoFeedback = 25, echoRepeats = 2)
+        val delay = Reflections(48000, 1, mix, 500.0)
+        val hits = (0..36000).map { delay.process(if (it == 0) 1f else 0f, 0) }
+        check(abs(hits[12000] - .4f) < .001 && abs(hits[24000] - .1f) < .001 && hits[36000] == 0f)
     }
 
     @Test fun controlsAreIndependent() {
@@ -39,7 +64,7 @@ class TransitionTest {
             val b = mix.treatment(x, true)
             check(a.gain == 1f && b.gain == 1f && a.bass + b.bass == 1f)
             check(b.bass == if (step < 50) 0f else 1f)
-            check(abs(MixCurve.Smooth.gain(x, true) + MixCurve.Smooth.gain(x, false) - 1f) < .0001f)
+            check(abs(MixCurve.Smooth.gain(x, true).pow(2) + MixCurve.Smooth.gain(x, false).pow(2) - 1f) < .0001f)
         }
         val eq = mix.copy(eq = MixEq.ThreeBands)
         check(eq.treatment(.4f, true).high > eq.treatment(.4f, true).mid)

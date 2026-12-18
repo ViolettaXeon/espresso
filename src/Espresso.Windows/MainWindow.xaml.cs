@@ -94,6 +94,18 @@ public sealed partial class MainWindow : Window
         Eq.SelectedIndex = (int)settings.Eq;
         Filter.SelectedIndex = (int)settings.Filter;
         Effect.SelectedIndex = (int)settings.Effect;
+        WetLevel.Value = settings.EffectLevel;
+        FeedbackAmount.Value = settings.EchoFeedback;
+        RepeatCount.Value = settings.EchoRepeats;
+        RoomTime.Value = settings.ReverbSeconds;
+        LevelMatch.IsOn = settings.MatchLevels;
+        WetLevel.Visibility = settings.Effect == EffectMode.None ? Visibility.Collapsed : Visibility.Visible;
+        RoomTime.Visibility = settings.Effect is EffectMode.ReverbMid or EffectMode.ReverbCut or EffectMode.ReverbEnd
+            ? Visibility.Visible : Visibility.Collapsed;
+        FeedbackAmount.Visibility = RepeatCount.Visibility = settings.Effect is
+            EffectMode.EchoHalfCut or EffectMode.EchoHalfEnd or EffectMode.EchoQuarterThreeCut or
+            EffectMode.EchoQuarterThreeEnd or EffectMode.EchoOneCut or EffectMode.EchoOneEnd
+            ? Visibility.Visible : Visibility.Collapsed;
         Loop.SelectedIndex = Array.IndexOf(Options.Beats, settings.LoopBeats);
         Bars.SelectedIndex = settings.MixSeconds.HasValue ? Options.Bars.Length : Array.IndexOf(Options.Bars, settings.Bars);
         MixSeconds.Visibility = settings.MixSeconds.HasValue ? Visibility.Visible : Visibility.Collapsed;
@@ -309,6 +321,21 @@ public sealed partial class MainWindow : Window
     {
         if (!refreshing && settings.MixSeconds.HasValue)
             Apply(settings with { MixSeconds = double.IsFinite(args.NewValue) ? args.NewValue : settings.MixSeconds });
+    }
+
+    private void LevelMatchChanged(object sender, RoutedEventArgs args)
+    {
+        if (!refreshing) Apply(settings with { MatchLevels = LevelMatch.IsOn });
+    }
+
+    private void TreatmentChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (refreshing || !double.IsFinite(args.NewValue)) return;
+        var value = (int)Math.Round(args.NewValue);
+        Apply(sender == WetLevel ? settings with { EffectLevel = value }
+            : sender == FeedbackAmount ? settings with { EchoFeedback = value }
+            : sender == RepeatCount ? settings with { EchoRepeats = value }
+            : settings with { ReverbSeconds = Math.Round(args.NewValue, 2) });
     }
 
     private void TargetBpmChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)

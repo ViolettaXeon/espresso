@@ -81,12 +81,13 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
             val bpm = analysis?.bpm
             val settings = settingsFor(index, upcoming)
             val cue = settings.incomingMs(analysisFor(upcoming))
+            val balance = settings.balance(analysis, analysisFor(upcoming))
             if (preparedIndex != upcoming) {
                 resetUpcoming()
                 preparedIndex = upcoming
                 next.volume = 0f
                 processor(next).window = MixWindow(settings, true, bpm, cue,
-                    settings.durationMs(bpm), speedFor(index, upcoming, settings))
+                    settings.durationMs(bpm), speedFor(index, upcoming, settings), balance)
                 next.setMediaItem(MediaItem.fromUri(items[upcoming].uri), cue)
                 next.setPlaybackSpeed(speedFor(index, upcoming, settings))
                 next.prepare()
@@ -103,7 +104,7 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 if (fadeStart == null && next.playbackParameters.speed != speed) next.setPlaybackSpeed(speed)
                 if (fadeStart != null && !next.playWhenReady) next.play()
                 if (fadeStart == null && processor(next).window?.startMs != cue) {
-                    processor(next).window = MixWindow(settings, true, bpm, cue, settings.durationMs(bpm), speed)
+                    processor(next).window = MixWindow(settings, true, bpm, cue, settings.durationMs(bpm), speed, balance)
                     next.seekTo(cue)
                     delay(10)
                     continue
@@ -113,8 +114,8 @@ internal class MixedPlaylist(context: Context, val items: List<Track>) : AutoClo
                 val length = minOf(settings.durationMs(bpm), limit, available)
                 val end = if (length >= 500) settings.endMs(active.duration, length, analysis) else limit
                 if (fadeStart == null && length >= 500) {
-                    processor(active).window = MixWindow(settings, false, bpm, end - length, length)
-                    processor(next).window = MixWindow(settings, true, bpm, cue, length, speed)
+                    processor(active).window = MixWindow(settings, false, bpm, end - length, length, balance = balance)
+                    processor(next).window = MixWindow(settings, true, bpm, cue, length, speed, balance)
                 }
                 val position = active.currentPosition
                 if (fadeStart == null && active.duration > 0 && next.duration > 0 && length >= 500 &&

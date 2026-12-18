@@ -41,8 +41,9 @@ class MixPreview(context: Context) : AutoCloseable {
             val overlap = minOf(settings.durationMs(bpm), outgoing.duration - settings.outgoingOffset * 1000L, ((incoming.duration - start) / incomingSpeed).toLong())
             val end = settings.endMs(outgoing.duration, overlap, firstAnalysis)
             require(overlap >= 500) { "Los puntos elegidos no dejan suficiente audio para la transición." }
-            outgoingProcessor.window = MixWindow(settings, false, bpm, end - overlap, overlap)
-            incomingProcessor.window = MixWindow(settings, true, bpm, start, overlap, incomingSpeed)
+            val balance = settings.balance(firstAnalysis, secondAnalysis)
+            outgoingProcessor.window = MixWindow(settings, false, bpm, end - overlap, overlap, balance = balance)
+            incomingProcessor.window = MixWindow(settings, true, bpm, start, overlap, incomingSpeed, balance)
             outgoing.seekTo(end - overlap)
             incoming.seekTo(start)
             incoming.setPlaybackSpeed(incomingSpeed)
@@ -70,9 +71,9 @@ class MixPreview(context: Context) : AutoCloseable {
             progress(1f)
             val tail = when (settings.effect) {
                 MixEffect.None -> 0L
-                MixEffect.Reverb -> 1220L
-                MixEffect.Echo -> (2 * beatMs(bpm)).toLong()
-                MixEffect.EchoThreeQuarters -> (3 * beatMs(bpm)).toLong()
+                MixEffect.Reverb -> (settings.reverbSeconds * 1000).toLong()
+                MixEffect.Echo -> (settings.echoRepeats * .5 * beatMs(bpm)).toLong()
+                MixEffect.EchoThreeQuarters -> (settings.echoRepeats * .75 * beatMs(bpm)).toLong()
             }
             if (tail > 0) delay(minOf(tail + 250L, (incoming.duration - incoming.currentPosition).coerceAtLeast(0)))
         } finally {

@@ -8,9 +8,8 @@ public static class MixRenderer
     private const int Rate = Track.SampleRate;
     private static readonly double BassPole = 1 - Math.Exp(-2 * Math.PI * 175 / Rate); // 175 Hz 2-pole crossover.
     private static readonly double MidPole = 1 - Math.Exp(-2 * Math.PI * 1800 / Rate); // 1.8 kHz crossover.
-    private static readonly double BassSmooth = 1 - Math.Exp(-1 / (.008 * Rate)); // Settle within the attack of the new kick.
+    private static readonly double BassSmooth = 1 - Math.Exp(-1 / (.002 * Rate)); // Settle just before the kick.
     private static readonly double VolumeSmooth = 1 - Math.Exp(-1 / (.012 * Rate)); // ~12 ms anti-click ramp.
-    private const double ReverbTail = 1.22;
     private const double LoopSeam = .006;
 
     public static Preview Render(Track a, Track b, Transition state, CancellationToken cancellation = default)
@@ -31,7 +30,7 @@ public static class MixRenderer
     internal static double EffectTail(Transition state, Track a)
     {
         var effect = GetEffect(state.Effect);
-        return effect.Reverb ? ReverbTail : (effect.Single ? 1 : 4) * effect.Fraction * state.Beat(a);
+        return effect.Reverb ? state.ReverbSeconds : (effect.Single ? 1 : state.EchoRepeats) * effect.Fraction * state.Beat(a);
     }
 
     internal static Preview RenderRange(Track a, Track b, Transition state, double duration, double before,
@@ -50,10 +49,18 @@ public static class MixRenderer
         var loopFrames = (int)Math.Round(loopPeriod);
         var repeatsA = loopFrames > 0 && loopFrames < overlap;
         var seamFrames = Math.Min((int)(LoopSeam * Rate), loopFrames / 8);
-        var stretchedA = Stretch(a, state.StartA, rateA, repeatsA ? loopFrames + 1 : overlap, cancellation);
+        // Keep a short pickup before the first attack outside the repeated section.
+        var pickup = repeatsA ? Pickup(a, state.StartA, rateA, loopFrames) : 0;
+        var stretchedA = Stretch(a, state.StartA, rateA, repeatsA ? pickup + loopFrames + 1 : overlap, cancellation);
+        var balance = state.MatchLevels && overlap > 0 && state.Volume is VolumeMode.Smooth or VolumeMode.Overlap
+            ? Balance(Level(a, state.StartA, repeatsA ? requestedLoop * rateA : duration * rateA),
+                      Level(b, state.StartB, duration * rateB)) : 0;
+        var swap = duration / 2;
+        if (state.Sync && duration >= beat * 2)
+            swap = Math.Clamp(Math.Round(swap / beat) * beat, beat, duration - beat);
         var loopStart = 0;
         var cycle = 1;
-        var nextLoop = loopFrames;
+        var nextLoop = pickup + loopFrames;
         var stretchedB = Stretch(b, state.StartB, rateB, overlap, cancellation);
         var returnFrames = Math.Min(Rate / 100, overlap / 4);
         var endB = state.StartB + duration * rateB;
@@ -87,8 +94,8 @@ public static class MixRenderer
             // Round absolute beat positions so fractional sample periods cannot accumulate drift.
             if (repeatsA && inMix && elapsed == nextLoop)
             {
-                loopStart = nextLoop;
-                nextLoop = (int)Math.Round(++cycle * loopPeriod);
+                loopStart = nextLoop - pickup;
+                nextLoop = pickup + (int)Math.Round(++cycle * loopPeriod);
             }
             var loopFrame = elapsed - loopStart;
 
@@ -100,8 +107,16 @@ public static class MixRenderer
             var filterB = inMix ? Automation.Filter(state, true, x) : 0;
             var poleA = FilterPole(filterA);
             var poleB = FilterPole(filterB);
-            var bassA = inMix ? Automation.Bass(state, false, x) : 1;
-            var bassB = inMix ? Automation.Bass(state, true, x) : frame < lead ? 0 : 1;
+            var central = state.Eq is EqMode.BassCenter or EqMode.ThreeBands;
+            var bassPhase = central ? (relative >= swap - .006 ? 1.0 : 0.0) : x;
+            var bassA = inMix ? Automation.Bass(state, false, bassPhase) : 1;
+            var bassB = inMix ? Automation.Bass(state, true, bassPhase) : frame < lead ? 0 : 1;
+            if (inMix && central && state.Volume == VolumeMode.Smooth)
+            {
+                // Only one kick is audible. Undo its share of the volume fade.
+                bassA /= Math.Max(.5, targetVolumeA);
+                bassB /= Math.Max(.5, targetVolumeB);
+            }
             bassGainA += BassSmooth * (bassA - bassGainA);
             bassGainB += BassSmooth * (bassB - bassGainB);
             var midA = inMix ? Automation.Mid(state, false, x) : 1;
@@ -121,6 +136,12 @@ public static class MixRenderer
             if (inMix && remaining <= edgeFrames)
                 volumeA *= .5 - .5 * Math.Cos(Math.PI * (remaining - 1) / edgeFrames);
             var volumeB = volumeGainB;
+            if (inMix && balance != 0)
+            {
+                var trim = Math.Exp(balance * Math.Sin(Math.PI * x));
+                volumeA *= trim;
+                volumeB /= trim;
+            }
 
             var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration) : 0;
             var edge = audition ? Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0) : 1;
@@ -133,7 +154,7 @@ public static class MixRenderer
                 if (repeatsA && inMix && nextLoop < overlap && nextLoop - elapsed <= seamFrames)
                 {
                     var distance = nextLoop - elapsed;
-                    var preRoll = Read(a, state.StartA - distance / (double)Rate, channel);
+                    var preRoll = Read(a, state.StartA + (pickup - distance) * rateA / Rate, channel);
                     var fade = .5 + .5 * Math.Cos(Math.PI * distance / seamFrames);
                     sampleA += (preRoll - sampleA) * fade;
                 }
@@ -166,13 +187,13 @@ public static class MixRenderer
         if (send is not null)
         {
             if (effect.Reverb)
-                AddReverb(output, send, cancellation);
+                AddReverb(output, send, state, cancellation);
             else
             {
                 var delay = effect.Fraction * beat;
-                var repeats = effect.Single ? 1 : 4;
+                var repeats = effect.Single ? 1 : state.EchoRepeats;
                 for (var i = 1; i <= repeats; i++)
-                    AddTap(output, send, delay * i, .3 * Math.Pow(.5, i - 1), i % 2 == 0, cancellation);
+                    AddTap(output, send, delay * i, state.EffectLevel * .01 * Math.Pow(state.EchoFeedback * .01, i - 1), i % 2 == 0, cancellation);
             }
         }
 
@@ -184,6 +205,39 @@ public static class MixRenderer
         }
         return new Preview(output, before, duration);
     }
+
+    private static int Pickup(Track track, double start, double rate, int period)
+    {
+        var first = (int)Math.Round(start * Rate);
+        var count = Math.Min(track.Frames - first, Math.Min((int)(Rate * .08), period / 4));
+        for (var i = 0; i < count; i++)
+        {
+            var p = (first + i) * 2;
+            if (Math.Max(Math.Abs(track.Stereo[p]), Math.Abs(track.Stereo[p + 1])) > .035)
+                return Math.Max(0, (int)Math.Round((i - .003 * Rate) / rate));
+        }
+        return 0;
+    }
+
+    // The upper quartile ignores short silences. Limit each correction to 3 dB.
+    private static double Level(Track track, double start, double seconds)
+    {
+        var first = (int)(start * Rate);
+        var end = Math.Min(track.Frames, first + (int)(seconds * Rate));
+        var blocks = new List<double>();
+        for (var i = first; i + Rate / 100 <= end; i += Rate / 100)
+        {
+            double power = 0;
+            for (var j = i * 2; j < (i + Rate / 100) * 2; j++)
+                power += track.Stereo[j] * track.Stereo[j];
+            if (power > .001) blocks.Add(Math.Sqrt(power / (2 * (Rate / 100))));
+        }
+        blocks.Sort();
+        return blocks.Count < 5 ? 0 : blocks[blocks.Count * 3 / 4];
+    }
+
+    private static double Balance(double a, double b) =>
+        Math.Min(a, b) < .005 ? 0 : Math.Clamp(.5 * Math.Log(b / a), -.345, .345);
 
     private static float[]? Stretch(Track track, double start, double rate, int frames, CancellationToken cancellation)
         => frames > 0 && Math.Abs(rate - 1) > .0001
@@ -256,15 +310,57 @@ public static class MixRenderer
         return Math.Sign(sample) * (threshold + headroom * Math.Tanh(excess));
     }
 
-    private static void AddReverb(float[] output, float[] send, CancellationToken cancellation)
+    private static void AddReverb(float[] output, float[] send, Transition state, CancellationToken cancellation)
     {
-        // Uneven reflections give the tail some diffusion without a rhythmic echo.
-        var random = new Random(81);
-        for (var tap = 0; tap < 48; tap++)
+        // Parallel damped combs feed two all-pass diffusers per channel.
+        for (var channel = 0; channel < 2; channel++)
         {
-            var delay = .018 + (ReverbTail - .018) * (tap + random.NextDouble()) / 48;
-            var gain = .095 * Math.Exp(-5 * delay) * (random.Next(2) == 0 ? -1 : 1);
-            AddTap(output, send, delay, gain, tap % 2 != 0, cancellation);
+            var room = new Room(channel, state.ReverbSeconds);
+            for (var i = channel; i < output.Length; i += 2)
+            {
+                if ((i & 8190) == 0) cancellation.ThrowIfCancellationRequested();
+                var wet = room.Process(.85 * send[i] + .15 * send[i ^ 1]);
+                output[i] += (float)(wet * state.EffectLevel * .01 * Math.Min(1, (output.Length - i) / 440.0));
+            }
+        }
+    }
+
+    private sealed class Room
+    {
+        private readonly double[][] lines;
+        private readonly int[] positions = new int[6];
+        private readonly double[] feedback;
+        private readonly double[] damped = new double[4];
+
+        public Room(int channel, double decay)
+        {
+            int[] lengths = [1307, 1559, 1789, 1999, 241, 79];
+            lines = lengths.Select(n => new double[n + 23 * channel]).ToArray();
+            feedback = lines.Select(line => Math.Pow(.001, line.Length / (Rate * decay))).ToArray();
+        }
+
+        public double Process(double input)
+        {
+            double sum = 0;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                var p = positions[i];
+                var delayed = line[p];
+                if (i < 4)
+                {
+                    damped[i] += .62 * (delayed - damped[i]);
+                    line[p] = input + damped[i] * feedback[i];
+                    sum += delayed * .32;
+                }
+                else
+                {
+                    line[p] = sum + .55 * delayed;
+                    sum = delayed - .55 * line[p];
+                }
+                positions[i] = p + 1 == line.Length ? 0 : p + 1;
+            }
+            return sum;
         }
     }
 

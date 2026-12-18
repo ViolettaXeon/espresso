@@ -40,6 +40,11 @@ public sealed record Transition
     public EqMode Eq { get; init; } = EqMode.BassCenter;
     public FilterMode Filter { get; init; } = FilterMode.LowIn;
     public EffectMode Effect { get; init; }
+    public int EffectLevel { get; init; } = 30;
+    public int EchoFeedback { get; init; } = 50;
+    public int EchoRepeats { get; init; } = 4;
+    public double ReverbSeconds { get; init; } = 1.6;
+    public bool MatchLevels { get; init; } = true;
     public int LoopBeats { get; init; }
     public bool Sync { get; init; } = true;
     public int Bars { get; init; } = 8;
@@ -108,6 +113,8 @@ public sealed record Transition
 
     public bool IsValid => Enum.IsDefined(Preset) && Enum.IsDefined(Volume) && Enum.IsDefined(Eq)
         && Enum.IsDefined(Filter) && Enum.IsDefined(Effect)
+        && EffectLevel is >= 0 and <= 100 && EchoFeedback is >= 0 and <= 85
+        && EchoRepeats is >= 1 and <= 8 && ReverbSeconds is >= .4 and <= 3
         && LoopBeats is 0 or 1 or 2 or 4 or 8 or 16 && Bars is 1 or 2 or 4 or 8 or 16
         && (OverlapLimit is null || (double.IsFinite(OverlapLimit.Value) && OverlapLimit.Value > 0))
         && (MixSeconds is null or >= MinimumSeconds and <= MaximumSeconds)
@@ -242,11 +249,12 @@ public static class Automation
             VolumeMode.CenterCut => incoming ? Step(x, Center) : 1 - Step(x, Center),
             VolumeMode.Custom => (incoming ? state.VolumeCurve.B : state.VolumeCurve.A).At(x),
             VolumeMode.RampCut => incoming ? x : 1 - Step(x, VolumeCutEnd),
-            _ => incoming ? Smooth(x) : 1 - Smooth(x)
+            _ => Power(incoming ? x : 1 - x)
         };
     }
 
-    private static double Smooth(double x) => (1 - Math.Cos(Math.PI * x)) * .5;
+    private static double Power(double phase) => Math.Sin(Math.PI * phase / 2);
+    private static double Ease(double t) => t * t * (3 - 2 * t);
 
     public static double? VolumeSwitch(VolumeMode mode, bool incoming) => mode switch
     {
@@ -280,11 +288,23 @@ public static class Automation
         };
     }
 
-    public static double Mid(Transition state, bool incoming, double x) => state.Eq == EqMode.ThreeBands
-        ? Smooth(incoming ? x : 1 - x) : 1;
+    // Apply the power curve once, whether the volume or the EQ carries it.
+    public static double Mid(Transition state, bool incoming, double x)
+    {
+        if (state.Eq == EqMode.ThreeBands)
+            return state.Volume == VolumeMode.Smooth ? 1 : Power(incoming ? x : 1 - x);
+        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart)
+            return 1 - .24 * Math.Sin(Math.PI * x);
+        return 1;
+    }
 
-    public static double Treble(Transition state, bool incoming, double x) => state.Eq == EqMode.ThreeBands
-        ? Smooth(Math.Clamp(incoming ? x * 1.5 : 1.5 - x * 1.5, 0, 1)) : 1;
+    public static double Treble(Transition state, bool incoming, double x)
+    {
+        if (state.Eq != EqMode.ThreeBands) return 1;
+        var phase = incoming ? x : 1 - x;
+        var gain = Power(phase + .065 * Math.Sin(2 * Math.PI * phase));
+        return state.Volume == VolumeMode.Smooth ? gain / Math.Max(1e-6, Power(phase)) : gain;
+    }
 
     // Signed intensity: positive removes treble, negative removes bass.
     public static double Filter(Transition state, bool incoming, double x)
@@ -296,13 +316,13 @@ public static class Automation
         {
             return state.Filter switch
             {
-                FilterMode.LowIn or FilterMode.LowBoth or FilterMode.LowInHighOut => Math.Max(0, 1 - x * 2),
-                FilterMode.HighIn or FilterMode.HighBoth or FilterMode.HighInLowOut => -Math.Max(0, 1 - x * 2),
+                FilterMode.LowIn or FilterMode.LowBoth or FilterMode.LowInHighOut => Ease(Math.Max(0, 1 - x * 2)),
+                FilterMode.HighIn or FilterMode.HighBoth or FilterMode.HighInLowOut => -Ease(Math.Max(0, 1 - x * 2)),
                 _ => 0
             };
         }
 
-        var sweep = Math.Max(0, x * 2 - 1);
+        var sweep = Ease(Math.Max(0, x * 2 - 1));
         return state.Filter switch
         {
             FilterMode.LowOut or FilterMode.LowBoth or FilterMode.HighInLowOut => sweep,

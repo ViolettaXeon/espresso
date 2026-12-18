@@ -690,6 +690,11 @@
                                 </Button>
                             </Grid>
                             <ComboBox x:Name="Effect" Header="Efectos" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
+                            <NumberBox x:Name="WetLevel" Header="Intensidad del efecto (%)" Minimum="0" Maximum="100" SmallChange="5" SpinButtonPlacementMode="Inline" ValueChanged="TreatmentChanged" />
+                            <NumberBox x:Name="FeedbackAmount" Header="Realimentación del eco (%)" Minimum="0" Maximum="85" SmallChange="5" SpinButtonPlacementMode="Inline" ValueChanged="TreatmentChanged" />
+                            <NumberBox x:Name="RepeatCount" Header="Repeticiones del eco" Minimum="1" Maximum="8" SpinButtonPlacementMode="Inline" ValueChanged="TreatmentChanged" />
+                            <NumberBox x:Name="RoomTime" Header="Duración de la reverberación (s)" Minimum="0.4" Maximum="3" SmallChange="0.1" SpinButtonPlacementMode="Inline" ValueChanged="TreatmentChanged" />
+                            <ToggleSwitch x:Name="LevelMatch" Header="Equilibrar niveles durante la mezcla" Toggled="LevelMatchChanged" />
                             <ComboBox x:Name="Loop" Header="Bucles" HorizontalAlignment="Stretch" SelectionChanged="SettingChanged" />
                             <ToggleSwitch x:Name="Sync" Header="Sincronización de ritmos" Toggled="SyncChanged" />
                             <NumberBox x:Name="TargetBpm" Header="BPM objetivo" PlaceholderText="Automático"

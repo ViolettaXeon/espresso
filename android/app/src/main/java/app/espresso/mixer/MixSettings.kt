@@ -1,6 +1,7 @@
 package app.espresso.mixer
 
-import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.ln
 import kotlin.math.roundToLong
 
 internal const val MIX_GAIN = .78f
@@ -20,8 +21,19 @@ data class MixSettings(
     val effect: MixEffect = MixEffect.None,
     val bars: Int = 0,
     val loopBeats: Int = 0,
-    val extraMs: Int = 0
+    val extraMs: Int = 0,
+    val effectLevel: Int = 30,
+    val echoFeedback: Int = 50,
+    val echoRepeats: Int = 4,
+    val reverbSeconds: Double = 1.6,
+    val matchLevels: Boolean = true
 ) {
+    fun balance(a: AudioAnalysis?, b: AudioAnalysis?): Float {
+        if (!matchLevels || curve != MixCurve.Smooth && curve != MixCurve.Overlap ||
+            a == null || b == null || minOf(a.level, b.level) < .005) return 0f
+        return (.5 * ln(b.level / a.level)).coerceIn(-.345, .345).toFloat()
+    }
+
     fun incomingMs(analysis: AudioAnalysis?): Long {
         val ms = incomingOffset * 1000L
         return if (syncTempo) analysis?.snap(ms) ?: ms else ms
@@ -43,7 +55,7 @@ internal fun beatMs(bpm: Int?): Double {
 }
 
 internal fun MixCurve.gain(x: Float, incoming: Boolean): Float = when (this) {
-    MixCurve.Smooth -> (.5 + (if (incoming) -.5 else .5) * cos(Math.PI * x)).toFloat()
+    MixCurve.Smooth -> sin(Math.PI * (if (incoming) x else 1f - x) / 2).toFloat()
     MixCurve.Overlap -> 1f
     MixCurve.Cut -> if ((x >= .5f) == incoming) 1f else 0f
     MixCurve.RampCut -> if (incoming) x else if (x < .995f) 1f else 0f

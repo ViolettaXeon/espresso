@@ -19,6 +19,11 @@ internal const val maxProjectBytes = 2 * 1024 * 1024
 
 internal fun MixSettings.toJson() = JSONObject()
     .put("seconds", seconds)
+    .put("effectLevel", effectLevel)
+    .put("echoFeedback", echoFeedback)
+    .put("echoRepeats", echoRepeats)
+    .put("reverbSeconds", reverbSeconds)
+    .put("matchLevels", matchLevels)
     .put("extraMs", extraMs)
     .put("bars", bars)
     .put("loopBeats", loopBeats)
@@ -41,7 +46,12 @@ internal fun JSONObject.mixSettings() = MixSettings(
     MixEffect.entries.find { it.name == optString("effect") } ?: MixEffect.None,
     optInt("bars").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0,
     optInt("loopBeats").takeIf { it in listOf(1, 2, 4) } ?: 0,
-    optInt("extraMs").coerceIn(0, 999)
+    optInt("extraMs").coerceIn(0, 999),
+    optInt("effectLevel", 30).coerceIn(0, 100),
+    optInt("echoFeedback", 50).coerceIn(0, 85),
+    optInt("echoRepeats", 4).coerceIn(1, 8),
+    optDouble("reverbSeconds", 1.6).takeIf { it in .4..3.0 } ?: 1.6,
+    optBoolean("matchLevels", true)
 )
 
 internal fun LatteProject.encode() = JSONObject()
@@ -99,6 +109,11 @@ private fun adaptWindowsMix(settings: JSONObject): MixSettings {
     val seconds = settings.optDouble("MixSeconds").takeIf(Double::isFinite)
     val incoming = settings.optDouble("StartB", 0.0).takeIf(Double::isFinite)
     return MixSettings(
+        effectLevel = settings.optInt("EffectLevel", 30).coerceIn(0, 100),
+        echoFeedback = settings.optInt("EchoFeedback", 50).coerceIn(0, 85),
+        echoRepeats = settings.optInt("EchoRepeats", 4).coerceIn(1, 8),
+        reverbSeconds = settings.optDouble("ReverbSeconds", 1.6).takeIf { it in .4..3.0 } ?: 1.6,
+        matchLevels = settings.optBoolean("MatchLevels", true),
         seconds = seconds?.toInt()?.coerceIn(1, 30) ?: 8,
         extraMs = if (seconds != null && seconds >= 1 && seconds < 30) ((seconds % 1) * 1000).roundToInt().coerceAtMost(999) else 0,
         bars = if (seconds == null) settings.optInt("Bars").takeIf { it in listOf(1, 2, 4, 8, 16) } ?: 0 else 0,

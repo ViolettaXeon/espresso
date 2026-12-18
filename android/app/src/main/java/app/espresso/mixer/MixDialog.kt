@@ -29,6 +29,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     var syncTempo by rememberSaveable { mutableStateOf(initial.syncTempo) }
     var eq by rememberSaveable { mutableStateOf(initial.eq) }
     var filter by rememberSaveable { mutableStateOf(initial.filter) }
+    var level by rememberSaveable { mutableIntStateOf(initial.effectLevel) }
+    var feedback by rememberSaveable { mutableIntStateOf(initial.echoFeedback) }
+    var repeats by rememberSaveable { mutableIntStateOf(initial.echoRepeats) }
+    var decay by rememberSaveable { mutableDoubleStateOf(initial.reverbSeconds) }
+    var matchLevels by rememberSaveable { mutableStateOf(initial.matchLevels) }
     var effect by rememberSaveable { mutableStateOf(initial.effect) }
     var firstAnalysis by remember(first.uri) { mutableStateOf<AudioAnalysis?>(null) }
     var secondAnalysis by remember(second.uri) { mutableStateOf<AudioAnalysis?>(null) }
@@ -43,7 +48,8 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
         }
         analyzing = false
     }
-    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, bars, loop, extraMs)
+    val settings = MixSettings(seconds, outgoing, incoming, curve, syncTempo, eq, filter, effect, bars, loop, extraMs,
+        level, feedback, repeats, decay, matchLevels)
     val leave = {
         library.stopMixPreview()
         close()
@@ -76,6 +82,24 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                 EffectSelector("Ecualización", MixEq.entries, eq, MixEq::label, preview == null) { eq = it }
                 EffectSelector("Filtro", MixFilter.entries, filter, MixFilter::label, preview == null) { filter = it }
                 EffectSelector("Efecto", MixEffect.entries, effect, MixEffect::label, preview == null) { effect = it }
+                if (effect != MixEffect.None) {
+                    Text("Intensidad del efecto · $level %")
+                    Slider(level.toFloat(), { level = it.roundToInt() }, valueRange = 0f..100f, enabled = preview == null)
+                    if (effect == MixEffect.Reverb) {
+                        Text("Duración de la reverberación · $decay s")
+                        Slider(decay.toFloat(), { decay = (it * 10).roundToInt() / 10.0 },
+                            valueRange = .4f..3f, steps = 25, enabled = preview == null)
+                    } else {
+                        Text("Realimentación del eco · $feedback %")
+                        Slider(feedback.toFloat(), { feedback = it.roundToInt() }, valueRange = 0f..85f, enabled = preview == null)
+                        Text("Repeticiones del eco · $repeats")
+                        Slider(repeats.toFloat(), { repeats = it.roundToInt() }, valueRange = 1f..8f, steps = 6, enabled = preview == null)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Switch(checked = matchLevels, onCheckedChange = { matchLevels = it }, enabled = preview == null)
+                    Text("Equilibrar niveles durante la mezcla")
+                }
                 EffectSelector("Bucle", listOf(0, 1, 2, 4), loop,
                     { when (it) { 0 -> "Ninguno"; 1 -> "1 pulso"; else -> "$it pulsos" } }, preview == null) { loop = it }
                 EffectSelector("Duración", listOf(0, 1, 2, 4, 8, 16), bars,

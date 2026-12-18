@@ -13,7 +13,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-data class AudioAnalysis(val bpm: Int?, val waveform: List<Float>, val phaseMs: Long = 0) {
+data class AudioAnalysis(val bpm: Int?, val waveform: List<Float>, val phaseMs: Long = 0, val level: Double = 0.0) {
     fun snap(ms: Long, limit: Long = Long.MAX_VALUE): Long {
         if (bpm == null || limit < phaseMs) return ms
         val period = beatMs(bpm)
@@ -121,7 +121,9 @@ object TempoAnalysis {
             val to = ((index + 1) * envelope.size / waveformSize).coerceAtLeast(from + 1)
             ((envelope.subList(from, to).maxOrNull() ?: 0.0) / maximum).toFloat()
         }
-        if (envelope.size < envelopeRate * 8) return AudioAnalysis(null, waveform)
+        val audible = envelope.filter { it > .001 }.sorted()
+        val level = if (audible.size < 5) 0.0 else audible[audible.size * 3 / 4]
+        if (envelope.size < envelopeRate * 8) return AudioAnalysis(null, waveform, level = level)
         val onsets = DoubleArray(envelope.size) { index ->
             if (index < 4) 0.0 else (envelope[index] - envelope[index - 4]).coerceAtLeast(0.0)
         }
@@ -147,7 +149,7 @@ object TempoAnalysis {
         val bpm = (60.0 * envelopeRate / best).roundToInt().takeIf { score(best) > .12 }
         // Vote for the beat phase with attacks from the first bars. Long tracks
         // can drift against integer BPM, so avoid weighting the entire file.
-        if (bpm == null) return AudioAnalysis(null, waveform)
+        if (bpm == null) return AudioAnalysis(null, waveform, level = level)
         val period = (beatMs(bpm) / 10).roundToInt()
         val votes = DoubleArray(period)
         for (i in 0 until minOf(onsets.size, 16 * period)) {
@@ -155,7 +157,7 @@ object TempoAnalysis {
             for (d in -2..2) votes[(i + d + period) % period] += strength * (3 - abs(d))
         }
         val phase = votes.indices.maxBy { votes[it] }
-        return AudioAnalysis(bpm, waveform, phase * 10L)
+        return AudioAnalysis(bpm, waveform, phase * 10L, level)
     }
 
     fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Float {

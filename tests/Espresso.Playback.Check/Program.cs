@@ -41,11 +41,11 @@ if (Automation.Filter(filtered, true, 0) != 1 || Automation.Filter(filtered, tru
     throw new InvalidOperationException("El filtro y el intercambio de graves deben conservar sus propias curvas.");
 
 var smooth = filtered with { Volume = VolumeMode.Smooth, Eq = EqMode.BassStart };
-if (Automation.Volume(smooth, true, .25) >= .2 || Automation.Volume(smooth, true, .5) is < .499 or > .501 ||
-    Automation.Volume(smooth, true, .75) <= .8 ||
-    Math.Abs(Automation.Volume(smooth, true, .25) + Automation.Volume(smooth, false, .25) - 1) > 1e-9 ||
+if (Math.Abs(Automation.Volume(smooth, true, .5) - Math.Sqrt(.5)) > 1e-9 ||
+    Math.Abs(Math.Pow(Automation.Volume(smooth, true, .25), 2) +
+             Math.Pow(Automation.Volume(smooth, false, .25), 2) - 1) > 1e-9 ||
     Automation.Bass(smooth, true, 0) != 1 || Automation.Bass(smooth, false, 0) != 0)
-    throw new InvalidOperationException("El fundido debe seguir una curva en S y el cambio inicial de graves debe ser inmediato.");
+    throw new InvalidOperationException("El fundido debe mantener potencia constante y el cambio inicial de graves debe ser inmediato.");
 
 var fast = new Track("208 BPM", new float[Track.SampleRate * 12], 208, 0, []);
 var incoming = new Track("113 BPM", MakeSignal(660, seconds: 6), 113, 0, []);
@@ -237,7 +237,26 @@ static void CheckReferenceMixes()
     var end = (int)Math.Round(cutMix.Overlap * hz) * 2;
     if (Math.Abs(cutMix.Samples[end - 2]) > .0001 || cutMix.Samples[end] != 0)
         throw new InvalidOperationException("El corte no debe dejar pasar audio de A.");
-    Console.WriteLine("Graves, ataques, eco, bucles y cortes verificados.");
+    foreach (var frequency in new[] { 50, 1000, 6500 })
+    {
+        var left = MakeSignal(frequency, 5);
+        var right = MakeSignal(frequency, 5);
+        for (var i = 0; i < left.Length; i += 2)
+            left[i + 1] = right[i] = 0;
+        var powerMix = MixRenderer.Render(empty with { Stereo = left }, empty with { Stereo = right },
+            manual with { Bars = 2, Volume = VolumeMode.Smooth, Eq = EqMode.ThreeBands, Filter = FilterMode.None });
+        double EnergyAt(double time) => powerMix.Samples.Skip((int)Math.Round(time * hz) * 2)
+            .Take(hz * 16 / 100).Sum(v => (double)v * v);
+        if (Math.Abs(10 * Math.Log10(EnergyAt(1.96) / EnergyAt(.15))) > .5)
+            throw new InvalidOperationException($"Pérdida de potencia a {frequency} Hz.");
+    }
+    var echoSettings = manual with { Bars = 2, Eq = EqMode.None, Filter = FilterMode.None,
+        Effect = EffectMode.EchoHalfEnd, EffectLevel = 40, EchoFeedback = 25, EchoRepeats = 2 };
+    var taps = MixRenderer.Render(impulses, empty, echoSettings).Samples;
+    if (Math.Abs(taps[(hit + hz / 4) * 2] - .24) > .01 ||
+        Math.Abs(taps[(hit + hz / 2) * 2 + 1] - .06) > .01 || taps[(hit + hz * 3 / 4) * 2] != 0)
+        throw new InvalidOperationException("El eco debe respetar la intensidad, la realimentación y la duración.");
+    Console.WriteLine("Potencia, graves, ataques, eco, bucles y cortes verificados.");
 }
 
 static void CheckPitch(Preview mix, int expected)
