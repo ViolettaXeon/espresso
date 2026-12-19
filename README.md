@@ -14,6 +14,8 @@ Para instalar la aplicación, descarga el APK firmado de la misma publicación q
 
 ## Publicaciones desde main
 
+La versión visible 1.28 corresponde al código Android 159. Cada APK publicado avanza ambos contadores una unidad (1.29 y 160, 1.30 y 161). Los reintentos y las pruebas sin publicación no consumen números. El actualizador Midnightly usa el código de instalación y la etiqueta numérica para detectar nuevas entregas.
+
 Cada envío a `main` inicia `compile-windows`, que asigna el número Midnightly compartido y coordina ambos paquetes. El flujo `sign` llama a `compile-android` para generar el APK de ArchiveTune y lo firma en un trabajo separado. Antes de publicar se comprueban el certificado, el identificador, la versión y la actividad principal de ArchiveTune. Ninguna publicación conjunta reutiliza binarios de versiones anteriores.
 
 ## Compilación

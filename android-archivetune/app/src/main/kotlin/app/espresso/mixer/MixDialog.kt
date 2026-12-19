@@ -70,9 +70,11 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
     val estimate = draft.durationMs(draft.advanced.bpmA.takeIf { it > 0 } ?: firstTiming.bpm).coerceAtLeast(500)
     val frozenInputs = previewInputs.takeIf { previewing }
     val timingA = frozenInputs?.first ?: firstTiming.copy(
+        measuredDuration = firstAnalysis?.trackSeconds?.let { it > 0f && it == firstDuration } == true,
         durationMs = if (firstDuration > 0) (firstDuration * 1000).toLong() else estimate,
     )
     val timingB = frozenInputs?.second ?: secondTiming.copy(
+        measuredDuration = secondAnalysis?.trackSeconds?.let { it > 0f && it == secondDuration } == true,
         durationMs = if (secondDuration > 0) (secondDuration * 1000).toLong() else estimate,
     )
     val (settings, tempo, window) = draft.desktopPlan(timingA, timingB, audition = true)
@@ -271,21 +273,31 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             bpm = tempo,
                             effectPage = effectPage,
                             selectStart = { lane, start ->
-                                val selected = if (lane == 0) {
+                                val bounded = if (lane == 0) {
                                     clampMixStart(start, firstDuration, outgoingDuration)
                                 } else {
                                     clampMixStart(start, secondDuration, incomingDuration)
                                 }
+                                val timing = if (lane == 0) timingA.copy(bpm = tempo) else timingB.copy(bpm = incomingTempo)
+                                val length = if (lane == 0) outgoingDuration else incomingDuration
+                                val selected = if (syncTempo && timing.beatPhaseMs != null) {
+                                    val limit = (timing.durationMs - length * 1000.0).coerceAtLeast(0.0)
+                                    (timing.snap(bounded * 1000.0, limit) / 1000.0).toFloat()
+                                } else bounded
                                 draft = settings.copy(advanced = if (lane == 0) advanced.copy(startA = selected) else advanced.copy(startB = selected))
-                                selected
+                                bounded
                             },
                         )
-                        if (effectPage == null) {
-                            MixPreviewButton(previewing, togglePreview, Modifier.align(Alignment.Center))
-                            Box(Modifier.align(Alignment.BottomCenter)) {
-                                DurationSelector(bars, advanced.bars, seconds, available) {
-                                    draft = settings.copy(advanced = advanced.copy(bars = it, mixSeconds = null))
-                                }
+                    }
+                    if (effectPage == null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MixPreviewButton(previewing, togglePreview)
+                            if (previewing && library.previewPosition == null) {
+                                Text("Preparando audio…", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            } else Spacer(Modifier.weight(1f))
+                            DurationSelector(bars, advanced.bars, seconds, available) {
+                                draft = settings.copy(advanced = advanced.copy(bars = it, mixSeconds = null))
                             }
                         }
                     }
@@ -394,7 +406,9 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                             TextButton(onClick = { retryWaveforms++ }) { Text("Reintentar ondas") }
                         }
                     }
-                    TextButton(enabled = available, onClick = { showAdvanced = true }) {
+                    TextButton(enabled = available, colors = ButtonDefaults.textButtonColors(
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .68f)),
+                        onClick = { showAdvanced = true }) {
                         Text("Ajustar inicio exacto")
                     }
                     library.previewError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -404,7 +418,7 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                         TransitionPreset.entries.forEach { choice ->
                             FilterChip(selected = if (draft.automatic) choice == TransitionPreset.Auto else choice.matches(settings),
                                 enabled = available,
-                                label = { Text(choice.label) }, onClick = {
+                                label = { Text(choice.label, color = if (available) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = .68f)) }, onClick = {
                                     draft = choice.apply(settings, (window.startA + window.overlap / 2) / 1000f)
                                     if (choice == TransitionPreset.Custom) showAdvanced = true
                                 })
@@ -518,7 +532,7 @@ private fun TransitionTrack(
         )
         Column(Modifier.weight(1f)) {
             Text("$role · ${track.title}", style = MaterialTheme.typography.labelLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -837,7 +851,8 @@ private fun DurationSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val title: (Int) -> String = { if (it == 0) "$seconds s" else "$it compases" }
-    FilledTonalButton(enabled = enabled, onClick = { expanded = true }) {
+    FilledTonalButton(enabled = enabled, colors = ButtonDefaults.filledTonalButtonColors(
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f)), onClick = { expanded = true }) {
         Text("${title(selected)} ▾")
     }
     if (expanded) {

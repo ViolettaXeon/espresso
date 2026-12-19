@@ -37,13 +37,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/espresso-android-archive.yml
     with:
-      build_number: ${{ inputs.build_number || '157' }}
+      build_number: ${{ inputs.build_number || '' }}
 
   release:
     needs: compile
     runs-on: ubuntu-latest
     env:
-      ESPRESSO_BUILD: ${{ inputs.build_number || '157' }}
+      ESPRESSO_BUILD: ${{ needs.compile.outputs.number }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -83,7 +83,7 @@ jobs:
           "$sdk_tools/apksigner" verify --print-certs "$apk" |
             grep -F 'certificate SHA-256 digest: c87ab16dc9b1fe2b18db059551291a60245395586db8fedba905fea5c2c10e07'
           "$sdk_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
-          grep -F "package: name='app.espresso.mixer' versionCode='$ESPRESSO_BUILD' versionName='0.1.$ESPRESSO_BUILD'" "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='app.espresso.mixer' versionCode='$ESPRESSO_BUILD' versionName='1.$((ESPRESSO_BUILD - 131))'" "$RUNNER_TEMP/package.txt"
           "$sdk_tools/aapt" dump xmltree "$apk" AndroidManifest.xml |
             grep -F 'moe.rukamori.archivetune.MainActivity'
 

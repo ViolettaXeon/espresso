@@ -66,6 +66,8 @@ public static class MixRenderer
         var endB = state.StartB + duration * rateB;
         var output = new float[frames * 2];
         var send = effect.Fraction > 0 || effect.Reverb ? new float[output.Length] : null;
+        var bassCut = state.Eq is EqMode.BassStart or EqMode.BassCenter or EqMode.BassEnd
+            ? new BassHighPass[4] : null;
         var low1 = new double[4];
         var low2 = new double[4];
         var mid = new double[4];
@@ -77,7 +79,8 @@ public static class MixRenderer
         var bassGainB = overlap > 0 ? 0.0 : 1.0;
         var volumeGainA = before > 0 || overlap == 0 ? 1.0 : Automation.Volume(state, false, 0);
         var volumeGainB = overlap > 0 ? 0.0 : 1.0;
-        var edgeFrames = Math.Min((int)(.004 * Rate), overlap / 4);
+        var release = state.Volume == VolumeMode.Overlap ? Math.Min(.12, beat / 5) : .005;
+        var edgeFrames = Math.Min((int)Math.Round(release * Rate), overlap / 4);
         var sendLow = new double[2];
         var effectTime = effect.Mid ? duration * .5 : duration;
         var random = new Random(42);
@@ -139,12 +142,13 @@ public static class MixRenderer
             if (inMix && balance != 0)
             {
                 var trim = Math.Exp(balance * Math.Sin(Math.PI * x));
-                volumeA *= trim;
-                volumeB /= trim;
+                // Recover part of the louder deck's attenuation without changing the gain ratio.
+                var makeup = Math.Pow(Math.Max(trim, 1 / trim), .4);
+                volumeA *= trim * makeup;
+                volumeB *= makeup / trim;
             }
 
             var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration) : 0;
-            var edge = audition ? Math.Min(1, Math.Min(frame, frames - frame - 1) / 220.0) : 1;
             for (var channel = 0; channel < 2; channel++)
             {
                 var sampleA = inMix
@@ -165,8 +169,8 @@ public static class MixRenderer
                     var unwarped = Read(b, endB - remaining / (double)Rate, channel);
                     sampleB = unwarped + (sampleB - unwarped) * (remaining / (double)returnFrames);
                 }
-                var dryA = Shape(sampleA, channel, bassGainA, midA, trebleA, filterA, poleA, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
-                var dryB = Shape(sampleB, channel + 2, bassGainB, midB, trebleB, filterB, poleB, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
+                var dryA = Shape(sampleA, channel, bassGainA, midA, trebleA, filterA, poleA, bassCut, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
+                var dryB = Shape(sampleB, channel + 2, bassGainB, midB, trebleB, filterB, poleB, bassCut, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
                 if (inMix && state.Filter == FilterMode.NoiseOut)
                     dryA += (random.NextDouble() * 2 - 1) * .075 * x * x;
 
@@ -179,8 +183,7 @@ public static class MixRenderer
                     send[frame * 2 + channel] = (float)(signal * effectSend);
                 }
 
-                // Fade the audition edges to avoid clicks when starting and stopping.
-                output[frame * 2 + channel] = (float)((dryA * volumeA + dryB * volumeB) * MixGain * edge);
+                output[frame * 2 + channel] = (float)((dryA * volumeA + dryB * volumeB) * MixGain);
             }
         }
 
@@ -201,7 +204,9 @@ public static class MixRenderer
         for (var i = 0; i < output.Length; i++)
         {
             if ((i & 8191) == 0) cancellation.ThrowIfCancellationRequested();
-            output[i] = (float)SoftLimit(output[i]);
+            var frame = i / 2;
+            var edge = audition ? Math.Min(1, Math.Min(frame / 882.0, (frames - frame - 1) / 4410.0)) : 1;
+            output[i] = (float)(SoftLimit(output[i]) * edge);
         }
         return new Preview(output, before, duration);
     }
@@ -265,15 +270,41 @@ public static class MixRenderer
         return 1 - Math.Exp(-2 * Math.PI * frequency / Rate);
     }
 
-    private static double Shape(double sample, int i, double bass, double mids, double treble, double filter, double pole,
-        double[] low1, double[] low2, double[] mid, double[] lp1, double[] lp2, double[] hp1, double[] hp2)
+    // Match ArchiveTune's two cascaded 230 Hz Butterworth sections.
+    private struct BassHighPass
     {
-        low1[i] += BassPole * (sample - low1[i]);
-        // Cascade two high-pass stages. Subtracting a two-pole low-pass from
-        // the input instead leaves much of the old sub-bass in the mix.
-        var upper = sample - low1[i];
-        low2[i] += BassPole * (upper - low2[i]);
-        upper -= low2[i];
+        private const double Omega = 2 * Math.PI * 230 / Rate;
+        private static readonly double Scale = 1 / (1 + Math.Sin(Omega) / Math.Sqrt(2));
+        private static readonly double B0 = (1 + Math.Cos(Omega)) * .5 * Scale;
+        private static readonly double A1 = -2 * Math.Cos(Omega) * Scale;
+        private static readonly double A2 = 2 * Scale - 1;
+        private double x1, x2, y1, y2;
+
+        public double Process(double sample) =>
+            Section(Section(sample, ref x1, ref x2), ref y1, ref y2);
+
+        private static double Section(double sample, ref double first, ref double second)
+        {
+            var output = B0 * sample + first;
+            first = -2 * B0 * sample - A1 * output + second;
+            second = B0 * sample - A2 * output;
+            return output;
+        }
+    }
+
+    private static double Shape(double sample, int i, double bass, double mids, double treble, double filter, double pole,
+        BassHighPass[]? bassCut, double[] low1, double[] low2, double[] mid, double[] lp1, double[] lp2, double[] hp1, double[] hp2)
+    {
+        double upper;
+        if (bassCut != null)
+            upper = bassCut[i].Process(sample);
+        else
+        {
+            low1[i] += BassPole * (sample - low1[i]);
+            upper = sample - low1[i];
+            low2[i] += BassPole * (upper - low2[i]);
+            upper -= low2[i];
+        }
         mid[i] += MidPole * (upper - mid[i]);
         var equalized = (sample - upper) * bass + mid[i] * mids + (upper - mid[i]) * treble;
         if (filter == 0)

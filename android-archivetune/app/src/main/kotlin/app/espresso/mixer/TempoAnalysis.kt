@@ -9,7 +9,6 @@ import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 data class AudioAnalysis(
@@ -179,7 +178,7 @@ object TempoAnalysis {
     ): AudioAnalysis {
         val scale = samples.maxOrNull() ?: 0.0
         val points = maxOf(waveformSize, samples.size / 5)
-        val beat = estimateBeat(samples.take(tempoWindowSeconds * envelopeRate), start)
+        val beat = estimateBeat(samples.take(tempoWindowSeconds * envelopeRate), start, envelopeRate)
         return AudioAnalysis(
             bpm = beat?.first,
             waveform = waveform(samples, scale, points),
@@ -203,46 +202,6 @@ object TempoAnalysis {
             val until = (index + 1) * envelope.size / count
             ((envelope.subList(from, until).maxOrNull() ?: 0.0) / scale).toFloat().coerceIn(0f, 1f)
         }
-    }
-
-    private fun estimateBeat(envelope: List<Double>, start: Float): Pair<Int, Double>? {
-        if (envelope.size < envelopeRate * 8 || (envelope.maxOrNull() ?: 0.0) < .0001) return null
-        val onsets = DoubleArray(envelope.size) { index ->
-            if (index < 4) 0.0 else (envelope[index] - envelope[index - 4]).coerceAtLeast(0.0)
-        }
-        val mean = onsets.average()
-        for (index in onsets.indices) onsets[index] -= mean
-
-        fun score(lag: Int): Double {
-            var correlation = 0.0
-            var left = 0.0
-            var right = 0.0
-            for (index in lag until onsets.size) {
-                val a = onsets[index]
-                val b = onsets[index - lag]
-                correlation += a * b
-                left += a * a
-                right += b * b
-            }
-            return correlation / sqrt(left * right).coerceAtLeast(1e-10)
-        }
-
-        val lags = 33..100
-        val best = lags.maxBy { lag -> score(lag) + .35 * score(lag * 2) }
-        if (score(best) <= .12) return null
-        val bpm = (60.0 * envelopeRate / best).roundToInt()
-        val period = 60.0 * envelopeRate / (desktopGridTempo(bpm) ?: return null)
-        var real = 0.0
-        var imaginary = 0.0
-        for (index in 1 until onsets.lastIndex) {
-            val onset = onsets[index]
-            if (onset <= 0 || onset < onsets[index - 1] || onset < onsets[index + 1]) continue
-            val angle = 2 * Math.PI * (index + start * envelopeRate) / period
-            real += onset * kotlin.math.cos(angle)
-            imaginary += onset * kotlin.math.sin(angle)
-        }
-        val phase = kotlin.math.atan2(imaginary, real) * period / (2 * Math.PI)
-        return bpm to (phase * 1000 / envelopeRate)
     }
 
     fun matchingSpeed(firstBpm: Int?, secondBpm: Int?): Double =

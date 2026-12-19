@@ -44,11 +44,13 @@ internal fun MixSettings.bassGain(incoming: Boolean, x: Double): Double {
 internal fun MixSettings.midGain(incoming: Boolean, x: Double): Double = when {
     eq == MixEq.ThreeBands && curve != MixCurve.Smooth -> smoothFaderGain(if (incoming) x else 1 - x)
     curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart) ->
-        1 - .24 * kotlin.math.sin(PI * x)
+        1 - (if (incoming) .29 else .34) * kotlin.math.sin(PI * x)
     else -> 1.0
 }
 
 internal fun MixSettings.trebleGain(incoming: Boolean, x: Double): Double {
+    if (curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart))
+        return 1 - (if (incoming) .18 else .26) * kotlin.math.sin(PI * x)
     if (eq != MixEq.ThreeBands) return 1.0
     val phase = if (incoming) x else 1 - x
     val gain = smoothFaderGain(phase + .065 * kotlin.math.sin(2 * PI * phase))
@@ -64,7 +66,7 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
     if (incoming) {
         val sweep = ease((1 - x * 2).coerceAtLeast(0.0))
         return when (filter) {
-            MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> sweep
+            MixFilter.LowIncoming, MixFilter.LowBoth, MixFilter.Split -> .86 * ease((1 - x / .55).coerceAtLeast(0.0))
             MixFilter.HighIncoming, MixFilter.HighBoth, MixFilter.ReverseSplit -> -sweep
             else -> 0.0
         }

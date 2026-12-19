@@ -10,6 +10,16 @@ import org.junit.Test
 
 class DesktopMixRendererTest {
     @Test
+    fun tempoDisambiguatesDottedPulsesWithoutSpeedingUpSlowMusic() {
+        fun pulse(i: Int, period: Int) = if (i % period < 3) 1.0 else 0.0
+        val slow = List(2400) { pulse(it, 87) }
+        assertEquals(69, estimateBeat(slow, 0f, 100)?.first)
+        val syncopated = List(2400) { pulse(it, 87) + .95 * pulse(it, 58) }
+        assertEquals(103, estimateBeat(syncopated, 0f, 100)?.first)
+        assertEquals(350.0, MixTrackTiming(8000, 120, -150.0).snap(0.0, 8000.0), .01)
+    }
+
+    @Test
     fun playlistRenderReturnsToNativeLevelAtBothSplices() {
         val track = MixPcm(0, FloatArray(MIX_SAMPLE_RATE * 4) { .5f })
         val window = DesktopMixWindow(100, 0, 1000, 100, 100, 1.0, 1.0)
@@ -30,7 +40,8 @@ class DesktopMixRendererTest {
             outgoing, incoming, MixSettings(curve = MixCurve.Overlap), 103, window, audition = false,
         ) {}
         val boundary = MIX_SAMPLE_RATE * 11 / 10 * 2
-        assertEquals(.5f * MIX_GAIN, output[boundary - 500], .00001f)
+        assertEquals(.5f * MIX_GAIN, output[boundary - 12000], .00001f)
+        assertTrue(output[boundary - 500] in 0f..0.01f)
         assertEquals(0f, output[boundary - 2], .00001f)
         assertEquals(0f, output[boundary], .00001f)
     }
@@ -69,10 +80,10 @@ class DesktopMixRendererTest {
         assertTrue("140 Hz just before the handoff", level(upperBass, .48) < -18)
         assertEquals(0.0, level(bass, .55), .2)
         assertEquals(0.0, level(upperBass, .55), .2)
-        // The eased low-pass opens more slowly. Overlap also trims shared mids.
-        assertEquals(-21.4, level(mids, .125), .3)
-        assertEquals(-4.0, level(mids, .25), .3)
-        assertEquals(-38.9, level(ramp, .125), .4)
+        // Preserve early instrumental detail and open gradually to the handoff.
+        assertTrue(level(mids, .125) in -16.0..-13.0)
+        assertTrue(level(mids, .25) in -6.0..-3.0)
+        assertTrue(level(ramp, .125) in -34.0..-30.0)
         assertEquals(-5.2, level(ramp, .55), .2)
     }
 
@@ -82,7 +93,7 @@ class DesktopMixRendererTest {
         assertEquals(.25, mix.volumeGain(true, .25, 103, 18_641), 0.0)
         assertEquals(1.0, mix.volumeGain(false, .99, 103, 18_641), 0.0)
         assertEquals(0.0, mix.volumeGain(false, .995, 103, 18_641), 0.0)
-        assertEquals(.5, mix.filterAmount(true, .25), 0.0)
+        assertEquals(.48847, mix.filterAmount(true, .25), .001)
         assertEquals(0.0, mix.bassGain(true, .499), 0.0)
         assertEquals(1.0, mix.bassGain(true, .5), 0.0)
         assertEquals(.75, MixSettings(eq = MixEq.BassLong).bassGain(true, .75), 0.0)

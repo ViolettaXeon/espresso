@@ -294,12 +294,14 @@ public static class Automation
         if (state.Eq == EqMode.ThreeBands)
             return state.Volume == VolumeMode.Smooth ? 1 : Power(incoming ? x : 1 - x);
         if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart)
-            return 1 - .24 * Math.Sin(Math.PI * x);
+            return 1 - (incoming ? .29 : .34) * Math.Sin(Math.PI * x);
         return 1;
     }
 
     public static double Treble(Transition state, bool incoming, double x)
     {
+        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart)
+            return 1 - (incoming ? .18 : .26) * Math.Sin(Math.PI * x);
         if (state.Eq != EqMode.ThreeBands) return 1;
         var phase = incoming ? x : 1 - x;
         var gain = Power(phase + .065 * Math.Sin(2 * Math.PI * phase));
@@ -316,7 +318,7 @@ public static class Automation
         {
             return state.Filter switch
             {
-                FilterMode.LowIn or FilterMode.LowBoth or FilterMode.LowInHighOut => Ease(Math.Max(0, 1 - x * 2)),
+                FilterMode.LowIn or FilterMode.LowBoth or FilterMode.LowInHighOut => .86 * Ease(Math.Max(0, 1 - x / .55)),
                 FilterMode.HighIn or FilterMode.HighBoth or FilterMode.HighInLowOut => -Ease(Math.Max(0, 1 - x * 2)),
                 _ => 0
             };

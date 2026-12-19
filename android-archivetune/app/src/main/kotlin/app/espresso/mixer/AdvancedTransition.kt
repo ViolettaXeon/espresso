@@ -77,12 +77,12 @@ internal fun MixSettings.durationMs(bpm: Int?): Long {
     return if (advanced.overlapLimit > 0f) minOf(bars, (advanced.overlapLimit * 1000.0).roundToLong()) else bars
 }
 
-internal data class MixTrackTiming(val durationMs: Long, val bpm: Int?, val beatPhaseMs: Double? = null) {
+internal data class MixTrackTiming(val durationMs: Long, val bpm: Int?, val beatPhaseMs: Double? = null, val measuredDuration: Boolean = false) {
     fun snap(target: Double, maximum: Double): Double {
         val time = target.coerceIn(0.0, maximum)
         val tempo = desktopGridTempo(bpm) ?: return time
         val period = 60_000.0 / tempo
-        val phase = beatPhaseMs ?: 0.0
+        val phase = ((beatPhaseMs ?: 0.0) % period + period) % period
         val lastBeat = kotlin.math.floor((maximum - phase) / period)
         if (lastBeat < 0) return time
         val beat = round((time - phase) / period).coerceIn(0.0, lastBeat)

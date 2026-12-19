@@ -155,13 +155,13 @@ object Updater {
     }
 
     private val semVerRegex =
-        Regex("""(?i)\bv?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\b""")
+        Regex("""(?i)\bv?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\b""")
 
     private fun parseSemVerOrNull(text: String): SemVer? {
         val match = semVerRegex.find(text) ?: return null
         val major = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return null
         val minor = match.groupValues.getOrNull(2)?.toIntOrNull() ?: return null
-        val patch = match.groupValues.getOrNull(3)?.toIntOrNull() ?: return null
+        val patch = match.groupValues[3].ifEmpty { "0" }.toIntOrNull() ?: return null
         val preReleaseText = match.groupValues.getOrNull(4)?.takeIf { it.isNotBlank() }
         val preRelease =
             preReleaseText
@@ -243,7 +243,8 @@ object Updater {
         parseReleaseSemVerOrNull(release)?.normalizedName()
 
     internal fun getReleaseVersionName(release: ReleaseInfo): String =
-        preferredReleaseVersionNameOrNull(release) ?: release.name.ifBlank { release.tagName }
+        if (release.tagName.startsWith("midnightly-") && release.name.matches(Regex("""1\.\d+"""))) release.name
+        else preferredReleaseVersionNameOrNull(release) ?: release.name.ifBlank { release.tagName }
 
     private fun parseReleasesJson(
         json: String,

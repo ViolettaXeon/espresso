@@ -22,6 +22,8 @@ if (preview.Read(buffer, 0, buffer.Length) != 0)
 
 Console.WriteLine("La salida de la vista previa conserva las muestras y señala el fin del audio.");
 
+if (Math.Abs(new TrackTiming(10, 120, -.15).Snap(0) - .35) > .00001)
+    throw new InvalidOperationException("El primer pulso válido no debe truncarse al inicio del archivo.");
 var filtered = new Transition { Volume = VolumeMode.Overlap, Filter = FilterMode.LowIn, Eq = EqMode.BassCenter };
 foreach (var x in new[] { 0.0, .25, .5, .75, 1.0 })
 {
@@ -36,7 +38,8 @@ foreach (var x in new[] { 0.0, .25, .5, .75, 1.0 })
             throw new InvalidOperationException("Filtrar debe conservar las curvas de volumen.");
     }
 }
-if (Automation.Filter(filtered, true, 0) != 1 || Automation.Filter(filtered, true, .5) != 0 ||
+if (Automation.Filter(filtered, true, 0) != .86 || Automation.Filter(filtered, true, .55) != 0 ||
+    Automation.Filter(filtered, true, .25) is < .48 or > .50 ||
     Automation.Bass(filtered, true, .25) != 0 || Automation.Bass(filtered, true, .75) != 1)
     throw new InvalidOperationException("El filtro y el intercambio de graves deben conservar sus propias curvas.");
 
@@ -61,8 +64,8 @@ CheckPitch(stretchedPreview, 660);
 var mixedPlaylist = PlaylistMix.Render(2, i => i == 0 ? fast : incoming, [matched]).ToArray();
 var previewOverlapSamples = (int)Math.Round(stretchedPreview.Overlap * Track.SampleRate) * 2;
 if (mixedPlaylist.Length != 2 || mixedPlaylist[0].Count != previewOverlapSamples ||
-    !mixedPlaylist[0].Samples.AsSpan(440, previewOverlapSamples - 440)
-        .SequenceEqual(stretchedPreview.Samples.AsSpan(440, previewOverlapSamples - 440)))
+    !mixedPlaylist[0].Samples.AsSpan(1764, previewOverlapSamples - 1764)
+        .SequenceEqual(stretchedPreview.Samples.AsSpan(1764, previewOverlapSamples - 1764)))
     throw new InvalidOperationException("La lista y la vista previa deben reutilizar la misma transición sincronizada.");
 
 Console.WriteLine("Curvas independientes, cuadrícula a medio tiempo y sincronización con tono conservado verificadas.");

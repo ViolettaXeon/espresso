@@ -47,7 +47,9 @@ class AppUpdateUseCase @Inject constructor(
             publishedAt = release.publishedAt,
             downloadSizeBytes = release.downloadSizeBytes,
             downloadUrl = Updater.getReleaseDownloadUrl(release),
-            isUpdateAvailable = Updater.isUpdateAvailable(version, BuildConfig.VERSION_NAME),
+            isUpdateAvailable = if (release.tagName.startsWith("midnightly-"))
+                release.tagName.substringAfterLast('-').toInt() > BuildConfig.VERSION_CODE
+            else Updater.isUpdateAvailable(version, BuildConfig.VERSION_NAME),
             isMandatory = Updater.newerStableReleaseCount(releases, BuildConfig.VERSION_NAME) >= 2,
             canInstallInApp = BuildConfig.DISTRIBUTION == "gms",
         )

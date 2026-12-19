@@ -16,7 +16,7 @@ internal class WaveformDiskCache(private val directory: File) {
             check(file.length() in 1..maxEntryBytes && now - file.lastModified() <= maxAgeMs)
             DataInputStream(file.inputStream().buffered()).use { input ->
                 val version = input.readInt()
-                check(version in 1..formatVersion)
+                check(version == formatVersion)
                 val complete = input.readBoolean()
                 val bpm = input.readInt().takeIf { it in 40..240 }
                 val start = input.readFloat()
@@ -102,7 +102,7 @@ internal class WaveformDiskCache(private val directory: File) {
 
     private companion object {
         val lock = Any()
-        const val formatVersion = 2
+        const val formatVersion = 3
         const val maxBandPoints = 16_384
         const val maxEntryBytes = 256L * 1024
         const val maxCacheBytes = 24L * 1024 * 1024

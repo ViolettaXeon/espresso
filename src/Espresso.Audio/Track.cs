@@ -25,12 +25,13 @@ public readonly record struct TrackTiming(double Seconds, double? Bpm, double Be
             return target;
 
         var period = 60 / tempo;
-        var lastBeat = Math.Floor((maximum - BeatPhase) / period);
+        var phase = (BeatPhase % period + period) % period;
+        var lastBeat = Math.Floor((maximum - phase) / period);
         if (lastBeat < 0)
             return target;
 
-        var beat = Math.Clamp(Math.Round((target - BeatPhase) / period), 0, lastBeat);
-        return Math.Clamp(BeatPhase + beat * period, 0, maximum);
+        var beat = Math.Clamp(Math.Round((target - phase) / period), 0, lastBeat);
+        return Math.Clamp(phase + beat * period, 0, maximum);
     }
 }
 
@@ -102,7 +103,7 @@ public static class TrackAnalysis
         if (knownBpm is double tempo)
             return (tempo, FindPhase(flux, mean, 60 / tempo / hopSeconds));
 
-        var scores = new double[95];
+        var scores = new double[301];
         for (var lag = 29; lag < scores.Length; lag++)
         {
             double dot = 0, left = 0, right = 0;
@@ -119,7 +120,17 @@ public static class TrackAnalysis
                 scores[lag] = dot / Math.Sqrt(left * right) * (1 - .16 * Math.Abs(Math.Log2(50.0 / lag)));
         }
 
-        var best = Array.IndexOf(scores, scores.Max());
+        double Strength(int lag) => scores[lag] + .45 * scores[lag * 2] + .25 * scores[lag * 3];
+        var best = Enumerable.Range(33, 68).MaxBy(Strength);
+        // Resolve dotted pulses only when both the straight beat and its
+        // double are present. Leave genuine slow tracks at their own tempo.
+        if (best >= 68)
+        {
+            var center = (int)Math.Round(best * 2.0 / 3);
+            var straight = Enumerable.Range(center - 1, 3).MaxBy(Strength);
+            if (scores[straight] > .16 && scores[2 * straight] > .12 &&
+                Strength(straight) >= .72 * Strength(best)) best = straight;
+        }
         if (scores[best] < .22)
             return (null, 0);
 

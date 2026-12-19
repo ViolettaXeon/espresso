@@ -68,10 +68,10 @@ android {
         applicationId = "app.espresso.mixer"
         minSdk = 26
         targetSdk = 37
-        val espressoBuild = providers.gradleProperty("espressoBuild").orNull?.toInt() ?: 157
-        require(espressoBuild >= 157)
+        val espressoBuild = providers.gradleProperty("espressoBuild").orNull?.toInt() ?: 159
+        require(espressoBuild >= 159)
         versionCode = espressoBuild
-        versionName = "0.1.$espressoBuild"
+        versionName = "1.${espressoBuild - 131}"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

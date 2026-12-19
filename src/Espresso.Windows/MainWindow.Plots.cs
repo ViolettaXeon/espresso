@@ -39,6 +39,12 @@ public sealed partial class MainWindow
             ? drag.Original with { StartB = drag.Original.StartB + delta }
             : drag.Original with { StartA = drag.Original.StartA + delta }).Fit(a, b);
 
+        if (candidate.Sync)
+        {
+            var aligned = candidate.Align(a, b);
+            candidate = drag.IsTrackB ? candidate with { StartB = aligned.StartB }
+                                      : candidate with { StartA = aligned.StartA };
+        }
         if (candidate != (draggedSettings ?? settings))
         {
             if (draggedSettings is null)

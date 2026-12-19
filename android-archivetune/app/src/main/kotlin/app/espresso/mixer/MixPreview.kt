@@ -23,7 +23,8 @@ internal suspend fun playMixPreview(
     b: MixTrackTiming,
     onPositionReader: ((() -> Float?)?) -> Unit,
 ) {
-    val (firstDuration, secondDuration) = audio.durations(first, second)
+    val (firstDuration, secondDuration) = if (a.measuredDuration && b.measuredDuration)
+        a.durationMs to b.durationMs else audio.durations(first, second)
     val (resolved, bpm, window) = settings.desktopPlan(
         a.copy(durationMs = firstDuration), b.copy(durationMs = secondDuration), audition = true,
     )

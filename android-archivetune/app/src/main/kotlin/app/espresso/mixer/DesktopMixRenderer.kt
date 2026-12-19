@@ -84,7 +84,8 @@ internal object DesktopMixRenderer {
         val sendPole = 1 - exp(-2 * Math.PI * 175 / MIX_SAMPLE_RATE)
         val warpedB = stretch(b, startB, speedB, overlap, checkActive)
         val returnFrames = minOf(MIX_SAMPLE_RATE / 100, overlap / 4)
-        val outgoingFadeFrames = minOf(MIX_SAMPLE_RATE / 200, overlap).coerceAtLeast(1)
+        val release = if (settings.curve == MixCurve.Overlap) minOf(.12, beat / 5) else .005
+        val outgoingFadeFrames = minOf((release * MIX_SAMPLE_RATE).roundFrame(), overlap / 4).coerceAtLeast(1)
         val endB = startB + overlap * speedB
         val output = FloatArray(frames * 2)
         val effect = settings.effect
@@ -141,13 +142,16 @@ internal object DesktopMixRenderer {
             bassA += bassSmooth * (gainA - bassA)
             bassB += bassSmooth * (gainB - bassB)
             val trim = if (inMix && balance != 0.0) exp(balance * kotlin.math.sin(Math.PI * x)) else 1.0
+            // At most 1.2 dB of makeup, tapering back to unity at both edges.
+            val makeup = if (trim == 1.0) 1.0 else maxOf(trim, 1 / trim).pow(.4)
             val midA = if (inMix) settings.midGain(false, x) else 1.0
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
             val effectSend = if (inMix) effect.send(x, relative, duration) else 0.0
             // End the dry deck inside the selected window. The wet send can ring out.
-            val outgoingEdge = ((remaining - 1).toDouble() / outgoingFadeFrames).coerceIn(0.0, 1.0)
+            val outgoingEdge = if (remaining > outgoingFadeFrames) 1.0 else
+                .5 - .5 * kotlin.math.cos(Math.PI * (remaining - 1).coerceAtLeast(0) / outgoingFadeFrames)
             val blend = handoffBlend(elapsed, lead, overlap, returnLength, audition)
             val mixLevel = 1.0 - (1.0 - MIX_GAIN) * blend
 
@@ -177,7 +181,7 @@ internal object DesktopMixRenderer {
                         sampleA - sendLow[channel] else dryA
                     send[index] = (signal * effectSend).toFloat()
                 }
-                output[index] = ((dryA * volumeA * outgoingEdge * trim + dryB * volumeB / trim) * mixLevel).toFloat()
+                output[index] = ((dryA * volumeA * outgoingEdge * trim + dryB * volumeB / trim) * mixLevel * makeup).toFloat()
             }
         }
 
@@ -201,7 +205,7 @@ internal object DesktopMixRenderer {
         for (index in output.indices) {
             if (index and 4095 == 0) checkActive()
             val frame = index / 2
-            val edge = if (audition) (minOf(frame, frames - frame - 1) / 220.0).coerceAtMost(1.0) else 1.0
+            val edge = if (audition) minOf(1.0, frame / 882.0, (frames - frame - 1) / 4410.0) else 1.0
             val sample = output[index].toDouble()
             val blend = handoffBlend(frame - lead, lead, overlap, returnLength, audition)
             val native = sample.coerceIn(-1.0, 1.0)

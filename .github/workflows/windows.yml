@@ -7,9 +7,9 @@ on:
   pull_request:
   workflow_dispatch:
 
-env:
-  # Midnightly 98 follows the last published Midnightly 94.
-  ESPRESSO_NIGHTLY_OFFSET: 3
+concurrency:
+  group: espresso-release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -19,9 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       number: ${{ steps.build.outputs.number }}
+      display: ${{ steps.build.outputs.display }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: build
-        run: echo "number=$((GITHUB_RUN_NUMBER + ESPRESSO_NIGHTLY_OFFSET))" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/next-build.sh
 
   winui:
     needs: version
@@ -43,7 +49,7 @@ jobs:
         env:
           MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.version.outputs.number || '' }}
         run: |
-          dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
+          dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:Version=${{ needs.version.outputs.display }}" "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
       - name: Empaquetar el descargador de YouTube
         shell: pwsh
         run: |
@@ -196,12 +202,7 @@ jobs:
           if [[ "$RELEASE_TAG" == midnightly-* ]]; then
             mv Espresso-Android-release/app-release.apk "Espresso-$RELEASE_TAG-android.apk"
             notes="Compilación de prueba de main para Windows x64 y Android. En Windows, extrae el ZIP completo y abre Espresso.exe. En Android, instala el APK firmado."
-            if [[ "$RELEASE_TAG" == midnightly-98 ]]; then
-              notes="$notes
-
-          Midnightly 98 identifica la nueva entrega conjunta con Live Updates para la descarga de actualizaciones, portadas en Accesos rápidos, y mejoras en Biblioteca y en el detalle de listas y álbumes. Midnightly 94 conserva el APK original presentado a revisión de Play Protect."
-            fi
-            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-android.apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "Espresso $RELEASE_TAG" --notes "$notes"
+            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-android.apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "${{ needs.version.outputs.display }}" --notes "$notes"
             exit
           fi
           gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Espresso $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Espresso.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."

@@ -5,7 +5,7 @@ namespace Espresso.Windows;
 
 public partial class App : Application
 {
-    internal static string Version { get; } = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "desarrollo";
+    internal static string Version { get; } = typeof(App).Assembly.GetName().Version?.ToString(2) ?? "desarrollo";
 
     private Window? window;
     private bool started;
