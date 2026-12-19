@@ -1,0 +1,4 @@
+<resources>
+    <color name="espresso_launcher_background">#1D141B</color>
+    <item type="mipmap" name="ic_espresso">@drawable/espresso_icon_preview</item>
+</resources>

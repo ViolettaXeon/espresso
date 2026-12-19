@@ -1,7 +1,11 @@
-name: Firmar Espresso para Android
+name: sign
 
 on:
   workflow_call:
+    inputs:
+      build_number:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       keystore_secret:
@@ -29,26 +33,22 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  compile:
     if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/espresso-android-archive.yml
+    with:
+      build_number: ${{ inputs.build_number || '157' }}
+
+  release:
+    needs: compile
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    env:
+      ESPRESSO_BUILD: ${{ inputs.build_number || '157' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Preparar SDK de Android
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
-
-      - name: Compilar y firmar APK
-        working-directory: android
+          name: Espresso-Android-unsigned
+      - name: Firmar el APK sin exponer las claves a Gradle
         env:
           KEYSTORE_BASE64: ${{ secrets[inputs.keystore_secret || 'ANDROID_KEYSTORE_BASE64'] }}
           ESPRESSO_SIGNING_STORE_PASSWORD: ${{ secrets[inputs.store_password_secret || 'ANDROID_KEYSTORE_PASSWORD'] }}
@@ -69,21 +69,27 @@ jobs:
           trap 'rm -f -- "$ESPRESSO_SIGNING_STORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ESPRESSO_SIGNING_STORE_FILE"
           unset KEYSTORE_BASE64
-          ./gradlew --no-daemon :app:assembleRelease
+          sdk_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -n 1)"
+          "$sdk_tools/apksigner" sign --ks "$ESPRESSO_SIGNING_STORE_FILE" \
+            --ks-key-alias "$ESPRESSO_SIGNING_KEY_ALIAS" \
+            --ks-pass env:ESPRESSO_SIGNING_STORE_PASSWORD --key-pass env:ESPRESSO_SIGNING_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/app-release.apk" unsigned.apk
 
-      - name: Verificar artefactos
-        working-directory: android
+      - name: Verificar firma, versión y actividad principal de ArchiveTune
         shell: bash
         run: |
-          sdk_tools="$ANDROID_HOME/build-tools/35.0.0"
-          apk=app/build/outputs/apk/release/app-release.apk
-          "$sdk_tools/apksigner" verify "$apk"
-          "$sdk_tools/aapt2" dump packagename "$apk" | grep -Fx 'app.espresso.mixer'
+          sdk_tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -n 1)"
+          apk="$RUNNER_TEMP/app-release.apk"
+          "$sdk_tools/apksigner" verify --print-certs "$apk" |
+            grep -F 'certificate SHA-256 digest: c87ab16dc9b1fe2b18db059551291a60245395586db8fedba905fea5c2c10e07'
+          "$sdk_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='app.espresso.mixer' versionCode='$ESPRESSO_BUILD' versionName='0.1.$ESPRESSO_BUILD'" "$RUNNER_TEMP/package.txt"
+          "$sdk_tools/aapt" dump xmltree "$apk" AndroidManifest.xml |
+            grep -F 'moe.rukamori.archivetune.MainActivity'
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: Espresso-Android-release
-          path: |
-            android/app/build/outputs/apk/release/app-release.apk
+          path: ${{ runner.temp }}/app-release.apk
           if-no-files-found: error

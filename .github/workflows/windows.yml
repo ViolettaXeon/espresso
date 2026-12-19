@@ -1,4 +1,4 @@
-name: Compilar Espresso en Windows
+name: compile-windows
 
 on:
   push:
@@ -15,7 +15,16 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.build.outputs.number }}
+    steps:
+      - id: build
+        run: echo "number=$((GITHUB_RUN_NUMBER + ESPRESSO_NIGHTLY_OFFSET))" >> "$GITHUB_OUTPUT"
+
   winui:
+    needs: version
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7.0.1
@@ -32,9 +41,8 @@ jobs:
         run: dotnet run --project tests/Session.Check -c Release
       - name: Compilar y empaquetar WinUI 3
         env:
-          MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.run_number || '' }}
+          MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.version.outputs.number || '' }}
         run: |
-          if ($env:MIDNIGHTLY_BUILD) { $env:MIDNIGHTLY_BUILD = [int]$env:MIDNIGHTLY_BUILD + [int]$env:ESPRESSO_NIGHTLY_OFFSET }
           dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
       - name: Empaquetar el descargador de YouTube
         shell: pwsh
@@ -140,15 +148,18 @@ jobs:
           if-no-files-found: error
 
   android:
+    needs: version
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     uses: ./.github/workflows/android-release.yml
+    with:
+      build_number: ${{ needs.version.outputs.number }}
     secrets: inherit
 
   release:
     if: >-
       !cancelled() && needs.winui.result == 'success' &&
       (startsWith(github.ref, 'refs/tags/v') || needs.android.result == 'success')
-    needs: [winui, android]
+    needs: [version, winui, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -161,7 +172,7 @@ jobs:
         id: release-tag
         run: |
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            echo "tag=midnightly-$((GITHUB_RUN_NUMBER + ESPRESSO_NIGHTLY_OFFSET))" >> "$GITHUB_OUTPUT"
+            echo "tag=midnightly-${{ needs.version.outputs.number }}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           fi

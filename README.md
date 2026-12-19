@@ -1,10 +1,20 @@
 # Espresso
 
-Editor de transiciones para Windows escrito en C# y XAML con WinUI 3. Usa Desktop Acrylic como fondo de la ventana y los controles de Windows para elegir archivos y ajustar la mezcla.
+Editor de transiciones para Windows y Android. La rama principal es `main`. Windows usa WinUI 3 y Android usa la interfaz de ArchiveTune con el mezclador de Espresso.
 
 ## Descarga
 
 Descarga el ZIP de Windows x64, selecciona **Extraer todo** y abre `Espresso.exe` desde la carpeta extraída. El paquete está dirigido a Windows 10 x64 (versión 2004 o posterior) y Windows 11 x64. [Releases](https://github.com/ViolettaXeon/espresso/releases)
+
+## Android
+
+El proyecto oficial está en [android-archivetune](android-archivetune/). Abre esa carpeta en Android Studio. El directorio `android/` conserva la implementación anterior como referencia y no se publica. Para generar la variante móvil universal desde `android-archivetune/`, ejecuta `bash gradlew :app:assembleGmsMobileUniversalRelease`. Sin credenciales locales se genera un APK sin firmar.
+
+Para instalar la aplicación, descarga el APK firmado de la misma publicación que el ZIP de Windows. El editor de pantalla completa mantiene las ondas y preajustes. En **Avanzado** puedes equilibrar niveles y ajustar la intensidad, las repeticiones y la realimentación del eco o la duración de la reverberación.
+
+## Publicaciones desde main
+
+Cada envío a `main` inicia `compile-windows`, que asigna el número Midnightly compartido y coordina ambos paquetes. El flujo `sign` llama a `compile-android` para generar el APK de ArchiveTune y lo firma en un trabajo separado. Antes de publicar se comprueban el certificado, el identificador, la versión y la actividad principal de ArchiveTune. Ninguna publicación conjunta reutiliza binarios de versiones anteriores.
 
 ## Compilación
 

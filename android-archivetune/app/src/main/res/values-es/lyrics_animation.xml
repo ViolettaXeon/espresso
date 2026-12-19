@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_animation_tuning">Ajustes de animación</string>
+    <string name="lyrics_animation_bounce">Rebote de las líneas</string>
+    <string name="lyrics_animation_bounce_desc">Anima el rebote de las líneas en las letras sincronizadas (LRC)</string>
+    <string name="lyrics_animation_bounce_amplitude">Amplitud del rebote</string>
+    <string name="lyrics_animation_bounce_amplitude_desc">Ajusta cuánto rebota la palabra al cantarse (%1$d%%)</string>
+    <string name="lyrics_animation_glow">Intensidad del brillo</string>
+    <string name="lyrics_animation_glow_desc">Ajusta el brillo de la palabra que se canta (%1$d%%)</string>
+    <string name="lyrics_animation_fill">Suavidad del relleno</string>
+    <string name="lyrics_animation_fill_desc">Ajusta el ancho del degradado del relleno líquido (%1$d dp)</string>
+</resources>

@@ -1,0 +1,44 @@
+name: compile-android
+
+on:
+  workflow_call:
+    inputs:
+      build_number:
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      GITHUB_OWNER: ViolettaXeon
+      GITHUB_REPO: espresso
+      RELEASE_GITHUB_OWNER: ViolettaXeon
+      RELEASE_GITHUB_REPO: espresso
+      ESPRESSO_BUILD: ${{ inputs.build_number || '157' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+      - name: Compilar la aplicación móvil universal de ArchiveTune
+        working-directory: android-archivetune
+        run: |
+          bash gradlew --no-daemon -PespressoBuild="$ESPRESSO_BUILD" :app:assembleGmsMobileUniversalRelease
+          apk="$(find app/build/outputs/apk -name 'app-gms-mobile-universal-release-unsigned.apk' -print -quit)"
+          test -s "$apk"
+          cp "$apk" "$RUNNER_TEMP/unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Espresso-Android-unsigned
+          path: ${{ runner.temp }}/unsigned.apk
+          retention-days: 1
+          if-no-files-found: error

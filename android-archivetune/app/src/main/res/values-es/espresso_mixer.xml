@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="espresso_transition_skipped">No se pudo preparar una transición. La lista seguirá reproduciéndose.</string>
+    <string name="espresso_mix_toggle">Mixear la lista</string>
+    <string name="espresso_manage_playlists">Gestionar listas de reproducción</string>
+    <string name="espresso_manage_playlists_subtitle">Ordena tus listas y muestra las que están ocultas</string>
+    <string name="espresso_open_download_queue">Abrir cola de descargas</string>
+    <string name="espresso_account_settings">Cuenta y configuración</string>
+    <string name="espresso_download_failure_account">El audio requiere una sesión válida de YouTube Music</string>
+    <string name="espresso_download_failure_network">No se pudo conectar al servidor de audio</string>
+    <string name="espresso_download_failure_storage">No se pudo guardar el audio en el dispositivo</string>
+    <string name="espresso_download_failure_source">La fuente no proporcionó audio descargable</string>
+    <string name="espresso_download_failure_http">El servidor de audio respondió con HTTP %1$d</string>
+</resources>
