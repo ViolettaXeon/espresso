@@ -123,7 +123,7 @@ jobs:
               if (Test-Path -LiteralPath $startupLog) {
                 break
               }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -match '^Espresso \d+\.\d+\.\d+$' -and $i -ge 3) {
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq "Espresso ${{ needs.version.outputs.display }}" -and $i -ge 3) {
                 Write-Host "Se abrió la ventana de Espresso."
                 try { & ./tools/CaptureWindow.ps1 -WindowHandle $app.MainWindowHandle -Destination "$pwd/artifacts/espresso-home.png" }
                 catch { Write-Host "Captura de escritorio no disponible: $_" }
