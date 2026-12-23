@@ -102,7 +102,7 @@ internal class WaveformDiskCache(private val directory: File) {
 
     private companion object {
         val lock = Any()
-        const val formatVersion = 3
+        const val formatVersion = 4
         const val maxBandPoints = 16_384
         const val maxEntryBytes = 256L * 1024
         const val maxCacheBytes = 24L * 1024 * 1024

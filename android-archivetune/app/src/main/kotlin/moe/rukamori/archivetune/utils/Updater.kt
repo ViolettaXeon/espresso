@@ -243,7 +243,8 @@ object Updater {
         parseReleaseSemVerOrNull(release)?.normalizedName()
 
     internal fun getReleaseVersionName(release: ReleaseInfo): String =
-        if (release.tagName.startsWith("midnightly-") && release.name.matches(Regex("""1\.\d+"""))) release.name
+        if (release.tagName.startsWith("midnightly-") && release.name.matches(Regex("""1\.\d+(?:\.0)?""")))
+            release.name.removeSuffix(".0")
         else preferredReleaseVersionNameOrNull(release) ?: release.name.ifBlank { release.tagName }
 
     private fun parseReleasesJson(
@@ -276,7 +277,8 @@ object Updater {
             tagName = item.optString("tag_name", ""),
             name = asset?.optString("label")?.removePrefix("Espresso Android ") ?: item.optString("name", ""),
             body = if (item.isNull("body")) null else item.optString("body"),
-            publishedAt = item.optString("published_at", ""),
+            publishedAt = asset?.optString("updated_at")?.takeIf { it.isNotBlank() }
+                ?: item.optString("published_at", ""),
             htmlUrl = item.optString("html_url", ""),
             downloadUrl = downloadUrl,
             downloadSizeBytes = asset?.optLong("size")?.takeIf { it > 0 && downloadUrl == assetDownloadUrl },

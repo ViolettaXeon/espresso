@@ -68,7 +68,7 @@ android {
         applicationId = "app.espresso.mixer"
         minSdk = 26
         targetSdk = 37
-        val espressoBuild = providers.gradleProperty("espressoBuild").orNull?.toInt() ?: 159
+        val espressoBuild = providers.gradleProperty("espressoBuild").orNull?.toInt() ?: 160
         require(espressoBuild >= 159)
         versionCode = espressoBuild
         versionName = "1.${espressoBuild - 131}"

@@ -15,22 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    runs-on: ubuntu-latest
-    outputs:
-      number: ${{ steps.build.outputs.number }}
-      display: ${{ steps.build.outputs.display }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/next-build.sh
-
   winui:
-    needs: version
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7.0.1
@@ -47,9 +32,9 @@ jobs:
         run: dotnet run --project tests/Session.Check -c Release
       - name: Compilar y empaquetar WinUI 3
         env:
-          MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.version.outputs.number || '' }}
+          MIDNIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && '159' || '' }}
         run: |
-          dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:Version=${{ needs.version.outputs.display }}" "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
+          dotnet publish src/Espresso.Windows/Espresso.Windows.csproj -c Release -p:Platform=x64 "-p:Version=1.28" "-p:MidnightlyBuild=$env:MIDNIGHTLY_BUILD" --self-contained true -o artifacts/Espresso
       - name: Empaquetar el descargador de YouTube
         shell: pwsh
         run: |
@@ -123,7 +108,7 @@ jobs:
               if (Test-Path -LiteralPath $startupLog) {
                 break
               }
-              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq "Espresso ${{ needs.version.outputs.display }}" -and $i -ge 3) {
+              if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq "Espresso 1.28" -and $i -ge 3) {
                 Write-Host "Se abrió la ventana de Espresso."
                 try { & ./tools/CaptureWindow.ps1 -WindowHandle $app.MainWindowHandle -Destination "$pwd/artifacts/espresso-home.png" }
                 catch { Write-Host "Captura de escritorio no disponible: $_" }
@@ -153,56 +138,24 @@ jobs:
           path: artifacts/Espresso/
           if-no-files-found: error
 
-  android:
-    needs: version
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    uses: ./.github/workflows/android-release.yml
-    with:
-      build_number: ${{ needs.version.outputs.number }}
-    secrets: inherit
-
   release:
-    if: >-
-      !cancelled() && needs.winui.result == 'success' &&
-      (startsWith(github.ref, 'refs/tags/v') || needs.android.result == 'success')
-    needs: [version, winui, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: winui
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/download-artifact@v8.0.2
         with:
           name: Espresso-win-x64
           path: Espresso-win-x64
-      - name: Determinar etiqueta de release
-        id: release-tag
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            echo "tag=midnightly-${{ needs.version.outputs.number }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Crear ZIP para Releases
-        env:
-          RELEASE_TAG: ${{ steps.release-tag.outputs.tag }}
-        run: |
-          mv Espresso-win-x64 "Espresso-$RELEASE_TAG-win-x64"
-          zip -qr "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-win-x64"
-      - uses: actions/download-artifact@v8.0.2
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: Espresso-Android-release
-          path: Espresso-Android-release
-      - name: Publicar release
+      - name: Publicar ZIP de Windows
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.release-tag.outputs.tag }}
         run: |
-          if [[ "$RELEASE_TAG" == midnightly-* ]]; then
-            mv Espresso-Android-release/app-release.apk "Espresso-$RELEASE_TAG-android.apk"
-            notes="Compilación de prueba de main para Windows x64 y Android. En Windows, extrae el ZIP completo y abre Espresso.exe. En Android, instala el APK firmado."
-            gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-android.apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "${{ needs.version.outputs.display }}" --notes "$notes"
-            exit
-          fi
+          mv Espresso-win-x64 "Espresso-$RELEASE_TAG-win-x64"
+          zip -qr "Espresso-$RELEASE_TAG-win-x64.zip" "Espresso-$RELEASE_TAG-win-x64"
           gh release create "$RELEASE_TAG" "Espresso-$RELEASE_TAG-win-x64.zip" --verify-tag --title "Espresso $RELEASE_TAG" --notes "Extrae el ZIP completo en una carpeta local y abre Espresso.exe. Paquete para Windows 10 (2004 o posterior) y Windows 11 x64. El flujo de compilación comprobó que se abre la ventana principal."

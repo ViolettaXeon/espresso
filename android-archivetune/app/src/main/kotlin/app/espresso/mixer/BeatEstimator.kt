@@ -48,10 +48,15 @@ internal fun estimateBeat(envelope: List<Double>, start: Float, envelopeRate: In
     for (index in 1 until onsets.lastIndex) {
         val onset = onsets[index]
         if (onset <= 0 || onset < onsets[index - 1] || onset < onsets[index + 1]) continue
-        val angle = 2 * Math.PI * (index + start * envelopeRate) / period
+        val angle = 2 * Math.PI * index / period
         real += onset * kotlin.math.cos(angle)
         imaginary += onset * kotlin.math.sin(angle)
     }
     val phase = kotlin.math.atan2(imaginary, real) * period / (2 * Math.PI)
-    return bpm to (phase * 1000 / envelopeRate)
+    // Anchor the rounded editor grid at the beat nearest the window centre.
+    // Projecting a fractional period back to time zero introduces drift on late cues.
+    val anchor = phase + kotlin.math.round((onsets.size / 2.0 - phase) / period) * period
+    val grid = 60_000.0 / (desktopGridTempo(bpm) ?: return null)
+    val absoluteMs = start * 1000.0 + anchor * 1000 / envelopeRate
+    return bpm to (absoluteMs % grid)
 }

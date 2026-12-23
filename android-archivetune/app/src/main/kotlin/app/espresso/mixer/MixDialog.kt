@@ -278,7 +278,13 @@ fun MixDialog(playlist: Playlist, first: Track, second: Track, library: Library,
                                 } else {
                                     clampMixStart(start, secondDuration, incomingDuration)
                                 }
-                                val timing = if (lane == 0) timingA.copy(bpm = tempo) else timingB.copy(bpm = incomingTempo)
+                                val source = if (lane == 0) timingA.copy(bpm = tempo) else timingB.copy(bpm = incomingTempo)
+                                val local = if (lane == 0) firstAnalysis else secondAnalysis
+                                val manualBpm = if (lane == 0) advanced.bpmA else advanced.bpmB
+                                val timing = if (manualBpm == 0 && local != null && local.bpm == source.bpm &&
+                                    local.beatPhaseMs != null && bounded >= local.startSeconds &&
+                                    bounded < local.startSeconds + minOf(45f, local.windowSeconds)
+                                ) source.copy(beatPhaseMs = local.beatPhaseMs) else source
                                 val length = if (lane == 0) outgoingDuration else incomingDuration
                                 val selected = if (syncTempo && timing.beatPhaseMs != null) {
                                     val limit = (timing.durationMs - length * 1000.0).coerceAtLeast(0.0)

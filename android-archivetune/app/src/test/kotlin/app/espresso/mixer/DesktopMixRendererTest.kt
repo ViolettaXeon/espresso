@@ -20,6 +20,17 @@ class DesktopMixRendererTest {
     }
 
     @Test
+    fun movingAnIdenticalRhythmLaterPreservesTheLocalGrid() {
+        val envelope = List(2400) { if (it % 58 < 3) 1.0 else 0.0 }
+        fun snap(start: Int): Double {
+            val (bpm, phase) = requireNotNull(estimateBeat(envelope, start.toFloat(), 100))
+            val offset = start * 1000.0
+            return MixTrackTiming(300000, bpm, phase).snap(offset + 11600, 300000.0) - offset
+        }
+        assertEquals(snap(0), snap(168), .01)
+    }
+
+    @Test
     fun playlistRenderReturnsToNativeLevelAtBothSplices() {
         val track = MixPcm(0, FloatArray(MIX_SAMPLE_RATE * 4) { .5f })
         val window = DesktopMixWindow(100, 0, 1000, 100, 100, 1.0, 1.0)

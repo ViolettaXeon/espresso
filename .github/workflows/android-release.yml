@@ -2,10 +2,6 @@ name: sign
 
 on:
   workflow_call:
-    inputs:
-      build_number:
-        required: true
-        type: string
   workflow_dispatch:
     inputs:
       keystore_secret:
@@ -32,12 +28,50 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: espresso-android-1-28-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   compile:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/espresso-android-archive.yml
-    with:
-      build_number: ${{ inputs.build_number || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    outputs:
+      number: ${{ steps.build.outputs.number }}
+    env:
+      GITHUB_OWNER: ViolettaXeon
+      GITHUB_REPO: espresso
+      RELEASE_GITHUB_OWNER: ViolettaXeon
+      RELEASE_GITHUB_REPO: espresso
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test .github/android-release.test.mjs
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/android-release.mjs next
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+      - name: Compilar la aplicación móvil universal de ArchiveTune
+        working-directory: android-archivetune
+        env:
+          ESPRESSO_BUILD: ${{ steps.build.outputs.number }}
+        run: |
+          bash gradlew --no-daemon -PespressoBuild="$ESPRESSO_BUILD" :app:assembleGmsMobileUniversalRelease
+          apk="$(find app/build/outputs/apk -name 'app-gms-mobile-universal-release-unsigned.apk' -print -quit)"
+          test -s "$apk"
+          cp "$apk" "$RUNNER_TEMP/unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Espresso-Android-unsigned
+          path: ${{ runner.temp }}/unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
 
   release:
     needs: compile
@@ -93,3 +127,21 @@ jobs:
           name: Espresso-Android-release
           path: ${{ runner.temp }}/app-release.apk
           if-no-files-found: error
+
+  publish:
+    needs: [compile, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Espresso-Android-release
+      - name: Reemplazar solo el APK de 1.28
+        env:
+          ESPRESSO_BUILD: ${{ needs.compile.outputs.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/android-release.mjs publish

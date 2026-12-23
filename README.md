@@ -14,9 +14,9 @@ Para instalar la aplicación, descarga el APK firmado de la misma publicación q
 
 ## Publicaciones desde main
 
-La versión visible 1.28 corresponde al código Android 159. Cada APK publicado avanza ambos contadores una unidad (1.29 y 160, 1.30 y 161). Los reintentos y las pruebas sin publicación no consumen números. El actualizador Midnightly usa el código de instalación y la etiqueta numérica para detectar nuevas entregas.
+Durante los ajustes del mezclador, la [publicación 1.28](https://github.com/ViolettaXeon/espresso/releases/tag/midnightly-159) conserva su etiqueta y el ZIP de Windows. El [APK de Android](https://github.com/ViolettaXeon/espresso/releases/download/midnightly-159/Espresso-midnightly-159-android.apk) se reemplaza en la misma URL. Dentro de la aplicación las versiones avanzan con cada reemplazo (1.29 con código 160, 1.30 con código 161). Si tienes instalada la 1.28, descarga la primera actualización manualmente. Desde la 1.29 el actualizador reconoce la versión en la etiqueta del archivo.
 
-Cada envío a `main` inicia `compile-windows`, que asigna el número Midnightly compartido y coordina ambos paquetes. El flujo `sign` llama a `compile-android` para generar el APK de ArchiveTune y lo firma en un trabajo separado. Antes de publicar se comprueban el certificado, el identificador, la versión y la actividad principal de ArchiveTune. Ninguna publicación conjunta reutiliza binarios de versiones anteriores.
+Cada envío a `main` inicia `compile-android` y `compile-windows` por separado. También puedes lanzar `compile-android` o `sign` en `main` para generar y publicar un APK. El flujo `sign` compila ArchiveTune, firma en un trabajo aislado y comprueba certificado, paquete, versión y actividad principal. Antes de cambiar el nombre público comprueba el tamaño y el SHA-256 de la nueva subida. El ZIP de las compilaciones de Windows queda en los artefactos de Actions.
 
 ## Compilación
 
