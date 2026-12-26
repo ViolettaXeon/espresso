@@ -82,6 +82,8 @@ public static class MixRenderer
         var release = state.Volume == VolumeMode.Overlap ? Math.Min(.12, beat / 5) : .005;
         var edgeFrames = Math.Min((int)Math.Round(release * Rate), overlap / 4);
         var sendLow = new double[2];
+        var loopLow = new double[2];
+        var loopPole = 1 - Math.Exp(-2 * Math.PI * 320 / Rate);
         var effectTime = effect.Mid ? duration * .5 : duration;
         var random = new Random(42);
 
@@ -111,7 +113,8 @@ public static class MixRenderer
             var poleA = FilterPole(filterA);
             var poleB = FilterPole(filterB);
             var central = state.Eq is EqMode.BassCenter or EqMode.ThreeBands;
-            var bassPhase = central ? (relative >= swap - .006 ? 1.0 : 0.0) : x;
+            var bassPhase = central ? (relative >= swap - .006 ? 1.0 : 0.0)
+                : state.Eq == EqMode.BassEnd ? (remaining <= .006 * Rate ? 1.0 : 0.0) : x;
             var bassA = inMix ? Automation.Bass(state, false, bassPhase) : 1;
             var bassB = inMix ? Automation.Bass(state, true, bassPhase) : frame < lead ? 0 : 1;
             if (inMix && central && state.Volume == VolumeMode.Smooth)
@@ -148,7 +151,10 @@ public static class MixRenderer
                 volumeB *= makeup / trim;
             }
 
-            var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration) : 0;
+            // Thin the body of repeated syllables progressively without moving their attacks.
+            var loopDepth = repeatsA && inMix ? .7 * Math.Clamp((elapsed - pickup - loopPeriod) /
+                Math.Max(1, overlap - pickup - loopPeriod), 0, 1) : 0;
+            var effectSend = inMix ? Automation.EffectSend(state.Effect, relative, duration, beat) : 0;
             for (var channel = 0; channel < 2; channel++)
             {
                 var sampleA = inMix
@@ -169,6 +175,11 @@ public static class MixRenderer
                     var unwarped = Read(b, endB - remaining / (double)Rate, channel);
                     sampleB = unwarped + (sampleB - unwarped) * (remaining / (double)returnFrames);
                 }
+                if (repeatsA)
+                {
+                    loopLow[channel] += loopPole * (sampleA - loopLow[channel]);
+                    sampleA -= loopDepth * loopLow[channel];
+                }
                 var dryA = Shape(sampleA, channel, bassGainA, midA, trebleA, filterA, poleA, bassCut, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
                 var dryB = Shape(sampleB, channel + 2, bassGainB, midB, trebleB, filterB, poleB, bassCut, low1, low2, mid, filterLp1, filterLp2, filterHp1, filterHp2);
                 if (inMix && state.Filter == FilterMode.NoiseOut)
@@ -177,9 +188,8 @@ public static class MixRenderer
                 if (send is not null)
                 {
                     // Feed the vocal before the outgoing EQ closes, keeping kick energy out of the tail.
-                    sendLow[channel] += BassPole * (sampleA - sendLow[channel]);
-                    var signal = state.Eq == EqMode.ThreeBands || state.Filter == FilterMode.LowInHighOut
-                        ? sampleA - sendLow[channel] : dryA;
+                    var signal = sampleA - sendLow[channel];
+                    sendLow[channel] += BassPole * signal;
                     send[frame * 2 + channel] = (float)(signal * effectSend);
                 }
 
@@ -196,7 +206,7 @@ public static class MixRenderer
                 var delay = effect.Fraction * beat;
                 var repeats = effect.Single ? 1 : state.EchoRepeats;
                 for (var i = 1; i <= repeats; i++)
-                    AddTap(output, send, delay * i, state.EffectLevel * .01 * Math.Pow(state.EchoFeedback * .01, i - 1), i % 2 == 0, cancellation);
+                    AddTap(output, send, delay * i, state.EffectLevel * .01 * Math.Pow(state.EchoFeedback * .01, i - 1), i, cancellation);
             }
         }
 
@@ -395,20 +405,24 @@ public static class MixRenderer
         }
     }
 
-    private static void AddTap(float[] output, float[] send, double seconds, double gain, bool swap, CancellationToken cancellation)
+    private static void AddTap(float[] output, float[] send, double seconds, double gain, int tap, CancellationToken cancellation)
     {
         var delay = (int)Math.Round(seconds * Rate) * 2;
+        var swap = tap % 2 == 0;
+        var damping = Math.Min(.65, .14 * (tap - 1));
+        var previous = new double[2];
         for (var i = delay; i < output.Length; i++)
         {
             if ((i & 4095) == 0)
                 cancellation.ThrowIfCancellationRequested();
             var edge = Math.Min(1, (output.Length - i - 1) / 440.0);
             var sample = send[(i - delay) ^ (swap ? 1 : 0)];
-            output[i] += (float)(sample * gain * edge);
+            previous[i & 1] += (1 - damping) * (sample - previous[i & 1]);
+            output[i] += (float)(previous[i & 1] * gain * edge);
         }
     }
 
-    private static (bool Reverb, bool Mid, bool Cut, double Fraction, bool Single) GetEffect(EffectMode effect) => effect switch
+    internal static (bool Reverb, bool Mid, bool Cut, double Fraction, bool Single) GetEffect(EffectMode effect) => effect switch
     {
         EffectMode.ReverbMid => (true, true, false, 0, false),
         EffectMode.ReverbCut => (true, false, true, 0, false),

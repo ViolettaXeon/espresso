@@ -33,7 +33,7 @@ internal fun MixSettings.bassGain(incoming: Boolean, x: Double): Double {
     if (eq == MixEq.BassFade) return if (incoming) 1.0 else 1 - smoothBand((2 * x).coerceAtMost(1.0))
     val split = when (eq) {
         MixEq.BassStart -> 1.0
-        MixEq.BassEnd -> if (x >= .98) 1.0 else 0.0
+        MixEq.BassEnd -> if (x >= 1.0) 1.0 else 0.0
         MixEq.BassFast -> ((x - .35) * 5).coerceIn(0.0, 1.0)
         MixEq.BassLong -> x
         else -> if (x >= .5) 1.0 else 0.0
@@ -41,16 +41,23 @@ internal fun MixSettings.bassGain(incoming: Boolean, x: Double): Double {
     return if (incoming) split else 1 - split
 }
 
+// Reduce overlap trim in the bands already removed from the other deck.
+private fun MixSettings.masking(incoming: Boolean, x: Double, highs: Boolean): Double {
+    val other = filterAmount(!incoming, x)
+    val attenuation = if (other > 0) (if (highs) 1.5 else .9) else (if (highs) .25 else .85)
+    return kotlin.math.sin(PI * x) * maxOf(0.0, 1 - attenuation * abs(other))
+}
+
 internal fun MixSettings.midGain(incoming: Boolean, x: Double): Double = when {
     eq == MixEq.ThreeBands && curve != MixCurve.Smooth -> smoothFaderGain(if (incoming) x else 1 - x)
-    curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart) ->
-        1 - (if (incoming) .29 else .34) * kotlin.math.sin(PI * x)
+    curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart || eq == MixEq.BassEnd) ->
+        1 - (if (incoming) .29 else .34) * masking(incoming, x, false)
     else -> 1.0
 }
 
 internal fun MixSettings.trebleGain(incoming: Boolean, x: Double): Double {
-    if (curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart))
-        return 1 - (if (incoming) .18 else .26) * kotlin.math.sin(PI * x)
+    if (curve == MixCurve.Overlap && (eq == MixEq.BassSwap || eq == MixEq.BassStart || eq == MixEq.BassEnd))
+        return 1 - (if (incoming) .18 else .26) * masking(incoming, x, true)
     if (eq != MixEq.ThreeBands) return 1.0
     val phase = if (incoming) x else 1 - x
     val gain = smoothFaderGain(phase + .065 * kotlin.math.sin(2 * PI * phase))
@@ -71,11 +78,12 @@ internal fun MixSettings.filterAmount(incoming: Boolean, x: Double): Double {
             else -> 0.0
         }
     }
-    val sweep = ease((x * 2 - 1).coerceAtLeast(0.0))
+    val phase = (x * 2 - 1).coerceAtLeast(0.0)
+    val sweep = ease(phase * (.65 + .35 * phase))
     return when (filter) {
         MixFilter.LowOutgoing, MixFilter.LowBoth, MixFilter.ReverseSplit -> sweep
         MixFilter.HighOutgoing, MixFilter.HighBoth, MixFilter.Split, MixFilter.NoiseOut -> -sweep
-        MixFilter.HighMidOutgoing -> -minOf(1.0, x * 2)
+        MixFilter.HighMidOutgoing -> -ease(minOf(1.0, x * 2))
         else -> 0.0
     }
 }
@@ -101,11 +109,19 @@ internal val MixEffect.echoBeats: Double
 internal val MixSettings.tapCount: Int
     get() = if (effect == MixEffect.DelayHalfCut || effect == MixEffect.DelayThreeQuartersCut) 1 else echoRepeats
 
-internal fun MixEffect.send(x: Double, elapsed: Double, duration: Double): Double = when {
-    this == MixEffect.None -> 0.0
-    this == MixEffect.ReverbMid -> (1 - 2 * abs(x - .5)).coerceIn(0.0, 1.0)
-    isCut -> if (elapsed >= (duration - .18).coerceAtLeast(0.0)) 1.0 else 0.0
-    else -> (2 * x - 1).coerceAtLeast(0.0)
+// Keep the wet input independent of the outgoing fader and filter.
+internal fun MixEffect.send(elapsed: Double, duration: Double, beat: Double): Double {
+    if (this == MixEffect.None || duration <= 0) return 0.0
+    val end = if (this == MixEffect.ReverbMid) duration * .5 else duration
+    val width = minOf(end, when {
+        isCut -> minOf(.18, if (isReverb) beat else echoBeats * beat)
+        isReverb -> 2 * beat
+        else -> echoBeats * beat
+    })
+    val left = end - elapsed
+    if (left <= 0 || left >= width) return 0.0
+    val attack = if (isReverb && !isCut) width * .85 else minOf(.018, width * .2)
+    return ease(minOf(1.0, (width - left) / attack)) * ease(minOf(1.0, left / minOf(.008, width * .2)))
 }
 
 private fun smoothBand(x: Double): Double = (1 - kotlin.math.cos(PI * x)) * .5

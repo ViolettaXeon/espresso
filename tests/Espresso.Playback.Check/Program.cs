@@ -98,8 +98,13 @@ if (loopEcho is not { Bars: 4, LoopBeats: 4, Effect: EffectMode.EchoHalfEnd } ||
     Automation.Volume(mashup, true, 1) != 1 || Automation.Volume(mashup, false, .5) != 1 ||
     Automation.Volume(mashup, false, 1) != 0 ||
     Automation.BassSwitch(EqMode.BassCenter) != .5 ||
-    Automation.EffectSend(loopEcho.Effect, 4, 8) != 0 ||
-    Automation.EffectSend(loopEcho.Effect, 6, 8) != .5)
+    Automation.Mid(filtered, false, .2) <= Automation.Mid(filtered with { Filter = FilterMode.None }, false, .2) ||
+    Automation.Bass(filtered with { Eq = EqMode.BassEnd }, true, .99) != 0 ||
+    Automation.EffectSend(loopEcho.Effect, 4, 8, .5) != 0 ||
+    Automation.EffectSend(loopEcho.Effect, 7.7, 8, .5) != 0 ||
+    Automation.EffectSend(loopEcho.Effect, 7.9, 8, .5) != 1 ||
+    Automation.EffectSend(loopEcho.Effect, 7.7, 8, .75) != 1 ||
+    Automation.EffectSend(EffectMode.ReverbMid, 4.1, 8, .5) != 0)
     throw new InvalidOperationException("Los perfiles deben conservar bucles y puntos de automatización.");
 
 Console.WriteLine("Duración de cinco segundos, BPM objetivo y perfiles de transición verificados.");

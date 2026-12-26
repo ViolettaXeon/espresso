@@ -141,6 +141,18 @@ class DesktopMixRendererTest {
     }
 
     @Test
+    fun effectCapturesOnlyTheLastSubdivisionAndReleasesAtTheCut() {
+        val overlap = MixSettings(curve = MixCurve.Overlap, eq = MixEq.BassEnd, filter = MixFilter.LowIncoming)
+        assertEquals(0.0, overlap.bassGain(true, .99), 0.0)
+        check(overlap.midGain(false, .2) > overlap.copy(filter = MixFilter.None).midGain(false, .2))
+        assertEquals(0.0, MixEffect.Echo.send(7.7, 8.0, .5), 0.0)
+        assertEquals(1.0, MixEffect.Echo.send(7.7, 8.0, .75), 0.0)
+        assertEquals(1.0, MixEffect.Echo.send(7.9, 8.0, .5), 0.0)
+        assertEquals(0.0, MixEffect.Echo.send(8.0, 8.0, .5), 0.0)
+        assertEquals(0.0, MixEffect.ReverbMid.send(4.1, 8.0, .5), 0.0)
+    }
+
+    @Test
     fun echoRepeatsAndDecayAreConfigurable() {
         val impulse = FloatArray(6 * MIX_SAMPLE_RATE)
         val hit = MIX_SAMPLE_RATE * 2 - 800

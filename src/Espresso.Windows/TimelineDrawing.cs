@@ -116,9 +116,7 @@ internal static class TimelineDrawing
             if (FilterAmount(0) != 0 || FilterAmount(.5) != 0 || FilterAmount(1) != 0)
                 Curve(canvas, left, mixWidth, top, span, x => .5 - .5 * FilterAmount(x), Filter);
             if (!incoming && state.Effect != EffectMode.None)
-                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.EffectSend(state.Effect, x * duration, duration),
-                    Effect, jump: Automation.EffectSwitch(state.Effect, duration),
-                    start: Automation.EffectStart(state.Effect, duration));
+                Curve(canvas, left, mixWidth, top, span, x => .5 * Automation.EffectSend(state.Effect, x * duration, duration, beatLength), Effect);
         }
     }
 

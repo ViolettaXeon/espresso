@@ -622,7 +622,7 @@ private fun TransitionTimeline(
                     settings.midGain(incoming, x).toFloat(),
                     settings.trebleGain(incoming, x).toFloat(),
                     settings.filterAmount(incoming, x).toFloat(),
-                    if (incoming) 0f else settings.effect.send(x, x * duration, duration).toFloat(),
+                    if (incoming) 0f else settings.effect.send(x * duration, duration, 60.0 / settings.mixTempo(bpm)).toFloat(),
                 )
             }
         }

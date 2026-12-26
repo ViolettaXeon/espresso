@@ -268,7 +268,7 @@ public static class Automation
     {
         EqMode.BassStart => 0,
         EqMode.BassCenter or EqMode.ThreeBands => Center,
-        EqMode.BassEnd => .98,
+        EqMode.BassEnd => 1,
         _ => null
     };
 
@@ -289,19 +289,28 @@ public static class Automation
     }
 
     // Apply the power curve once, whether the volume or the EQ carries it.
+    // A filtered deck masks less of its partner. Ease off the overlap trim
+    // first in the highs on low-pass sweeps, first in the mids on high-pass.
+    private static double Masking(Transition state, bool incoming, double x, bool highs)
+    {
+        var other = Filter(state, !incoming, x);
+        var attenuation = other > 0 ? (highs ? 1.5 : .9) : (highs ? .25 : .85);
+        return Math.Sin(Math.PI * x) * Math.Max(0, 1 - attenuation * Math.Abs(other));
+    }
+
     public static double Mid(Transition state, bool incoming, double x)
     {
         if (state.Eq == EqMode.ThreeBands)
             return state.Volume == VolumeMode.Smooth ? 1 : Power(incoming ? x : 1 - x);
-        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart)
-            return 1 - (incoming ? .29 : .34) * Math.Sin(Math.PI * x);
+        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart or EqMode.BassEnd)
+            return 1 - (incoming ? .29 : .34) * Masking(state, incoming, x, false);
         return 1;
     }
 
     public static double Treble(Transition state, bool incoming, double x)
     {
-        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart)
-            return 1 - (incoming ? .18 : .26) * Math.Sin(Math.PI * x);
+        if (state.Volume == VolumeMode.Overlap && state.Eq is EqMode.BassCenter or EqMode.BassStart or EqMode.BassEnd)
+            return 1 - (incoming ? .18 : .26) * Masking(state, incoming, x, true);
         if (state.Eq != EqMode.ThreeBands) return 1;
         var phase = incoming ? x : 1 - x;
         var gain = Power(phase + .065 * Math.Sin(2 * Math.PI * phase));
@@ -324,37 +333,31 @@ public static class Automation
             };
         }
 
-        var sweep = Ease(Math.Max(0, x * 2 - 1));
+        var phase = Math.Max(0, x * 2 - 1);
+        var sweep = Ease(phase * (.65 + .35 * phase));
         return state.Filter switch
         {
             FilterMode.LowOut or FilterMode.LowBoth or FilterMode.HighInLowOut => sweep,
             FilterMode.HighOut or FilterMode.HighBoth or FilterMode.LowInHighOut => -sweep,
-            FilterMode.HighMidOut => -Math.Min(1, x * 2),
+            FilterMode.HighMidOut => -Ease(Math.Min(1, x * 2)),
             FilterMode.NoiseOut => -sweep,
             _ => 0
         };
     }
 
-    public static double? EffectSwitch(EffectMode mode, double duration) => mode switch
+    // Capture one rhythmic fragment. The room builds over two beats and
+    // stops taking new input when the dry deck leaves.
+    public static double EffectSend(EffectMode mode, double elapsed, double duration, double beat)
     {
-        EffectMode.ReverbCut or EffectMode.EchoHalfCut or EffectMode.EchoQuarterThreeCut
-            or EffectMode.EchoOneCut or EffectMode.DelayHalfCut or EffectMode.DelayQuarterThreeCut
-            => Math.Max(0, 1 - .18 / duration),
-        _ => null
-    };
-
-    public static double EffectStart(EffectMode mode, double duration) => mode == EffectMode.ReverbMid
-        ? 0 : EffectSwitch(mode, duration) ?? Center;
-
-    public static double EffectSend(EffectMode mode, double elapsed, double duration)
-    {
-        var x = duration > 0 ? elapsed / duration : 0;
-        return mode switch
-        {
-            EffectMode.None => 0,
-            EffectMode.ReverbMid => Math.Clamp(1 - 2 * Math.Abs(x - Center), 0, 1),
-            _ => EffectSwitch(mode, duration) is double start ? Step(x, start) : Math.Clamp((x - Center) * 2, 0, 1)
-        };
+        if (mode == EffectMode.None || duration <= 0) return 0;
+        var effect = MixRenderer.GetEffect(mode);
+        var end = effect.Mid ? duration * .5 : duration;
+        var width = Math.Min(end, effect.Cut ? Math.Min(.18, effect.Reverb ? beat : effect.Fraction * beat)
+            : effect.Reverb ? 2 * beat : effect.Fraction * beat);
+        var left = end - elapsed;
+        if (left <= 0 || left >= width) return 0;
+        var attack = effect.Reverb && !effect.Cut ? width * .85 : Math.Min(.018, width * .2);
+        return Ease(Math.Min(1, (width - left) / attack)) * Ease(Math.Min(1, left / Math.Min(.008, width * .2)));
     }
 
     private static int Step(double x, double point) => x >= point ? 1 : 0;

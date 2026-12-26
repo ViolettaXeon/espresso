@@ -81,6 +81,8 @@ internal object DesktopMixRenderer {
             if (minOf(left, right) < .005) 0.0 else (.5 * kotlin.math.ln(right / left)).coerceIn(-.345, .345)
         } else 0.0
         val sendLow = DoubleArray(2)
+        val loopLow = DoubleArray(2)
+        val loopPole = 1 - exp(-2 * Math.PI * 320 / MIX_SAMPLE_RATE)
         val sendPole = 1 - exp(-2 * Math.PI * 175 / MIX_SAMPLE_RATE)
         val warpedB = stretch(b, startB, speedB, overlap, checkActive)
         val returnFrames = minOf(MIX_SAMPLE_RATE / 100, overlap / 4)
@@ -132,7 +134,11 @@ internal object DesktopMixRenderer {
             val filterB = if (elapsed < overlap) settings.filterAmount(true, x) else 0.0
             val poleA = filterPole(filterA)
             val poleB = filterPole(filterB)
-            val bassPhase = if (central) (if (relative >= swap - .006) 1.0 else 0.0) else x
+            val bassPhase = when {
+                central -> if (relative >= swap - .006) 1.0 else 0.0
+                settings.eq == MixEq.BassEnd -> if (remaining <= .006 * MIX_SAMPLE_RATE) 1.0 else 0.0
+                else -> x
+            }
             var gainA = if (inMix) settings.bassGain(false, bassPhase) else 1.0
             var gainB = if (elapsed < overlap) settings.bassGain(true, bassPhase) else 1.0
             if (central && inMix && settings.curve == MixCurve.Smooth) {
@@ -148,7 +154,10 @@ internal object DesktopMixRenderer {
             val midB = if (inMix) settings.midGain(true, x) else 1.0
             val trebleA = if (inMix) settings.trebleGain(false, x) else 1.0
             val trebleB = if (inMix) settings.trebleGain(true, x) else 1.0
-            val effectSend = if (inMix) effect.send(x, relative, duration) else 0.0
+            // Progressively thin the loop body while preserving the repeated attacks.
+            val loopDepth = if (repeatsA && inMix) .7 * ((elapsed - pickup - period) /
+                maxOf(1.0, overlap - pickup - period)).coerceIn(0.0, 1.0) else 0.0
+            val effectSend = if (inMix) effect.send(relative, duration, beat) else 0.0
             // End the dry deck inside the selected window. The wet send can ring out.
             val outgoingEdge = if (remaining > outgoingFadeFrames) 1.0 else
                 .5 - .5 * kotlin.math.cos(Math.PI * (remaining - 1).coerceAtLeast(0) / outgoingFadeFrames)
@@ -169,6 +178,10 @@ internal object DesktopMixRenderer {
                     val straight = b.read(endB - remaining, channel)
                     sampleB = straight + (sampleB - straight) * remaining / returnFrames
                 }
+                if (repeatsA) {
+                    loopLow[channel] += loopPole * (sampleA - loopLow[channel])
+                    sampleA -= loopDepth * loopLow[channel]
+                }
                 var dryA = shape.process(sampleA, channel, bassA, midA, trebleA, filterA, poleA)
                 val dryB = shape.process(sampleB, channel + 2, bassB, midB, trebleB, filterB, poleB)
                 if (inMix && settings.filter == MixFilter.NoiseOut)
@@ -176,9 +189,8 @@ internal object DesktopMixRenderer {
 
                 val index = frame * 2 + channel
                 if (send != null) {
-                    sendLow[channel] += sendPole * (sampleA - sendLow[channel])
-                    val signal = if (settings.eq == MixEq.ThreeBands || settings.filter == MixFilter.Split)
-                        sampleA - sendLow[channel] else dryA
+                    val signal = sampleA - sendLow[channel]
+                    sendLow[channel] += sendPole * signal
                     send[index] = (signal * effectSend).toFloat()
                 }
                 output[index] = ((dryA * volumeA * outgoingEdge * trim + dryB * volumeB / trim) * mixLevel * makeup).toFloat()
@@ -198,7 +210,7 @@ internal object DesktopMixRenderer {
             } else {
                 for (tap in 1..settings.tapCount) {
                     addTap(output, send, effect.echoBeats * beat * tap,
-                        settings.effectLevel * .01 * (settings.echoFeedback * .01).pow(tap - 1), tap % 2 == 0, checkActive)
+                        settings.effectLevel * .01 * (settings.echoFeedback * .01).pow(tap - 1), tap, checkActive)
                 }
             }
         }
@@ -338,14 +350,18 @@ internal object DesktopMixRenderer {
     }
 
     private fun addTap(
-        output: FloatArray, send: FloatArray, seconds: Double, gain: Double, swap: Boolean, checkActive: () -> Unit,
+        output: FloatArray, send: FloatArray, seconds: Double, gain: Double, tap: Int, checkActive: () -> Unit,
     ) {
         val delay = (seconds * MIX_SAMPLE_RATE).roundFrame() * 2
-        val channel = if (swap) 1 else 0
+        val channel = if (tap % 2 == 0) 1 else 0
+        val damping = minOf(.65, .14 * (tap - 1))
+        val previous = DoubleArray(2)
         for (i in delay until output.size) {
             if (i and 4095 == 0) checkActive()
             val edge = ((output.size - i - 1) / 440.0).coerceAtMost(1.0)
-            output[i] += (send[(i - delay) xor channel] * gain * edge).toFloat()
+            val sample = send[(i - delay) xor channel]
+            previous[i and 1] += (1 - damping) * (sample - previous[i and 1])
+            output[i] += (previous[i and 1] * gain * edge).toFloat()
         }
     }
 
